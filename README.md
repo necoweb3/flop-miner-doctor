@@ -1,5 +1,8 @@
 # flop-miner-doctor
 
+**Live Web Console:** https://flop-miner-doctor.vercel.app/  
+**Source & CLI:** https://github.com/necoweb3/flop-miner-doctor
+
 Zero-dependency diagnostic CLI and read-only live web console for **FLOP Network Testnet** miner operators.
 
 Built to catch the silent failure modes that stall FLOP miners without crashing `systemd`:
