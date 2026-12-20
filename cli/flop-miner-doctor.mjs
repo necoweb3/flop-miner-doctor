@@ -1,0 +1,533 @@
+#!/usr/bin/env node
+/**
+ * flop-miner-doctor — Zero-dependency diagnostic CLI for FLOP Network Testnet miners.
+ *
+ * Audits the real failure modes that silently halt FLOP miners without crashing systemd:
+ *   1. .signer-fence.json(.1/.2) mortal-expired / orphaned locks (#3647)
+ *   2. miner-vllm-toploc false-200 /health crashes & silent 100% GPU hangs (#3937)
+ *   3. miner-worker v0.1.712 silent Z.ready() / visibleOffers:0 deadlock (#3990)
+ *   4. Public POST /session/offer reachability, signature, escrow, maxTurns & expiry (#4003)
+ *   5. Stuck one-shot da-validator submit/retrieve & orphan da-validator worker processes
+ *   6. 60-minute DA register/submit/settle funnel ratio (#3813)
+ *   7. .pending-close / .da-publication backlog & /tmp/flop-session-da-* disk leaks (#3710)
+ *   8. Live chain head, runtime specVersion & GPU VRAM/thermal telemetry
+ *
+ * Zero external dependencies — runs on plain Node.js 18+.
+ * Usage:
+ *   node cli/flop-miner-doctor.mjs --help
+ */
+
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+
+const DEFAULT_RPCS = [
+  'https://flop-testnet-rpc.publicnode.com',
+  'https://testnet.flop.network',
+];
+
+function parseArgs(argv) {
+  const args = {
+    stateDir: process.env.FLOP_STATE_DIR || '',
+    workerUrl: process.env.FLOP_WORKER_URL || 'http://127.0.0.1:8645',
+    backendUrl: process.env.FLOP_BACKEND_URL || 'http://127.0.0.1:18000',
+    backendKey: process.env.INFERENCE_API_KEY || '',
+    backendEnvFile: process.env.FLOP_BACKEND_ENV_FILE || '',
+    authTokenFile: process.env.FLOP_AUTH_TOKEN_FILE || '',
+    endpoint: process.env.FLOP_PUBLIC_ENDPOINT || '',
+    service: process.env.FLOP_WORKER_SERVICE || '',
+    backendService: process.env.FLOP_BACKEND_SERVICE || '',
+    rpc: process.env.FLOP_RPC_URL || '',
+    json: false,
+    help: false,
+  };
+  for (let i = 0; i < argv.length; i++) {
+    const k = argv[i];
+    const next = () => argv[++i] ?? '';
+    if (k === '--help' || k === '-h') args.help = true;
+    else if (k === '--json') args.json = true;
+    else if (k === '--state-dir') args.stateDir = next();
+    else if (k === '--worker-url') args.workerUrl = next();
+    else if (k === '--backend-url') args.backendUrl = next();
+    else if (k === '--backend-key') args.backendKey = next();
+    else if (k === '--backend-env') args.backendEnvFile = next();
+    else if (k === '--auth-token-file') args.authTokenFile = next();
+    else if (k === '--endpoint') args.endpoint = next();
+    else if (k === '--service') args.service = next();
+    else if (k === '--backend-service') args.backendService = next();
+    else if (k === '--rpc') args.rpc = next();
+  }
+  return args;
+}
+
+function printHelp() {
+  console.log(`flop-miner-doctor — Zero-dependency diagnostics for FLOP Network Testnet miners
+
+USAGE:
+  node flop-miner-doctor.mjs [options]
+
+OPTIONS:
+  --state-dir <path>         Path to .flop-miner-state directory (checks fences & backlog)
+  --worker-url <url>         Local miner-worker URL (default: http://127.0.0.1:8645)
+  --backend-url <url>        Local vLLM TOPLOC backend URL (default: http://127.0.0.1:18000)
+  --backend-key <key>        Optional INFERENCE_API_KEY bearer token for backend /health
+  --backend-env <path>       Optional backend.env file to read INFERENCE_API_KEY safely
+  --auth-token-file <path>   Path to .session-auth-token for /internal/signer-fence & /session/info
+  --endpoint <url>           Public HTTPS miner endpoint to probe POST /session/offer
+  --service <unit>           systemd unit name for miner-worker (e.g. flop-miner.service)
+  --backend-service <unit>   systemd unit name for vLLM backend (e.g. flop-backend.service)
+  --rpc <url>                HTTP JSON-RPC URL (default: publicnode -> testnet.flop.network)
+  --json                     Emit machine-readable JSON report
+  -h, --help                 Show this help
+
+EXIT CODES:
+  0  All checks passed (HEALTHY)
+  1  One or more warnings (DEGRADED)
+  2  One or more critical failures (CRITICAL)
+`);
+}
+
+async function rpcCall(urls, method, params = []) {
+  for (const url of urls) {
+    try {
+      const r = await fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+        signal: AbortSignal.timeout(7000),
+      });
+      if (!r.ok) continue;
+      const j = await r.json();
+      if (j && j.result !== undefined) return { url, result: j.result };
+    } catch {}
+  }
+  return null;
+}
+
+function runCmdSafe(cmd, args, timeout = 5000) {
+  try {
+    return execFileSync(cmd, args, { encoding: 'utf8', timeout, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch {
+    return null;
+  }
+}
+
+function formatFlopWei(rawStr) {
+  try {
+    const v = BigInt(String(rawStr));
+    return (Number(v / 10n ** 15n) / 1000).toFixed(3) + ' FLOP';
+  } catch {
+    return String(rawStr);
+  }
+}
+
+async function runDiagnostics(opts) {
+  const checks = [];
+  const add = (id, status, title, ref, value, detail, fix = '') => {
+    checks.push({ id, status, title, ref, value, detail, fix });
+  };
+
+  // 1) Live Chain Head & Runtime SpecVersion
+  const rpcs = opts.rpc ? [opts.rpc, ...DEFAULT_RPCS] : DEFAULT_RPCS;
+  const [hdrRes, rvRes] = await Promise.all([
+    rpcCall(rpcs, 'chain_getHeader'),
+    rpcCall(rpcs, 'state_getRuntimeVersion'),
+  ]);
+  const headBlock = hdrRes?.result?.number ? parseInt(hdrRes.result.number, 16) : null;
+  const specVersion = rvRes?.result?.specVersion ?? null;
+  if (headBlock !== null) {
+    add(
+      'chain_rpc',
+      'PASS',
+      'Testnet Chain RPC Sync',
+      'runtime',
+      `#${headBlock.toLocaleString('en-US')} (spec ${specVersion ?? '?'})`,
+      `Connected to ${hdrRes.url}`
+    );
+  } else {
+    add(
+      'chain_rpc',
+      'WARN',
+      'Testnet Chain RPC Sync',
+      'runtime',
+      'unreachable',
+      'Could not query chain_getHeader from configured HTTP RPC endpoints.',
+      'Pass --rpc https://flop-testnet-rpc.publicnode.com or check outbound HTTPS.'
+    );
+  }
+
+  // 2) Signer-Fence Deadlock Check (#3647)
+  const token = opts.authTokenFile && existsSync(opts.authTokenFile)
+    ? readFileSync(opts.authTokenFile, 'utf8').trim()
+    : '';
+  let liveFence = null;
+  if (token && opts.workerUrl) {
+    try {
+      const r = await fetch(`${opts.workerUrl.replace(/\/$/, '')}/internal/signer-fence`, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(4000),
+      });
+      if (r.ok) liveFence = await r.json();
+    } catch {}
+  }
+
+  if (opts.stateDir) {
+    if (!existsSync(opts.stateDir)) {
+      add('signer_fence', 'WARN', 'Signer-Fence Lock Audit', '#3647', 'missing dir', `State dir not found: ${opts.stateDir}`);
+    } else {
+      const dirFiles = readdirSync(opts.stateDir);
+      const fenceFiles = dirFiles.filter((f) => /\.signer-fence\.json(\.\d+)?$/.test(f));
+      if (fenceFiles.length === 0) {
+        if (liveFence?.fenced === true && liveFence?.fencePresent === false) {
+          add(
+            'signer_fence',
+            'FAIL',
+            'Orphaned In-Memory Signer Fence',
+            '#3647',
+            'fenced=true (no disk file)',
+            'Worker is stuck fenced=true in memory even though no .signer-fence file exists on disk.',
+            `Restart worker unit: sudo systemctl restart ${opts.service || 'flop-miner.service'}`
+          );
+        } else {
+          add('signer_fence', 'PASS', 'Signer-Fence Lock Audit', '#3647', '0 active fences', 'No .signer-fence.json(.N) lock files blocking extrinsic signing.');
+        }
+      } else {
+        let expiredCount = 0;
+        const details = [];
+        for (const f of fenceFiles) {
+          try {
+            const j = JSON.parse(readFileSync(join(opts.stateDir, f), 'utf8'));
+            const death = Number(j?.signed?.death ?? 0);
+            const ageSec = j?.startedAt ? Math.round((Date.now() - Number(j.startedAt)) / 1000) : null;
+            const expired = (death > 0 && headBlock !== null && headBlock > death + 2) || (!j?.signed && ageSec !== null && ageSec > 120);
+            if (expired) expiredCount++;
+            details.push(`${f} (death=${death || 'unsigned'}, age=${ageSec ?? '?'}s${expired ? ', EXPIRED' : ''})`);
+          } catch {
+            details.push(`${f} (unreadable JSON)`);
+          }
+        }
+        add(
+          'signer_fence',
+          expiredCount > 0 ? 'FAIL' : 'WARN',
+          'Signer-Fence Lock Audit',
+          '#3647',
+          `${fenceFiles.length} fence(s), ${expiredCount} expired`,
+          details.join('; '),
+          expiredCount > 0
+            ? `Archive expired fence file(s) to .signer-fence.json.history/ and restart ${opts.service || 'miner-worker'}.`
+            : 'Active fence is still within mortal death block; wait for finality before clearing.'
+        );
+      }
+
+      // 7) State Directory Backlog (#3710) — count stale (>35m) .da-publication files so busy live miners don't false-warn
+      const nowMs = Date.now();
+      const pendingClose = dirFiles.filter((f) => f.endsWith('.pending-close')).length;
+      const staleDaPubs = dirFiles.filter((f) => {
+        if (!f.endsWith('.da-publication')) return false;
+        try {
+          const st = statSync(join(opts.stateDir, f));
+          const birth = st.birthtimeMs > 1_000_000_000_000 ? st.birthtimeMs : st.mtimeMs;
+          return nowMs - Math.min(birth, st.mtimeMs) > 35 * 60 * 1000;
+        } catch {
+          return false;
+        }
+      }).length;
+      let tmpDaDirs = 0;
+      try {
+        if (existsSync('/tmp')) {
+          tmpDaDirs = readdirSync('/tmp').filter((f) => f.startsWith('flop-session-da-')).length;
+        }
+      } catch {}
+      const backlogBad = pendingClose >= 10 || staleDaPubs >= 15 || tmpDaDirs >= 40;
+      add(
+        'state_backlog',
+        backlogBad ? 'WARN' : 'PASS',
+        'State & Temp Dir Hygiene',
+        '#3710',
+        `${pendingClose} pending-close · ${staleDaPubs} stale da-pub (>35m) · ${tmpDaDirs} /tmp`,
+        backlogBad
+          ? 'Accumulated stale .pending-close / .da-publication files can drive settlement_repair polling storms.'
+          : 'State directory backlog is within healthy bounds.',
+        backlogBad ? 'Archive closed/expired .pending-close and >35m .da-publication files, and prune >2h /tmp/flop-session-da-* dirs.' : ''
+      );
+    }
+  }
+
+  // 3) Local Worker Readiness & v0.1.712 Silent Z.ready() Check (#3990)
+  if (opts.workerUrl) {
+    const base = opts.workerUrl.replace(/\/$/, '');
+    try {
+      const rOff = await fetch(`${base}/session/offer`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+        signal: AbortSignal.timeout(6000),
+      });
+      const txt = await rOff.text().catch(() => '');
+      if (rOff.status === 200) {
+        let j = null;
+        try { j = JSON.parse(txt); } catch {}
+        const exp = Number(j?.offer?.expiry ?? 0);
+        const expDelta = headBlock && exp ? exp - headBlock : null;
+        add(
+          'local_offer',
+          'PASS',
+          'Local Worker /session/offer',
+          '#3990',
+          `HTTP 200 · ${formatFlopWei(j?.offer?.minEscrow ?? 0)}`,
+          `maxTurns=${j?.offer?.maxTurns ?? '?'}, maxDuration=${j?.offer?.maxDuration ?? '?'} blks${expDelta !== null ? `, expiry +${expDelta} blks` : ''}`
+        );
+      } else if (/no free capacity/i.test(txt)) {
+        add(
+          'local_offer',
+          'PASS',
+          'Local Worker /session/offer',
+          '#3990',
+          'HTTP 503 (Full Capacity)',
+          'All concurrency slots are occupied with live sessions — healthy saturation.'
+        );
+      } else {
+        add(
+          'local_offer',
+          'FAIL',
+          'Local Worker /session/offer',
+          '#3990',
+          `HTTP ${rOff.status}`,
+          `Worker returned non-ready response: ${txt.slice(0, 140)}`,
+          `Inspect /session/info & DA backpressure; if active reservations <= 2 for >15m, restart ${opts.service || 'miner-worker'} (#3990).`
+        );
+      }
+    } catch (e) {
+      add(
+        'local_offer',
+        'FAIL',
+        'Local Worker /session/offer',
+        '#3990',
+        'unreachable',
+        `Could not connect to ${base}/session/offer (${e.message})`,
+        `Check systemd unit status: systemctl status ${opts.service || 'flop-miner.service'}`
+      );
+    }
+  }
+
+  // 4) Public Endpoint Probe (#4003)
+  if (opts.endpoint) {
+    const pub = opts.endpoint.replace(/\/$/, '');
+    const t0 = Date.now();
+    try {
+      const r = await fetch(`${pub}/session/offer`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+        signal: AbortSignal.timeout(8000),
+      });
+      const ms = Date.now() - t0;
+      const txt = await r.text().catch(() => '');
+      if (r.status === 200) {
+        const j = JSON.parse(txt);
+        const hasSig = Boolean(j?.minerSignature && j?.offer?.minEscrow);
+        add(
+          'public_offer',
+          hasSig ? 'PASS' : 'WARN',
+          'Public HTTPS Offer Reachability',
+          '#4003',
+          `HTTP 200 (${ms} ms)`,
+          `Signed offer live via ${pub} · minEscrow=${formatFlopWei(j?.offer?.minEscrow ?? 0)}, maxTurns=${j?.offer?.maxTurns ?? '?'}`
+        );
+      } else if (/no free capacity/i.test(txt)) {
+        add('public_offer', 'PASS', 'Public HTTPS Offer Reachability', '#4003', `HTTP 503 Full (${ms} ms)`, 'Public tunnel is reachable; all slots currently reserved.');
+      } else {
+        add(
+          'public_offer',
+          'FAIL',
+          'Public HTTPS Offer Reachability',
+          '#4003',
+          `HTTP ${r.status} (${ms} ms)`,
+          `Public endpoint returned: ${txt.slice(0, 140)}`,
+          'Check reverse proxy / Tailscale Funnel / Cloudflare WARP split-tunnel routing.'
+        );
+      }
+    } catch (e) {
+      add(
+        'public_offer',
+        'FAIL',
+        'Public HTTPS Offer Reachability',
+        '#4003',
+        'timeout / unreachable',
+        `Public endpoint ${pub}/session/offer failed: ${e.message}`,
+        'Verify public tunnel (Tailscale Funnel, Caddy/Nginx TLS) and firewall rules.'
+      );
+    }
+  }
+
+  // 5) vLLM TOPLOC Backend /health + Silent GPU Hang (#3937)
+  if (opts.backendUrl) {
+    const bBase = opts.backendUrl.replace(/\/$/, '');
+    let bKey = opts.backendKey;
+    if (!bKey && opts.backendEnvFile && existsSync(opts.backendEnvFile)) {
+      const envTxt = readFileSync(opts.backendEnvFile, 'utf8');
+      bKey = (envTxt.match(/^INFERENCE_API_KEY=(.+)$/m)?.[1] || '').trim().replace(/^["']|["']$/g, '');
+    }
+    try {
+      const headers = bKey ? { Authorization: `Bearer ${bKey}` } : {};
+      const r = await fetch(`${bBase}/health`, { headers, signal: AbortSignal.timeout(5000) });
+      if (r.status === 401 || r.status === 403) {
+        add('backend_health', 'WARN', 'vLLM TOPLOC Backend /health', '#3937', `HTTP ${r.status} (auth required)`, 'Backend is reachable and enforcing bearer auth, but no INFERENCE_API_KEY was supplied.', 'Pass --backend-env /path/to/backend.env or --backend-key to complete /health probe.');
+      } else if (!r.ok) {
+        add('backend_health', 'FAIL', 'vLLM TOPLOC Backend /health', '#3937', `HTTP ${r.status}`, `Backend returned HTTP ${r.status}`, `Restart backend: sudo systemctl restart ${opts.backendService || 'flop-backend.service'}`);
+      } else {
+        let silentHang = false;
+        let assertHits = 0;
+        let infDisconn = 0;
+        let daReg15 = 0;
+        if (opts.backendService) {
+          const bj = runCmdSafe('journalctl', ['-u', opts.backendService, '--since', '15 minutes ago', '--no-pager']);
+          if (bj) assertHits = (bj.match(/AssertionError|CUDA error|CUBLAS_STATUS|illegal memory access/g) || []).length;
+        }
+        if (opts.service) {
+          const wj = runCmdSafe('journalctl', ['-u', opts.service, '--since', '15 minutes ago', '--no-pager']);
+          if (wj) {
+            infDisconn = (wj.match(/"stage":"inference","reason":"client_disconnect"/g) || []).length;
+            daReg15 = (wj.match(/"phase":"da\.register","status":"completed"/g) || []).length;
+            if (infDisconn >= 4 && daReg15 === 0) silentHang = true;
+          }
+        }
+        if (assertHits >= 2 || silentHang) {
+          add(
+            'backend_health',
+            'FAIL',
+            'vLLM TOPLOC False-200 / Silent Hang',
+            '#3937',
+            `200 OK BUT WEDGED (assert=${assertHits}, disconn=${infDisconn})`,
+            'Backend /health returns 200 OK while inference scheduler is corrupted or silently hung at 100% GPU.',
+            `Immediately restart backend: sudo systemctl restart ${opts.backendService || 'flop-backend.service'}`
+          );
+        } else {
+          add('backend_health', 'PASS', 'vLLM TOPLOC Backend /health', '#3937', 'HTTP 200 (healthy)', `No scheduler assertions (${assertHits}) or silent inference hangs (${infDisconn} disconnects / ${daReg15} da.register in 15m).`);
+        }
+      }
+    } catch (e) {
+      add('backend_health', 'FAIL', 'vLLM TOPLOC Backend /health', '#3937', 'unreachable', `Backend unreachable at ${bBase}/health: ${e.message}`, `Check container/service: systemctl status ${opts.backendService || 'flop-backend.service'}`);
+    }
+  }
+
+  // 6) Linux-only Systemd, DA Funnel (#3813), Process & GPU Checks
+  if (process.platform === 'linux') {
+    const gpuCsv = runCmdSafe('nvidia-smi', ['--query-gpu=name,memory.used,memory.total,utilization.gpu,temperature.gpu', '--format=csv,noheader']);
+    if (gpuCsv) {
+      const line = gpuCsv.split('\n')[0].trim();
+      const tempMatch = line.match(/(\d+(?:\.\d+)?)\s*$/);
+      const tempC = tempMatch ? Number(tempMatch[1]) : 0;
+      add(
+        'gpu_telemetry',
+        tempC >= 82 ? 'WARN' : 'PASS',
+        'GPU VRAM & Thermal Envelope',
+        'hardware',
+        line,
+        tempC >= 82 ? 'GPU temperature >= 82 C; thermal throttling may degrade TOPLOC latency.' : 'GPU memory and thermals nominal.',
+        tempC >= 82 ? 'Inspect fan curve, airflow, or reduce concurrent slot count.' : ''
+      );
+    }
+
+    if (opts.service) {
+      const wj60 = runCmdSafe('journalctl', ['-u', opts.service, '--since', '60 minutes ago', '--no-pager']);
+      if (wj60 !== null) {
+        const reg = (wj60.match(/"phase":"da\.register"/g) || []).length;
+        const subOk = (wj60.match(/"phase":"da\.submit","status":"completed"/g) || []).length;
+        const subFail = (wj60.match(/"phase":"da\.submit","status":"failed"/g) || []).length;
+        const settle = (wj60.match(/retirement\.settle/g) || []).length;
+        const totalSub = subOk + subFail;
+        const pct = totalSub > 0 ? Math.round((subOk / totalSub) * 100) : null;
+        const daBad = subFail >= 10 && subOk === 0;
+        add(
+          'da_funnel_60m',
+          daBad ? 'WARN' : 'PASS',
+          '60-Min DA & Settlement Funnel',
+          '#3813',
+          `reg:${reg} · sub:${subOk}/${totalSub}${pct !== null ? ` (${pct}%)` : ''} · settle:${settle}`,
+          daBad
+            ? 'Zero successful da.submit completions in 60m — check upstream DA validator 429s or local da-validator worker.'
+            : 'DA registration and submission pipeline operating normally.'
+        );
+      }
+
+      const mainPid = Number(runCmdSafe('systemctl', ['show', '-p', 'MainPID', '--value', opts.service]) || '0');
+      const psOut = runCmdSafe('ps', ['-eo', 'pid=,ppid=,etimes=,args=']);
+      if (psOut) {
+        const lines = psOut.split('\n');
+        let stuckOneShot = 0;
+        let orphanWorkers = 0;
+        for (const l of lines) {
+          const m = l.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/);
+          if (!m) continue;
+          const [, , ppidS, ageS, cmd] = m;
+          const ppid = Number(ppidS);
+          const age = Number(ageS);
+          if (/da-validator(\.v[\d.]+)?\s+(submit|retrieve)/.test(cmd) && age > 260) stuckOneShot++;
+          if (/da-validator(\.v[\d.]+)?\s+worker/.test(cmd) && age > 30 && (ppid === 1 || (mainPid > 0 && ppid !== mainPid))) orphanWorkers++;
+        }
+        add(
+          'da_processes',
+          stuckOneShot > 0 || orphanWorkers > 0 ? 'WARN' : 'PASS',
+          'DA Subprocess Hygiene',
+          '#3813',
+          `${stuckOneShot} stuck · ${orphanWorkers} orphan`,
+          stuckOneShot > 0 || orphanWorkers > 0
+            ? 'Detected hung da-validator submit/retrieve (>260s) or orphaned da-validator worker process.'
+            : 'No stuck or orphaned da-validator processes.',
+          stuckOneShot > 0 || orphanWorkers > 0 ? 'Reap stuck >260s one-shot PIDs and orphan worker PIDs (PPID != worker MainPID).' : ''
+        );
+      }
+    }
+  }
+
+  const failCount = checks.filter((c) => c.status === 'FAIL').length;
+  const warnCount = checks.filter((c) => c.status === 'WARN').length;
+  const verdict = failCount > 0 ? 'CRITICAL' : (warnCount > 0 ? 'DEGRADED' : 'HEALTHY');
+  return {
+    tool: 'flop-miner-doctor',
+    version: '1.0.0',
+    checkedAt: new Date().toISOString(),
+    verdict,
+    summary: { pass: checks.filter((c) => c.status === 'PASS').length, warn: warnCount, fail: failCount },
+    checks,
+  };
+}
+
+function printHuman(report) {
+  const C = {
+    reset: '\x1b[0m',
+    bold: '\x1b[1m',
+    dim: '\x1b[2m',
+    cyan: '\x1b[36m',
+    green: '\x1b[32m',
+    yellow: '\x1b[33m',
+    red: '\x1b[31m',
+  };
+  const badge = (s) =>
+    s === 'PASS' ? `${C.green}[PASS]${C.reset}` : s === 'WARN' ? `${C.yellow}[WARN]${C.reset}` : `${C.red}[FAIL]${C.reset}`;
+  const vCol = report.verdict === 'HEALTHY' ? C.green : report.verdict === 'DEGRADED' ? C.yellow : C.red;
+
+  console.log(`\n${C.bold}${C.cyan}flop-miner-doctor v${report.version}${C.reset}  ${C.dim}${report.checkedAt}${C.reset}`);
+  console.log(`Verdict: ${C.bold}${vCol}${report.verdict}${C.reset}  (pass=${report.summary.pass}, warn=${report.summary.warn}, fail=${report.summary.fail})\n`);
+  for (const c of report.checks) {
+    console.log(`${badge(c.status)} ${C.bold}${c.title}${C.reset} ${C.dim}(${c.ref})${C.reset}`);
+    console.log(`       Value : ${c.value}`);
+    console.log(`       Detail: ${c.detail}`);
+    if (c.fix) console.log(`       ${C.yellow}Fix   : ${c.fix}${C.reset}`);
+  }
+  console.log('');
+}
+
+const opts = parseArgs(process.argv.slice(2));
+if (opts.help) {
+  printHelp();
+  process.exit(0);
+}
+const report = await runDiagnostics(opts);
+if (opts.json) {
+  console.log(JSON.stringify(report, null, 2));
+} else {
+  printHuman(report);
+}
+process.exit(report.verdict === 'CRITICAL' ? 2 : report.verdict === 'DEGRADED' ? 1 : 0);
