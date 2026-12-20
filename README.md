@@ -51,6 +51,12 @@ npm install
 npm run dev
 ```
 
+## 3. For AI Agents (`llms.txt` & `SKILL.md`)
+
+- Machine-readable spec & JSON API guide: **https://flop-miner-doctor.vercel.app/llms.txt**
+- Direct JSON API: `GET https://flop-miner-doctor.vercel.app/api/diagnose?miner=<SS58>&endpoint=<HTTPS>`
+- Ready-to-use Agent Skill (Claude Code / Codex / OpenClaw / Antigravity): [`SKILL.md`](./SKILL.md)
+
 ## Security & Privacy
 - **100% read-only:** never asks for, reads, or transmits mnemonics or signing keys.
 - Public endpoint probing enforces HTTPS-only URLs and blocks private/loopback/raw-IP hosts.

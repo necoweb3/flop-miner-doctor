@@ -530,6 +530,10 @@ node flop-miner-doctor.mjs --service flop-miner.service --backend-service flop-b
             ·{' '}
             <a href={REPO_URL} target="_blank" rel="noreferrer">
               Source (MIT)
+            </a>{' '}
+            ·{' '}
+            <a href="/llms.txt" target="_blank" rel="noreferrer" className="mono">
+              llms.txt
             </a>
           </span>
         </footer>
