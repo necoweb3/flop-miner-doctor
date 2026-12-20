@@ -5,10 +5,9 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import type { CheckStatus, MinerDiagnosticReport } from '@/lib/flop-rpc';
 import { LogoMark } from './LogoMark';
 
-const SAMPLE_MINER = '5FQu8YdWnqcSCxFL4r6xRC4NsjK8DAj8nqV2nbhWrvGnQcDh';
-const SAMPLE_ENDPOINT = 'https://flop-1660s.tail9e0c39.ts.net';
 const REPO_URL = 'https://github.com/necoweb3/flop-miner-doctor';
 const FLOP_ISSUES_URL = 'https://github.com/flop-labs/network/issues/';
+const VERSION = 'v1.1.0';
 
 interface NetworkSummary {
   headBlock: number;
@@ -111,14 +110,20 @@ export function DiagnosticConsole() {
 
   const cliCommand = useMemo(() => {
     const epPart = endpointInput.trim() ? ` \\\n  --endpoint ${endpointInput.trim()}` : '';
-    return `curl -sSL https://raw.githubusercontent.com/necoweb3/flop-miner-doctor/main/cli/flop-miner-doctor.mjs -o flop-miner-doctor.mjs
+    return `# 1) Download zero-dependency CLI (Node.js 18+)
+curl -sSL https://raw.githubusercontent.com/necoweb3/flop-miner-doctor/main/cli/flop-miner-doctor.mjs -o flop-miner-doctor.mjs
 
+# 2) Read-only diagnostics (add --fix --dry-run to preview safe local auto-repairs)
 node flop-miner-doctor.mjs \\
   --state-dir /opt/flop-miner/.flop-miner-state \\
   --worker-url http://127.0.0.1:8645 \\
   --backend-url http://127.0.0.1:18000 \\
+  --backend-env /opt/flop-miner/backend.env \\
   --service flop-miner.service \\
-  --backend-service flop-backend.service${epPart}`;
+  --backend-service flop-backend.service${epPart}
+
+# 3) Optional: generate 5-min self-heal systemd timer units
+node flop-miner-doctor.mjs --service flop-miner.service --backend-service flop-backend.service --print-systemd`;
   }, [endpointInput]);
 
   return (
@@ -131,6 +136,16 @@ node flop-miner-doctor.mjs \\
           <a href="/" className="brand mono">
             <LogoMark className="brand-icon" />
             <span>flop-miner-doctor</span>
+            <span
+              style={{
+                fontSize: '11px',
+                fontWeight: 400,
+                color: 'var(--text-muted)',
+                paddingLeft: '2px',
+              }}
+            >
+              {VERSION}
+            </span>
           </a>
 
           <div className="topbar-right">
@@ -183,7 +198,7 @@ node flop-miner-doctor.mjs \\
                 className="input mono"
                 value={minerInput}
                 onChange={(e) => setMinerInput(e.target.value)}
-                placeholder="5FQu8YdWnqcSCxFL4r6xRC4NsjK8DAj8nqV2nbhWrvGnQcDh…"
+                placeholder="5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY…"
                 autoComplete="off"
                 spellCheck={false}
                 required
@@ -209,32 +224,6 @@ node flop-miner-doctor.mjs \\
               {loading ? 'Scanning RPC...' : 'Run Diagnostics'}
             </button>
           </form>
-
-          <div className="preset-row">
-            <span>Quick probe:</span>
-            <button
-              type="button"
-              className="preset-btn mono"
-              onClick={() => {
-                setMinerInput(SAMPLE_MINER);
-                setEndpointInput(SAMPLE_ENDPOINT);
-                runScan(SAMPLE_MINER, SAMPLE_ENDPOINT, true);
-              }}
-            >
-              neco-1660s (live GTX 1660S)
-            </button>
-            <button
-              type="button"
-              className="preset-btn mono"
-              onClick={() => {
-                setMinerInput(SAMPLE_MINER);
-                setEndpointInput('');
-                runScan(SAMPLE_MINER, '', true);
-              }}
-            >
-              on-chain only
-            </button>
-          </div>
         </section>
 
         <div aria-live="polite">
@@ -418,9 +407,26 @@ node flop-miner-doctor.mjs \\
                             </td>
                             <td>
                               {slot.isExpired ? (
-                                <span className="pill pill-fail mono">
-                                  EXPIRED {Math.abs(slot.blocksDelta)} blks · run timeout()
-                                </span>
+                                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+                                  <span className="pill pill-fail mono">
+                                    EXPIRED {Math.abs(slot.blocksDelta)} blks
+                                  </span>
+                                  <button
+                                    type="button"
+                                    className="btn-secondary mono"
+                                    style={{ height: '26px', fontSize: '11px', padding: '0 8px' }}
+                                    onClick={() =>
+                                      copyText(
+                                        `timeout-${slot.channelId}`,
+                                        `computeChannel.timeout("${slot.channelId}")`
+                                      )
+                                    }
+                                  >
+                                    {copiedId === `timeout-${slot.channelId}`
+                                      ? 'Copied'
+                                      : 'Copy timeout()'}
+                                  </button>
+                                </div>
                               ) : (
                                 <span className="pill pill-ok mono">
                                   LIVE · {slot.blocksDelta} blks left
@@ -439,13 +445,14 @@ node flop-miner-doctor.mjs \\
         </div>
 
         <section id="cli" className="panel panel-pad" aria-label="Local CLI diagnostics">
-          <h2 className="section-label">Host-Side Local CLI (Zero Dependencies)</h2>
+          <h2 className="section-label">Host-Side Local CLI — Diagnostics &amp; Safe Auto-Fix ({VERSION})</h2>
           <div className="cli-grid">
             <div>
               <p style={{ margin: '0 0 12px', color: 'var(--text-secondary)', fontSize: '13.5px' }}>
-                Public RPC cannot see local disk locks, wedged CUDA schedulers, or stuck worker
-                subprocesses. Run the single-file Node.js 18+ CLI directly on your miner host to
-                catch silent failures before they cost hours of uptime:
+                Read-only by default. Pass <code className="mono">--fix --dry-run</code> to preview
+                or <code className="mono">--fix</code> to apply safe local-only remediations (never
+                touches private keys or on-chain transactions), plus{' '}
+                <code className="mono">--print-systemd</code> for a 5-minute self-heal timer:
               </p>
               <ul className="cli-list">
                 <li>
@@ -513,7 +520,7 @@ node flop-miner-doctor.mjs \\
 
         <footer className="footer">
           <span className="mono">
-            flop-miner-doctor · read-only · zero private keys · live FLOP Testnet RPC
+            flop-miner-doctor {VERSION} · read-only web · zero private keys · live FLOP Testnet RPC
           </span>
           <span>
             Built by{' '}

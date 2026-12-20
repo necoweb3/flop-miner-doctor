@@ -13,11 +13,12 @@ Built to catch the silent failure modes that stall FLOP miners without crashing 
 - State-directory `.pending-close` / `.da-publication` backlog & `/tmp/flop-session-da-*` leaks ([#3710](https://github.com/flop-labs/network/issues/3710))
 - Calibration lease remaining time, active `recoveryRenewals`, real per-slot `snapshotCap` (`cap / slots`), operating-fee cushion under `100x` gas, and live public `POST /session/offer` reachability ([#4003](https://github.com/flop-labs/network/issues/4003))
 
-## 1. Zero-Dependency Local CLI (Node.js 18+)
+## 1. Zero-Dependency Local CLI (`v1.1.0`, Node.js 18+)
 
 No `npm install` required — copy or download [`cli/flop-miner-doctor.mjs`](./cli/flop-miner-doctor.mjs) onto your miner host:
 
 ```bash
+# Read-only check
 node cli/flop-miner-doctor.mjs \
   --state-dir /opt/flop-miner/.flop-miner-state \
   --worker-url http://127.0.0.1:8645 \
@@ -27,6 +28,15 @@ node cli/flop-miner-doctor.mjs \
   --endpoint https://your-miner.example.com \
   --service flop-miner.service \
   --backend-service flop-backend.service
+
+# Preview safe local-only auto-remediations (never touches keys or chain txs)
+node cli/flop-miner-doctor.mjs ... --fix --dry-run
+
+# Apply safe local-only auto-remediations (archive expired fences / stale >35m da-pubs, reap stuck >260s DA PIDs, restart wedged false-200 vLLM)
+node cli/flop-miner-doctor.mjs ... --fix
+
+# Generate ready-to-install 5-minute systemd service & timer units
+node cli/flop-miner-doctor.mjs --service flop-miner.service --backend-service flop-backend.service --print-systemd
 ```
 
 Add `--json` for cron, Prometheus textfile collectors, or alert webhooks. Exit codes: `0` (`HEALTHY`), `1` (`DEGRADED`), `2` (`CRITICAL`).

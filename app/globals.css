@@ -299,32 +299,6 @@ a:hover {
   background: #1b253a;
 }
 
-.preset-row {
-  margin-top: 12px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.preset-btn {
-  padding: 4px 10px;
-  background: transparent;
-  color: var(--text-secondary);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-control);
-  font-size: 12px;
-  cursor: pointer;
-  transition: border-color 120ms ease, color 120ms ease;
-}
-
-.preset-btn:hover {
-  border-color: var(--accent);
-  color: var(--text-primary);
-}
-
 /* Error alert */
 .error-box {
   padding: 14px 16px;
