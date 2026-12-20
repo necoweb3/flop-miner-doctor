@@ -7,7 +7,7 @@ import { LogoMark } from './LogoMark';
 
 const REPO_URL = 'https://github.com/necoweb3/flop-miner-doctor';
 const FLOP_ISSUES_URL = 'https://github.com/flop-labs/network/issues/';
-const VERSION = 'v1.1.0';
+const VERSION = 'v1.2.0';
 
 interface NetworkSummary {
   headBlock: number;

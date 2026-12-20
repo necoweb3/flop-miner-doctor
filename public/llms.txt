@@ -2,10 +2,11 @@
 
 > Read-only diagnostic web console, JSON API, and zero-dependency Node.js 18+ CLI for FLOP Network Testnet miner operators.
 
-## Live Console & JSON API
+## Live Console, JSON API & MCP Server
 - Web Console: https://flop-miner-doctor.vercel.app/
-- Source & CLI: https://github.com/necoweb3/flop-miner-doctor
+- Source, CLI & MCP Server: https://github.com/necoweb3/flop-miner-doctor
 - Agent Skill: https://raw.githubusercontent.com/necoweb3/flop-miner-doctor/main/SKILL.md
+- Zero-Dependency Stdio MCP Server: `mcp/server.mjs` (exposes `get_flop_testnet_status` and `diagnose_flop_miner` on plain Node.js 18+)
 
 ### 1. Live Testnet Summary
 `GET https://flop-miner-doctor.vercel.app/api/network`

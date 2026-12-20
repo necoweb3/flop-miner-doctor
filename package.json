@@ -1,18 +1,20 @@
 {
   "name": "flop-miner-doctor",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": false,
-  "description": "Zero-dependency diagnostic CLI and live web console for FLOP Network Testnet miners",
+  "description": "Zero-dependency diagnostic CLI, stdio MCP server, and live web console for FLOP Network Testnet miners",
   "license": "MIT",
   "bin": {
-    "flop-miner-doctor": "./cli/flop-miner-doctor.mjs"
+    "flop-miner-doctor": "./cli/flop-miner-doctor.mjs",
+    "flop-miner-doctor-mcp": "./mcp/server.mjs"
   },
   "scripts": {
     "dev": "next dev -p 3100",
     "build": "next build",
     "start": "next start -p 3100",
     "lint": "next lint",
-    "doctor": "node ./cli/flop-miner-doctor.mjs"
+    "doctor": "node ./cli/flop-miner-doctor.mjs",
+    "mcp": "node ./mcp/server.mjs"
   },
   "dependencies": {
     "@polkadot/api": "^17.0.2",

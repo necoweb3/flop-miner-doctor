@@ -51,11 +51,22 @@ npm install
 npm run dev
 ```
 
-## 3. For AI Agents (`llms.txt` & `SKILL.md`)
+## 3. For AI Agents (`MCP Server`, `llms.txt` & `SKILL.md`)
 
-- Machine-readable spec & JSON API guide: **https://flop-miner-doctor.vercel.app/llms.txt**
-- Direct JSON API: `GET https://flop-miner-doctor.vercel.app/api/diagnose?miner=<SS58>&endpoint=<HTTPS>`
-- Ready-to-use Agent Skill (Claude Code / Codex / OpenClaw / Antigravity): [`SKILL.md`](./SKILL.md)
+- **Zero-dependency Stdio MCP Server (`mcp/server.mjs`):** Exposes `get_flop_testnet_status` and `diagnose_flop_miner` to Claude Code, Cursor, Antigravity, and OpenClaw with zero `npm install`:
+  ```json
+  {
+    "mcpServers": {
+      "flop-miner-doctor": {
+        "command": "node",
+        "args": ["/path/to/flop-miner-doctor/mcp/server.mjs"]
+      }
+    }
+  }
+  ```
+- **Machine-readable spec:** https://flop-miner-doctor.vercel.app/llms.txt
+- **Direct JSON API:** `GET https://flop-miner-doctor.vercel.app/api/diagnose?miner=<SS58>&endpoint=<HTTPS>`
+- **Agent Skill:** [`SKILL.md`](./SKILL.md)
 
 ## Security & Privacy
 - **100% read-only:** never asks for, reads, or transmits mnemonics or signing keys.
