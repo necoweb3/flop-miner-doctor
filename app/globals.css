@@ -111,6 +111,7 @@ a:hover {
   font-weight: 700;
   font-size: 14px;
   letter-spacing: -0.01em;
+  white-space: nowrap;
 }
 
 .brand:hover {
@@ -152,6 +153,7 @@ a:hover {
   font-size: 13px;
   color: var(--text-secondary);
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .nav-link:hover {
@@ -611,7 +613,18 @@ a:hover {
 
 @media (max-width: 520px) {
   .topbar-inner {
-    padding: 0 16px;
+    padding: 0 14px;
+    gap: 10px;
+  }
+  .topbar-right {
+    gap: 12px;
+  }
+  .brand {
+    font-size: 13px;
+    gap: 7px;
+  }
+  .nav-link {
+    font-size: 12px;
   }
   .container {
     padding: 20px 16px 48px;

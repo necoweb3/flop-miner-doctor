@@ -398,7 +398,7 @@ node flop-miner-doctor.mjs --service flop-miner.service --backend-service flop-b
                           : `${report.miner.blockRewards.sharePct.toFixed(6)}%`}
                       </span>
                       <span className="kpi-sub mono">
-                        of {formatCompactGn(report.miner.blockRewards.totalPeriodGn)} G_n · median{' '}
+                        of {formatCompactGn(report.miner.blockRewards.totalPeriodGn)} · med{' '}
                         {formatCompactGn(report.miner.blockRewards.medianGn)}
                       </span>
                     </div>
@@ -419,7 +419,7 @@ node flop-miner-doctor.mjs --service flop-miner.service --backend-service flop-b
                           minimumFractionDigits: 2,
                           maximumFractionDigits: 2,
                         })}{' '}
-                        MinerBlockReward vouchers
+                        BlockReward vouchers
                       </span>
                     </div>
 
