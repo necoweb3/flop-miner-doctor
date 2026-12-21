@@ -188,7 +188,43 @@ a:hover {
   margin: 0;
   font-size: 14px;
   color: var(--text-secondary);
-  max-width: 760px;
+  max-width: 780px;
+}
+
+/* Live MinerBlockReward Period Strip */
+.reward-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 10px 16px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-left: 2px solid var(--accent);
+  border-radius: var(--radius-panel);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.reward-strip-left,
+.reward-strip-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+/* Subband header inside results panel */
+.subband-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 12px 20px;
+  background: var(--bg-canvas);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 /* Panels */

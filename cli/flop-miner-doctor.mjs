@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * flop-miner-doctor v1.1.0 — Zero-dependency diagnostic & safe remediation CLI
+ * flop-miner-doctor v1.3.0 — Zero-dependency diagnostic & safe remediation CLI
  * for FLOP Network Testnet miners.
  *
  * Read-only by default. Optional opt-in flags:
@@ -16,7 +16,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const VERSION = '1.1.0';
+const VERSION = '1.3.0';
+const DEFAULT_API_BASE = 'https://flop-miner-doctor.vercel.app';
 const DEFAULT_RPCS = [
   'https://flop-testnet-rpc.publicnode.com',
   'https://testnet.flop.network',
@@ -34,6 +35,8 @@ function parseArgs(argv) {
     service: process.env.FLOP_WORKER_SERVICE || '',
     backendService: process.env.FLOP_BACKEND_SERVICE || '',
     rpc: process.env.FLOP_RPC_URL || '',
+    miner: process.env.FLOP_MINER_ADDRESS || '',
+    apiBase: process.env.FLOP_DOCTOR_API_BASE || DEFAULT_API_BASE,
     fix: false,
     dryRun: false,
     printSystemd: false,
@@ -58,6 +61,8 @@ function parseArgs(argv) {
     else if (k === '--service') args.service = next();
     else if (k === '--backend-service') args.backendService = next();
     else if (k === '--rpc') args.rpc = next();
+    else if (k === '--miner') args.miner = next();
+    else if (k === '--api-base') args.apiBase = next();
   }
   return args;
 }
@@ -79,6 +84,8 @@ OPTIONS:
   --service <unit>           systemd unit name for miner-worker (e.g. flop-miner.service)
   --backend-service <unit>   systemd unit name for vLLM backend (e.g. flop-backend.service)
   --rpc <url>                HTTP JSON-RPC URL (default: publicnode -> testnet.flop.network)
+  --miner <SS58>             Optional miner SS58 address to include live Period MinerBlockReward stats
+  --api-base <url>           Optional API base for --miner lookup (default: flop-miner-doctor.vercel.app)
   --fix                      Apply safe local-only remediations (never touches keys/chain)
   --dry-run                  Show what --fix would do without modifying files or services
   --print-systemd            Print ready-to-install systemd service & 5-minute timer units
@@ -603,6 +610,35 @@ async function runDiagnostics(opts) {
     }
   }
 
+  // Optional live on-chain MinerBlockReward period credit lookup (zero external dependencies)
+  let blockRewards = null;
+  if (opts.miner) {
+    try {
+      const apiBase = String(opts.apiBase || DEFAULT_API_BASE).replace(/\/+$/, '');
+      const res = await fetch(`${apiBase}/api/diagnose?miner=${encodeURIComponent(opts.miner.trim())}`, {
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (res.ok) {
+        const d = await res.json().catch(() => null);
+        const br = d?.miner?.blockRewards;
+        if (br) {
+          blockRewards = br;
+          add(
+            'block_rewards',
+            br.enabled && br.creditedGn > 0 ? 'PASS' : 'WARN',
+            `Miner Block Rewards (Period #${br.periodIndex})`,
+            'blockRewards',
+            br.creditedGn > 0
+              ? `Rank #${br.rank} / ${br.activeEarningMiners} · ~${Number(br.estPayoutFlop).toFixed(2)} FLOP + Vouchers`
+              : `0 G_n credited (0 / ${br.activeEarningMiners})`,
+            `${Number(br.creditedGn).toLocaleString('en-US')} coop G_n (${Number(br.sharePct).toFixed(4)}% of pool) · auto payout at #${Number(br.nextPayoutBlock).toLocaleString('en-US')} (~${br.estHoursRemaining}h).`,
+            br.creditedGn === 0 ? 'Only cooperative settlements earn MinerBlockReward; verify DA submit and cooperative close completion.' : ''
+          );
+        }
+      }
+    } catch {}
+  }
+
   const failCount = checks.filter((c) => c.status === 'FAIL').length;
   const warnCount = checks.filter((c) => c.status === 'WARN').length;
   const verdict = failCount > 0 ? 'CRITICAL' : (warnCount > 0 ? 'DEGRADED' : 'HEALTHY');
@@ -612,6 +648,7 @@ async function runDiagnostics(opts) {
     checkedAt: new Date().toISOString(),
     verdict,
     summary: { pass: checks.filter((c) => c.status === 'PASS').length, warn: warnCount, fail: failCount },
+    blockRewards,
     checks,
     actions,
   };

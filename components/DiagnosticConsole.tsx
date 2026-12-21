@@ -2,17 +2,30 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import type { CheckStatus, MinerDiagnosticReport } from '@/lib/flop-rpc';
+import type {
+  CheckStatus,
+  MinerDiagnosticReport,
+  NetworkBlockRewardsSummary,
+} from '@/lib/flop-rpc';
 import { LogoMark } from './LogoMark';
 
 const REPO_URL = 'https://github.com/necoweb3/flop-miner-doctor';
 const FLOP_ISSUES_URL = 'https://github.com/flop-labs/network/issues/';
-const VERSION = 'v1.2.0';
+const VERSION = 'v1.3.0';
 
 interface NetworkSummary {
   headBlock: number;
   specVersion: number;
   feeMultiplier: number;
+  blockRewards?: NetworkBlockRewardsSummary | null;
+}
+
+function formatCompactGn(gn: number) {
+  if (gn >= 1e12) return `${(gn / 1e12).toFixed(2)}T`;
+  if (gn >= 1e9) return `${(gn / 1e9).toFixed(2)}B`;
+  if (gn >= 1e6) return `${(gn / 1e6).toFixed(2)}M`;
+  if (gn >= 1e3) return `${(gn / 1e3).toFixed(1)}K`;
+  return gn.toLocaleString('en-US');
 }
 
 function statusPillClass(status: CheckStatus | MinerDiagnosticReport['verdict']) {
@@ -77,11 +90,12 @@ export function DiagnosticConsole() {
         }
         setReport(data as MinerDiagnosticReport);
         if (data?.network) {
-          setNetwork({
+          setNetwork((prev) => ({
             headBlock: data.network.headBlock,
             specVersion: data.network.specVersion,
             feeMultiplier: data.network.feeMultiplier,
-          });
+            blockRewards: data.miner?.blockRewards ?? prev?.blockRewards ?? null,
+          }));
         }
       } catch (err: unknown) {
         setReport(null);
@@ -173,13 +187,43 @@ node flop-miner-doctor.mjs --service flop-miner.service --backend-service flop-b
 
       <main id="main-content" className="container">
         <section className="page-head">
-          <h1 className="page-title">FLOP Testnet Miner Diagnostics</h1>
+          <h1 className="page-title">FLOP Testnet Miner Diagnostics &amp; Block Rewards</h1>
           <p className="page-subtitle">
-            Inspect live on-chain calibration leases, effective per-slot caps, expired zombie
-            reservations, operating-fee cushion, and public <code className="mono">/session/offer</code>{' '}
-            health in one query.
+            Inspect live on-chain calibration leases, Period{' '}
+            {network?.blockRewards ? `#${network.blockRewards.periodIndex} ` : ''}
+            <code className="mono">MinerBlockReward</code> rank &amp; payout estimates, per-slot
+            caps, expired zombie slots, and public <code className="mono">/session/offer</code>{' '}
+            health in one read-only query.
           </p>
         </section>
+
+        {network?.blockRewards && (
+          <section className="reward-strip mono" aria-label="Live Miner Block Rewards Period Summary">
+            <div className="reward-strip-left">
+              <span className={network.blockRewards.enabled ? 'pill pill-ok' : 'pill pill-warn'}>
+                {network.blockRewards.enabled ? 'REWARDS LIVE' : 'PAUSED'}
+              </span>
+              <span style={{ color: 'var(--text-primary)', fontWeight: 700 }}>
+                Period #{network.blockRewards.periodIndex}
+              </span>
+              <span>
+                Pool: {network.blockRewards.periodPoolFlop.toLocaleString('en-US')} FLOP + Vouchers
+              </span>
+            </div>
+            <div className="reward-strip-right">
+              <span>
+                {network.blockRewards.activeEarningMiners.toLocaleString('en-US')} earning miners
+              </span>
+              <span>·</span>
+              <span>{formatCompactGn(network.blockRewards.totalPeriodGn)} G_n</span>
+              <span>·</span>
+              <span>
+                Payout #{network.blockRewards.nextPayoutBlock.toLocaleString('en-US')} (~
+                {network.blockRewards.estHoursRemaining}h)
+              </span>
+            </div>
+          </section>
+        )}
 
         <section className="panel panel-pad" aria-label="Miner diagnostic query">
           <form
@@ -321,6 +365,77 @@ node flop-miner-doctor.mjs --service flop-miner.service --backend-service flop-b
                   </span>
                 </div>
               </div>
+
+              {report.miner.blockRewards && (
+                <div className="subband" aria-label="Miner Block Rewards Period Estimate">
+                  <div className="subband-head">
+                    <span className="section-label" style={{ margin: 0 }}>
+                      MinerBlockReward — Period #{report.miner.blockRewards.periodIndex} Cooperative Credit
+                    </span>
+                    <span className="mono" style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
+                      75% miner pool ({report.miner.blockRewards.periodPoolFlop.toLocaleString('en-US')}{' '}
+                      FLOP + Vouchers) · auto payout, no claim
+                    </span>
+                  </div>
+                  <div className="kpi-grid">
+                    <div className="kpi-cell">
+                      <span className="kpi-label">Credited Coop Work</span>
+                      <span className="kpi-value mono">
+                        {report.miner.blockRewards.creditedGn.toLocaleString('en-US')} G_n
+                      </span>
+                      <span className="kpi-sub mono">
+                        {report.miner.blockRewards.rank !== null
+                          ? `Rank #${report.miner.blockRewards.rank.toLocaleString('en-US')} / ${report.miner.blockRewards.activeEarningMiners.toLocaleString('en-US')} miners`
+                          : `Unranked (0 / ${report.miner.blockRewards.activeEarningMiners.toLocaleString('en-US')})`}
+                      </span>
+                    </div>
+
+                    <div className="kpi-cell">
+                      <span className="kpi-label">Period Pool Share</span>
+                      <span className="kpi-value mono">
+                        {report.miner.blockRewards.sharePct >= 0.01
+                          ? `${report.miner.blockRewards.sharePct.toFixed(4)}%`
+                          : `${report.miner.blockRewards.sharePct.toFixed(6)}%`}
+                      </span>
+                      <span className="kpi-sub mono">
+                        of {formatCompactGn(report.miner.blockRewards.totalPeriodGn)} G_n · median{' '}
+                        {formatCompactGn(report.miner.blockRewards.medianGn)}
+                      </span>
+                    </div>
+
+                    <div className="kpi-cell">
+                      <span className="kpi-label">Est. Period Payout</span>
+                      <span className="kpi-value mono" style={{ color: 'var(--accent)' }}>
+                        ~
+                        {report.miner.blockRewards.estPayoutFlop.toLocaleString('en-US', {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })}{' '}
+                        FLOP
+                      </span>
+                      <span className="kpi-sub mono">
+                        +{' '}
+                        {report.miner.blockRewards.estPayoutVouchers.toLocaleString('en-US', {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })}{' '}
+                        MinerBlockReward vouchers
+                      </span>
+                    </div>
+
+                    <div className="kpi-cell">
+                      <span className="kpi-label">Next Auto Payout</span>
+                      <span className="kpi-value mono">
+                        #{report.miner.blockRewards.nextPayoutBlock.toLocaleString('en-US')}
+                      </span>
+                      <span className="kpi-sub mono">
+                        ~{report.miner.blockRewards.estHoursRemaining}h ·{' '}
+                        {report.miner.blockRewards.blocksRemaining.toLocaleString('en-US')} blks left
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               <div className="panel-pad" style={{ borderBottom: '1px solid var(--border-subtle)' }}>
                 <h2 className="section-label">Diagnostic Checks</h2>

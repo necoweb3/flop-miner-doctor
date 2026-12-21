@@ -53,6 +53,28 @@ export interface OfferProbeResult {
   rawError: string | null;
 }
 
+export interface NetworkBlockRewardsSummary {
+  enabled: boolean;
+  periodIndex: number;
+  distributionPeriodBlocks: number;
+  nextPayoutBlock: number;
+  blocksRemaining: number;
+  estHoursRemaining: number;
+  periodPoolFlop: number;
+  totalPeriodGn: number;
+  activeEarningMiners: number;
+  medianGn: number;
+  topMinerGn: number;
+}
+
+export interface MinerBlockRewardsStats extends NetworkBlockRewardsSummary {
+  creditedGn: number;
+  rank: number | null;
+  sharePct: number;
+  estPayoutFlop: number;
+  estPayoutVouchers: number;
+}
+
 export interface MinerDiagnosticReport {
   checkedAt: string;
   verdict: 'HEALTHY' | 'DEGRADED' | 'CRITICAL';
@@ -68,6 +90,7 @@ export interface MinerDiagnosticReport {
     freeBalanceFlop: number;
     inferenceVouchers: string;
     blockRewardVouchers: string;
+    blockRewards: MinerBlockRewardsStats | null;
     calibration: {
       active: boolean;
       recoveryPending: boolean;
@@ -157,6 +180,143 @@ async function connectApi(timeoutMs = 12_000): Promise<{ api: ApiPromise; provid
   return { api, provider };
 }
 
+interface PeriodSnapshotCache {
+  fetchedAt: number;
+  periodIndex: number;
+  totalPeriodGn: number;
+  rows: Array<{ miner: string; gn: number }>;
+  rankByMiner: Map<string, { rank: number; gn: number }>;
+  medianGn: number;
+  topMinerGn: number;
+}
+
+let periodCache: PeriodSnapshotCache | null = null;
+const PERIOD_CACHE_TTL_MS = 20_000;
+
+async function fetchBlockRewardsContext(
+  api: ApiPromise,
+  headBlock: number,
+  minerAddress?: string
+): Promise<{
+  summary: NetworkBlockRewardsSummary;
+  minerStats: MinerBlockRewardsStats | null;
+} | null> {
+  if (!api.query?.blockRewards?.periodIndex || !api.query?.blockRewards?.periodCredit) {
+    return null;
+  }
+  try {
+    const distBlocks = Number(
+      api.consts?.blockRewards?.distributionPeriodBlocks?.toString?.() ?? '86400'
+    );
+    const initRewardRaw = BigInt(
+      api.consts?.blockRewards?.initialRewardPerBlock?.toString?.() ?? '96000000000000000000'
+    );
+    const halvingInterval = Number(
+      api.consts?.blockRewards?.halvingIntervalBlocks?.toString?.() ?? '63072000'
+    );
+    const maxHalvings = Number(
+      api.consts?.blockRewards?.maxHalvings?.toString?.() ?? '5'
+    );
+    const halvings =
+      halvingInterval > 0 ? Math.min(maxHalvings, Math.floor(headBlock / halvingInterval)) : 0;
+    const rewardPerBlockFlop = formatPlancksFlop(initRewardRaw) / 2 ** halvings;
+    const periodPoolFlop = Math.round(rewardPerBlockFlop * distBlocks * 0.75);
+
+    const [pIdxRaw, totalGnRaw, coopEnabledRaw] = await Promise.all([
+      api.query.blockRewards.periodIndex(),
+      api.query.blockRewards.totalPeriodGn(),
+      api.query?.computeChannel?.cooperativeSettleCreditEnabled
+        ? api.query.computeChannel.cooperativeSettleCreditEnabled()
+        : Promise.resolve(null),
+    ]);
+
+    const periodIndex = Number(pIdxRaw.toString());
+    const totalPeriodGn = Number(BigInt(totalGnRaw.toString()));
+    const enabled = coopEnabledRaw ? Boolean(coopEnabledRaw.toJSON()) : true;
+    const directMinerCreditRaw = minerAddress
+      ? await api.query.blockRewards.periodCredit(periodIndex, minerAddress).catch(() => null)
+      : null;
+
+    // Refresh full miner periodCredit leaderboard with a 20s in-memory cache
+    let snap = periodCache;
+    if (!snap || snap.periodIndex !== periodIndex || Date.now() - snap.fetchedAt > PERIOD_CACHE_TTL_MS) {
+      const entries = await api.query.blockRewards.periodCredit.entries(periodIndex);
+      const rows = entries
+        .map(([k, v]) => ({
+          miner: k.args[1].toString(),
+          gn: Number(BigInt(v.toString())),
+        }))
+        .filter((r) => r.gn > 0)
+        .sort((a, b) => b.gn - a.gn);
+      const rankByMiner = new Map<string, { rank: number; gn: number }>();
+      rows.forEach((r, idx) => rankByMiner.set(r.miner, { rank: idx + 1, gn: r.gn }));
+      snap = {
+        fetchedAt: Date.now(),
+        periodIndex,
+        totalPeriodGn,
+        rows,
+        rankByMiner,
+        medianGn: rows.length > 0 ? rows[Math.floor(rows.length / 2)].gn : 0,
+        topMinerGn: rows.length > 0 ? rows[0].gn : 0,
+      };
+      periodCache = snap;
+    }
+
+    const nextPayoutBlock = Math.ceil((headBlock + 1) / distBlocks) * distBlocks;
+    const blocksRemaining = Math.max(0, nextPayoutBlock - headBlock);
+    const estHoursRemaining = Number(((blocksRemaining * REAL_BLOCK_SECONDS) / 3600).toFixed(1));
+
+    const summary: NetworkBlockRewardsSummary = {
+      enabled,
+      periodIndex,
+      distributionPeriodBlocks: distBlocks,
+      nextPayoutBlock,
+      blocksRemaining,
+      estHoursRemaining,
+      periodPoolFlop,
+      totalPeriodGn: Math.max(totalPeriodGn, snap.totalPeriodGn),
+      activeEarningMiners: snap.rows.length,
+      medianGn: snap.medianGn,
+      topMinerGn: snap.topMinerGn,
+    };
+
+    if (!minerAddress) {
+      return { summary, minerStats: null };
+    }
+
+    const cachedEntry = snap.rankByMiner.get(minerAddress);
+    const directGn = directMinerCreditRaw ? Number(BigInt(directMinerCreditRaw.toString())) : 0;
+    const creditedGn = Math.max(directGn, cachedEntry?.gn ?? 0);
+    const rank =
+      creditedGn > 0
+        ? cachedEntry?.rank ?? snap.rows.filter((r) => r.gn > creditedGn).length + 1
+        : null;
+    const effectiveTotal = Math.max(summary.totalPeriodGn, creditedGn);
+    const sharePct =
+      creditedGn > 0 && effectiveTotal > 0
+        ? Number(((creditedGn / effectiveTotal) * 100).toFixed(6))
+        : 0;
+    const estPayoutFlop =
+      creditedGn > 0 && effectiveTotal > 0
+        ? Number(((creditedGn / effectiveTotal) * periodPoolFlop).toFixed(4))
+        : 0;
+
+    return {
+      summary,
+      minerStats: {
+        ...summary,
+        creditedGn,
+        rank,
+        sharePct,
+        estPayoutFlop,
+        estPayoutVouchers: estPayoutFlop,
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchNetworkSummary() {
   let api: ApiPromise | null = null;
   let provider: WsProvider | null = null;
@@ -168,10 +328,13 @@ export async function fetchNetworkSummary() {
       api.rpc.chain.getHeader(),
       api.query.transactionPayment.nextFeeMultiplier(),
     ]);
+    const headBlock = hdr.number.toNumber();
+    const br = await fetchBlockRewardsContext(api, headBlock);
     return {
-      headBlock: hdr.number.toNumber(),
+      headBlock,
       specVersion: api.runtimeVersion.specVersion.toNumber(),
       feeMultiplier: Number((Number(BigInt(fm.toString())) / 1e18).toFixed(2)),
+      blockRewards: br?.summary ?? null,
       checkedAt: new Date().toISOString(),
     };
   } finally {
@@ -310,7 +473,7 @@ export async function diagnoseMiner(
       .filter(Boolean)
       .slice(0, 64);
 
-    const [slotDetails, offerProbe] = await Promise.all([
+    const [slotDetails, offerProbe, blockRewardsCtx] = await Promise.all([
       Promise.all(
         chIds.map(async (channelId): Promise<ReservedSlot> => {
           const [chOpt, snapOpt] = await Promise.all([
@@ -346,7 +509,9 @@ export async function diagnoseMiner(
         })
       ),
       endpoint ? probePublicOffer(endpoint, headBlock) : Promise.resolve(null),
+      fetchBlockRewardsContext(api, headBlock, address),
     ]);
+    const blockRewards = blockRewardsCtx?.minerStats ?? null;
 
     slotDetails.sort((a, b) => Number(b.isExpired) - Number(a.isExpired) || a.blocksDelta - b.blocksDelta);
     const expiredZombies = slotDetails.filter((s) => s.isExpired).length;
@@ -476,6 +641,46 @@ export async function diagnoseMiner(
       });
     }
 
+    // 4.5. Miner Block Rewards (Cooperative Settlement Period Credit)
+    if (blockRewards) {
+      if (!blockRewards.enabled) {
+        checks.push({
+          id: 'block_rewards',
+          status: 'WARN',
+          title: `Miner Block Rewards (Period #${blockRewards.periodIndex})`,
+          value: 'DISABLED ON-CHAIN',
+          detail: 'computeChannel.cooperativeSettleCreditEnabled is currently false.',
+        });
+      } else if (blockRewards.creditedGn > 0) {
+        checks.push({
+          id: 'block_rewards',
+          status: 'PASS',
+          title: `Miner Block Rewards (Period #${blockRewards.periodIndex})`,
+          value: `Rank #${blockRewards.rank?.toLocaleString('en-US')} / ${blockRewards.activeEarningMiners.toLocaleString('en-US')} · ~${blockRewards.estPayoutFlop.toLocaleString('en-US', { maximumFractionDigits: 2 })} FLOP`,
+          detail: `${blockRewards.creditedGn.toLocaleString('en-US')} cooperative G_n credited (${blockRewards.sharePct.toFixed(4)}% of ${blockRewards.totalPeriodGn.toLocaleString('en-US')} G_n pool). Auto payout + MinerBlockReward vouchers at block #${blockRewards.nextPayoutBlock.toLocaleString('en-US')} (~${blockRewards.estHoursRemaining}h).`,
+        });
+      } else if (calActive || activeLive > 0) {
+        checks.push({
+          id: 'block_rewards',
+          status: 'WARN',
+          title: `Miner Block Rewards (Period #${blockRewards.periodIndex})`,
+          value: `0 G_n credited (0 / ${blockRewards.activeEarningMiners.toLocaleString('en-US')})`,
+          detail:
+            'Miner is active/calibrated but has 0 cooperative G_n credited in the current 86,400-block period. Only cooperative settlements (both agent and miner sign) earn block rewards — timeouts, force-settles, and self-dealing earn 0.',
+          remediation:
+            'Check DA submit health, cooperative close latency, and expired zombie slots so sessions settle cooperatively before maxDuration.',
+        });
+      } else {
+        checks.push({
+          id: 'block_rewards',
+          status: 'WARN',
+          title: `Miner Block Rewards (Period #${blockRewards.periodIndex})`,
+          value: '0 G_n credited',
+          detail: `No cooperative work credited in Period #${blockRewards.periodIndex} yet (${blockRewards.activeEarningMiners.toLocaleString('en-US')} miners currently earning).`,
+        });
+      }
+    }
+
     // 5. Public HTTPS Offer Probe
     if (offerProbe) {
       if (!offerProbe.reachable) {
@@ -551,6 +756,7 @@ export async function diagnoseMiner(
         freeBalanceFlop,
         inferenceVouchers,
         blockRewardVouchers,
+        blockRewards,
         calibration: {
           active: calActive,
           recoveryPending,

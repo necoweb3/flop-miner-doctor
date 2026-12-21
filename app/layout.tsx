@@ -17,9 +17,9 @@ const spaceMono = Space_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'flop-miner-doctor — FLOP Network Testnet Miner Diagnostics',
+  title: 'flop-miner-doctor — FLOP Testnet Miner Diagnostics & Block Rewards',
   description:
-    'Live on-chain + endpoint diagnostics and zero-dependency CLI for FLOP Network Testnet miner operators: calibration lease, per-slot cap, expired zombie slots, and silent readiness deadlocks.',
+    'Live on-chain MinerBlockReward period rank & payout estimator, calibration lease & per-slot cap audit, expired zombie slot detection, and zero-dependency CLI for FLOP Network Testnet miners.',
 };
 
 export default function RootLayout({

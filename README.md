@@ -5,7 +5,8 @@
 
 Zero-dependency diagnostic CLI and read-only live web console for **FLOP Network Testnet** miner operators.
 
-Built to catch the silent failure modes that stall FLOP miners without crashing `systemd`:
+Built to track live **`MinerBlockReward`** earnings and catch the silent failure modes that stall FLOP miners without crashing `systemd`:
+- Live **`MinerBlockReward` Period Estimator & Cooperative Credit Audit** — reads `blockRewards.periodCredit`, `totalPeriodGn`, miner rank across all earning miners, estimated FLOP + `MinerBlockReward` voucher payout, countdown to the next 86,400-block auto payout, and warns when an active miner has `0` cooperative credit
 - `.signer-fence.json(.1/.2)` mortal-expired & orphaned in-memory locks ([#3647](https://github.com/flop-labs/network/issues/3647))
 - `miner-vllm-toploc` false-200 `/health` crashes & silent 100% GPU inference hangs ([#3937](https://github.com/flop-labs/network/issues/3937))
 - `miner-worker v0.1.712` silent `Z.ready()` / `visibleOffers: 0` deadlock ([#3990](https://github.com/flop-labs/network/issues/3990))
@@ -13,7 +14,7 @@ Built to catch the silent failure modes that stall FLOP miners without crashing 
 - State-directory `.pending-close` / `.da-publication` backlog & `/tmp/flop-session-da-*` leaks ([#3710](https://github.com/flop-labs/network/issues/3710))
 - Calibration lease remaining time, active `recoveryRenewals`, real per-slot `snapshotCap` (`cap / slots`), operating-fee cushion under `100x` gas, and live public `POST /session/offer` reachability ([#4003](https://github.com/flop-labs/network/issues/4003))
 
-## 1. Zero-Dependency Local CLI (`v1.1.0`, Node.js 18+)
+## 1. Zero-Dependency Local CLI (`v1.3.0`, Node.js 18+)
 
 No `npm install` required — copy or download [`cli/flop-miner-doctor.mjs`](./cli/flop-miner-doctor.mjs) onto your miner host:
 
