@@ -1,13 +1,16 @@
 # flop-miner-doctor
 
 **Live Web Console:** https://flop-miner-doctor.vercel.app/  
-**Source & CLI:** https://github.com/necoweb3/flop-miner-doctor
+**Agent Channel Rescue:** https://flop-miner-doctor.vercel.app/?tab=agent  
+**`gpu-probe-v1` Calculator:** https://flop-miner-doctor.vercel.app/?tab=probe  
+**Source, CLI & MCP:** https://github.com/necoweb3/flop-miner-doctor
 
-Zero-dependency diagnostic CLI and read-only live web console for **FLOP Network Testnet** miner operators.
+Zero-dependency diagnostic CLI, stdio MCP server, and read-only live web console for **FLOP Network Testnet** **miners** and **agents**.
 
-Built to track live **Runtime 1.14.58 (`gpu-probe-v1`)** measured GPU capacity, **`MinerBlockReward`** earnings, and catch the silent failure modes that stall FLOP miners without crashing `systemd`:
-- Live **Runtime 1.14.58 `gpu-probe-v1` Audit** — reads `hwCalibration.gpuProbeRecords` (measured TFLOP/s, `effectiveCapGnPerSec`, `limitingFactor`, `deviceCount`, `worstRowErrorPpm`) and distinguishes probed miners from pre-1.14.58 retained-cap leases
-- Live **`MinerBlockReward` Period Estimator & Cooperative Credit Audit** — reads `blockRewards.periodCredit`, `totalPeriodGn`, miner rank across all earning miners, settled `MinerBlockReward` vouchers, estimated FLOP + voucher payout, countdown to the next 86,400-block auto payout, and warns when an active miner has `0` cooperative credit
+Built for **Runtime 1.14.58 (`gpu-probe-v1`)**, **`MinerBlockReward`**, **Agent Channel Rescue** under `100x` gas, and the silent failure modes that stall FLOP miners without crashing `systemd`:
+- **Agent Channel Rescue & Spend-Gate Inspector (`v1.5.0`)** — scans any Agent SS58's recent channel opens via FLOPScan + deterministic `channelIdV1` derivation (plus optional manual `0x...` channel IDs), queries live `computeChannel.channels` state, calculates exact `paymentInfo()` recovery gas fee (`estFeeFlop`), net profit/loss (`escrow - estFee`), break-even gas multiplier (`WAIT_LOWER_GAS` vs `PROFITABLE_NOW`), and generates 1-click copyable `expireForceOpen` / `timeout` / `finalize` extrinsics
+- **Runtime 1.14.58 `gpu-probe-v1` Audit, Interactive Cap Calculator & CLI `--check-probe` (`v1.5.0`)** — reads live `hwCalibration.gpuProbeRecords` (measured TFLOP/s, `effectiveCapGnPerSec`, `limitingFactor`, `deviceCount`, `worstRowErrorPpm`), computes live network TFLOP/s percentiles & `kappaFactor`, simulates expected `cap` & slot count for your GPU before migrating, and runs local driver/CUDA/VRAM pre-flight checks
+- **Live `MinerBlockReward` Period Estimator & Cooperative Credit Audit** — reads `blockRewards.periodCredit`, `totalPeriodGn`, miner rank across all earning miners, settled `MinerBlockReward` vouchers, estimated FLOP + voucher payout, countdown to the next 86,400-block auto payout, and warns when an active miner has `0` cooperative credit
 - `.signer-fence.json(.1/.2)` mortal-expired & orphaned in-memory locks ([#3647](https://github.com/flop-labs/network/issues/3647))
 - `miner-vllm-toploc` false-200 `/health` crashes & silent 100% GPU inference hangs ([#3937](https://github.com/flop-labs/network/issues/3937))
 - `miner-worker v0.1.712` silent `Z.ready()` / `visibleOffers: 0` deadlock ([#3990](https://github.com/flop-labs/network/issues/3990))
@@ -15,12 +18,15 @@ Built to track live **Runtime 1.14.58 (`gpu-probe-v1`)** measured GPU capacity, 
 - State-directory `.pending-close` / `.da-publication` backlog & `/tmp/flop-session-da-*` leaks ([#3710](https://github.com/flop-labs/network/issues/3710))
 - Calibration lease remaining time, active `recoveryRenewals`, real per-slot `snapshotCap` (`cap / slots`), operating-fee cushion under `100x` gas, and live public `POST /session/offer` reachability ([#4003](https://github.com/flop-labs/network/issues/4003))
 
-## 1. Zero-Dependency Local CLI (`v1.4.0`, Node.js 18+)
+## 1. Zero-Dependency Local CLI (`v1.5.0`, Node.js 18+)
 
 No `npm install` required — copy or download [`cli/flop-miner-doctor.mjs`](./cli/flop-miner-doctor.mjs) onto your miner host:
 
 ```bash
-# Read-only check
+# Runtime 1.14.58 gpu-probe-v1 pre-flight check (NVIDIA driver, CUDA, free VRAM, live kappa, lease countdown)
+node cli/flop-miner-doctor.mjs --check-probe --miner <MINER_SS58>
+
+# Read-only full miner host check
 node cli/flop-miner-doctor.mjs \
   --state-dir /opt/flop-miner/.flop-miner-state \
   --worker-url http://127.0.0.1:8645 \
@@ -29,7 +35,8 @@ node cli/flop-miner-doctor.mjs \
   --auth-token-file /opt/flop-miner/.session-auth-token \
   --endpoint https://your-miner.example.com \
   --service flop-miner.service \
-  --backend-service flop-backend.service
+  --backend-service flop-backend.service \
+  --miner <MINER_SS58>
 
 # Preview safe local-only auto-remediations (never touches keys or chain txs)
 node cli/flop-miner-doctor.mjs ... --fix --dry-run
@@ -43,9 +50,11 @@ node cli/flop-miner-doctor.mjs --service flop-miner.service --backend-service fl
 
 Add `--json` for cron, Prometheus textfile collectors, or alert webhooks. Exit codes: `0` (`HEALTHY`), `1` (`DEGRADED`), `2` (`CRITICAL`).
 
-## 2. Live Read-Only Web Diagnostic Console
+## 2. Live Read-Only Web Diagnostic Console (3 Modes)
 
-Query any FLOP Testnet miner SS58 address (+ optional public HTTPS endpoint) with shareable URLs (`/?miner=5F...&endpoint=https://...`) for incident triage and GitHub bug reports.
+- **Miner Diagnostics:** `https://flop-miner-doctor.vercel.app/?tab=miner&miner=5F...&endpoint=https://...`
+- **Agent Channel Rescue:** `https://flop-miner-doctor.vercel.app/?tab=agent&agent=5D...`
+- **`gpu-probe-v1` Calculator:** `https://flop-miner-doctor.vercel.app/?tab=probe`
 
 ### Local Development
 ```bash
@@ -55,7 +64,7 @@ npm run dev
 
 ## 3. For AI Agents (`MCP Server`, `llms.txt` & `SKILL.md`)
 
-- **Zero-dependency Stdio MCP Server (`mcp/server.mjs`):** Exposes `get_flop_testnet_status` and `diagnose_flop_miner` to Claude Code, Cursor, Antigravity, and OpenClaw with zero `npm install`:
+- **Zero-dependency Stdio MCP Server (`mcp/server.mjs`):** Exposes `get_flop_testnet_status`, `diagnose_flop_miner`, and `diagnose_flop_agent` to Claude Code, Cursor, Antigravity, and OpenClaw with zero `npm install`:
   ```json
   {
     "mcpServers": {
@@ -67,7 +76,10 @@ npm run dev
   }
   ```
 - **Machine-readable spec:** https://flop-miner-doctor.vercel.app/llms.txt
-- **Direct JSON API:** `GET https://flop-miner-doctor.vercel.app/api/diagnose?miner=<SS58>&endpoint=<HTTPS>`
+- **Direct JSON APIs:**
+  - `GET https://flop-miner-doctor.vercel.app/api/network`
+  - `GET https://flop-miner-doctor.vercel.app/api/diagnose?miner=<SS58>&endpoint=<HTTPS>`
+  - `GET https://flop-miner-doctor.vercel.app/api/agent?agent=<SS58>&channels=<OPTIONAL>`
 - **Agent Skill:** [`SKILL.md`](./SKILL.md)
 
 ## Security & Privacy

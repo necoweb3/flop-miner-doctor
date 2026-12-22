@@ -1,8 +1,8 @@
 {
   "name": "flop-miner-doctor",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "private": false,
-  "description": "Zero-dependency diagnostic CLI, stdio MCP server, and live web console for FLOP Network Testnet miners",
+  "description": "Zero-dependency diagnostic CLI, stdio MCP server, and live web console for FLOP Network Testnet miners & agents",
   "license": "MIT",
   "bin": {
     "flop-miner-doctor": "./cli/flop-miner-doctor.mjs",

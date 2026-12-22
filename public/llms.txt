@@ -1,16 +1,18 @@
-# flop-miner-doctor
+# flop-miner-doctor (v1.5.0)
 
-> Read-only diagnostic web console, JSON API, and zero-dependency Node.js 18+ CLI for FLOP Network Testnet miner operators.
+> Read-only diagnostic web console, JSON API, stdio MCP server, and zero-dependency Node.js 18+ CLI for FLOP Network Testnet **miners** and **agents**.
 
 ## Live Console, JSON API & MCP Server
-- Web Console: https://flop-miner-doctor.vercel.app/
+- Web Console (Miner Diagnostics): https://flop-miner-doctor.vercel.app/?tab=miner
+- Web Console (Agent Channel Rescue): https://flop-miner-doctor.vercel.app/?tab=agent
+- Web Console (gpu-probe-v1 Calculator): https://flop-miner-doctor.vercel.app/?tab=probe
 - Source, CLI & MCP Server: https://github.com/necoweb3/flop-miner-doctor
 - Agent Skill: https://raw.githubusercontent.com/necoweb3/flop-miner-doctor/main/SKILL.md
-- Zero-Dependency Stdio MCP Server: `mcp/server.mjs` (exposes `get_flop_testnet_status` and `diagnose_flop_miner` on plain Node.js 18+)
+- Zero-Dependency Stdio MCP Server: `mcp/server.mjs` (exposes `get_flop_testnet_status`, `diagnose_flop_miner`, and `diagnose_flop_agent` on plain Node.js 18+)
 
-### 1. Live Testnet Summary
+### 1. Live Testnet Summary & gpu-probe-v1 Distribution
 `GET https://flop-miner-doctor.vercel.app/api/network`
-Returns `{ headBlock, specVersion, feeMultiplier, gpuProbeCount, blockRewards: { enabled, periodIndex, nextPayoutBlock, blocksRemaining, estHoursRemaining, periodPoolFlop, totalPeriodGn, activeEarningMiners }, checkedAt }`.
+Returns `{ headBlock, specVersion, feeMultiplier, gpuProbeCount, gpuProbeStats: { count, kappaFactor, minTflops, medianTflops, p90Tflops, maxTflops, avgCapGnPerSec }, blockRewards: { enabled, periodIndex, nextPayoutBlock, blocksRemaining, estHoursRemaining, periodPoolFlop, totalPeriodGn, activeEarningMiners }, checkedAt }`.
 
 ### 2. Full Miner On-Chain + gpu-probe-v1 + Block Rewards + Endpoint Diagnostics
 `GET https://flop-miner-doctor.vercel.app/api/diagnose?miner=<SS58>&endpoint=<OPTIONAL_HTTPS_URL>`
@@ -24,11 +26,29 @@ Returns structured JSON:
 - `miner.offerProbe`: live `POST /session/offer` HTTP status, latency, `minEscrowFlop`, `maxTurns`, `maxDuration`, `expiryDelta`
 - `checks[]`: structured `PASS | WARN | FAIL` findings with `issueRef` (`#3647`, `#3710`, `#3813`, `#3937`, `#3990`, `#4003`) and exact remediation steps.
 
+### 3. Agent Channel Rescue & Spend-Gate Diagnostics
+`GET https://flop-miner-doctor.vercel.app/api/agent?agent=<SS58>&channels=<OPTIONAL_COMMA_SEPARATED_0X_IDS>`
+
+Returns structured JSON:
+- `verdict`: `"HEALTHY" | "DEGRADED" | "CRITICAL"`
+- `agent.freeFlop`, `agent.agentVouchers`, `agent.lockedEscrowFlop`, `agent.reclaimableNowFlop`, `agent.estNetProfitNowFlop`
+- `agent.channels[]`: live on-chain channels (`PendingAck`, `Open`, `Settling`) discovered via FLOPScan + deterministic `channelIdV1` derivation (plus any manual `channels` IDs), each with:
+  - `recoveryMethod`: `"computeChannel.expireForceOpen" | "computeChannel.timeout" | "computeChannel.finalize"`
+  - `estFeeFlop`: live Substrate `paymentInfo()` recovery transaction fee at current gas multiplier
+  - `estNetFlop`: `escrowFlop - estFeeFlop`
+  - `breakEvenMultiplier`: exact gas multiplier below which recovery becomes net-profitable
+  - `profitVerdict`: `"PROFITABLE_NOW" | "WAIT_LOWER_GAS" | "INSUFFICIENT_BALANCE" | "ACTIVE_WAIT_EXPIRY"`
+  - `cliHint`: copy-ready extrinsic call string
+- `checks[]`: balance, fee-trap protection, gas multiplier, and `0.425 FLOP` `minerPaid` faucet spend-gate warnings.
+
 ## Zero-Dependency Host CLI (Node.js 18+)
 Download & run directly on the miner host (no `npm install` required):
 
 ```bash
 curl -sSL https://raw.githubusercontent.com/necoweb3/flop-miner-doctor/main/cli/flop-miner-doctor.mjs -o flop-miner-doctor.mjs
+
+# Runtime 1.14.58 gpu-probe-v1 pre-flight check (GPU, driver, CUDA, free VRAM, live network kappa, lease countdown)
+node flop-miner-doctor.mjs --check-probe --miner <MINER_SS58>
 
 # Read-only JSON diagnostic pass (exit codes: 0 healthy, 1 degraded, 2 critical)
 node flop-miner-doctor.mjs \
@@ -38,12 +58,11 @@ node flop-miner-doctor.mjs \
   --backend-env /opt/flop-miner/backend.env \
   --service flop-miner.service \
   --backend-service flop-backend.service \
+  --miner <MINER_SS58> \
   --json
 
-# Preview safe local-only remediations (never touches keys or chain txs)
+# Preview & apply safe local-only remediations (never touches keys or chain txs)
 node flop-miner-doctor.mjs ... --fix --dry-run
-
-# Apply safe local-only remediations
 node flop-miner-doctor.mjs ... --fix
 
 # Generate ready-to-install 5-minute systemd service & timer units

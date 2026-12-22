@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 /**
- * flop-miner-doctor MCP Server (v1.4.0) — Zero-dependency stdio Model Context Protocol server.
+ * flop-miner-doctor MCP Server (v1.5.0) — Zero-dependency stdio Model Context Protocol server.
  *
- * Exposes read-only FLOP Network Testnet miner diagnostics tools to Claude Code,
+ * Exposes read-only FLOP Network Testnet miner & agent diagnostics tools to Claude Code,
  * Cursor, Antigravity, OpenClaw, and any MCP-compatible AI agent:
  *   - get_flop_testnet_status
  *   - diagnose_flop_miner
+ *   - diagnose_flop_agent
  *
  * Zero external dependencies — runs on plain Node.js 18+.
  */
@@ -13,7 +14,7 @@
 import { createInterface } from 'node:readline';
 
 const SERVER_NAME = 'flop-miner-doctor';
-const SERVER_VERSION = '1.4.0';
+const SERVER_VERSION = '1.5.0';
 const PROTOCOL_VERSION = '2024-11-05';
 const API_BASE = (process.env.FLOP_DOCTOR_API_BASE || 'https://flop-miner-doctor.vercel.app').replace(/\/+$/, '');
 
@@ -21,7 +22,7 @@ const TOOLS = [
   {
     name: 'get_flop_testnet_status',
     description:
-      'Fetch live FLOP Network Testnet chain head block, runtime specVersion, transaction fee multiplier, Runtime 1.14.58 gpu-probe-v1 migrated miner count, and live MinerBlockReward period pool, active earning miners, and payout countdown.',
+      'Fetch live FLOP Network Testnet chain head block, runtime specVersion, transaction fee multiplier, Runtime 1.14.58 gpu-probe-v1 live TFLOP/s distribution & kappaFactor, and live MinerBlockReward period pool, active earning miners, and payout countdown.',
     inputSchema: {
       type: 'object',
       properties: {},
@@ -45,6 +46,26 @@ const TOOLS = [
         },
       },
       required: ['miner'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'diagnose_flop_agent',
+    description:
+      'Run live read-only Agent Channel Rescue & Spend-Gate diagnostics for a FLOP Network Testnet agent SS58 address. Scans recent channel opens via FLOPScan + deterministic channelIdV1 derivation, queries live on-chain computeChannel.channels state, calculates exact paymentInfo() recovery fee, net P/L (escrow - fee), break-even gas multiplier, and returns copyable expireForceOpen / timeout / finalize extrinsics plus faucet spend-gate eligibility.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        agent: {
+          type: 'string',
+          description: 'FLOP Testnet agent SS58 address (starts with 5...).',
+        },
+        channels: {
+          type: 'string',
+          description: 'Optional comma-separated list of 0x... 32-byte channel IDs to inspect in addition to auto-discovered channels.',
+        },
+      },
+      required: ['agent'],
       additionalProperties: false,
     },
   },
@@ -105,6 +126,45 @@ async function handleToolCall(name, args = {}) {
           text: JSON.stringify(
             {
               shareableUrl: `${API_BASE}/?${qs.toString()}`,
+              ...data,
+            },
+            null,
+            2
+          ),
+        },
+      ],
+    };
+  }
+
+  if (name === 'diagnose_flop_agent') {
+    const agent = typeof args.agent === 'string' ? args.agent.trim() : '';
+    const channels = typeof args.channels === 'string' ? args.channels.trim() : '';
+    if (!agent) {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: 'Parameter "agent" (SS58 address) is required.' }],
+      };
+    }
+    const qs = new URLSearchParams({ agent });
+    if (channels) qs.set('channels', channels);
+    const r = await fetch(`${API_BASE}/api/agent?${qs.toString()}`, {
+      signal: AbortSignal.timeout(25_000),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: data?.error || `HTTP ${r.status} diagnosing agent.` }],
+      };
+    }
+    const shareQs = new URLSearchParams({ tab: 'agent', agent });
+    return {
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify(
+            {
+              shareableUrl: `${API_BASE}/?${shareQs.toString()}`,
               ...data,
             },
             null,

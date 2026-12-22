@@ -1,13 +1,13 @@
 ---
 name: flop-miner-doctor
-description: Diagnose and safely self-heal FLOP Network Testnet miners (calibration lease, real per-slot cap, expired zombie slots, .signer-fence deadlocks, vLLM false-200 /health hangs, v0.1.712 silent Z.ready() locks, and DA 429 subprocess hygiene) via read-only JSON API or zero-dependency Node.js 18+ CLI.
+description: Diagnose and safely self-heal FLOP Network Testnet miners (Runtime 1.14.58 gpu-probe-v1 pre-flight & cap calculator, MinerBlockReward rank/payout, zombie slots, .signer-fence deadlocks, vLLM false-200 /health hangs) and rescue stuck FLOP Testnet agent channels with live paymentInfo() fee profitability via read-only JSON API, MCP server, or zero-dependency Node.js 18+ CLI.
 ---
 
 # flop-miner-doctor Skill
 
-Use this skill whenever an operator asks to check, troubleshoot, or harden a **FLOP Network Testnet** GPU miner.
+Use this skill whenever an operator or agent asks to check, troubleshoot, or harden a **FLOP Network Testnet** GPU miner, plan a **Runtime 1.14.58 `gpu-probe-v1`** migration, or rescue **locked / expired agent escrow channels** without losing FLOP to `100x` recovery gas.
 
-## 1. Remote / On-Chain + Public Endpoint Diagnosis (No SSH Required)
+## 1. Remote / On-Chain Miner Diagnosis (No SSH Required)
 
 Query the live read-only JSON API directly:
 
@@ -22,15 +22,39 @@ Check these fields first:
 - `miner.calibration.recoveryPending`: if `true`, standing offers are paused until 8 Ghost renewal jobs finish.
 - `miner.reservations.expiredZombies`: if `> 0`, list each expired `channelId` in `miner.reservations.slots` so the operator can submit `computeChannel.timeout(channelId)`.
 - `miner.offerProbe`: distinguish healthy `HTTP 503 no free capacity` from silent `v0.1.712` `not ready` deadlocks (`#3990`).
-- Shareable web link for reports: `https://flop-miner-doctor.vercel.app/?miner=<MINER_SS58>&endpoint=<HTTPS_ENDPOINT>`.
+- Shareable web link for reports: `https://flop-miner-doctor.vercel.app/?tab=miner&miner=<MINER_SS58>&endpoint=<HTTPS_ENDPOINT>`.
 
-## 2. Local Host Diagnosis & Safe Remediation (On the Miner Server)
+## 2. Agent Channel Rescue & Spend-Gate Diagnosis (No Keys Required)
 
-Download the single-file zero-dependency CLI (Node.js 18+):
+Whenever an agent has locked escrow, `agent_spend_missing` faucet rejections, or stuck `PendingAck` / `Open` channels under high gas (`100x`), query:
+
+```bash
+curl -sS "https://flop-miner-doctor.vercel.app/api/agent?agent=<AGENT_SS58>"
+```
+
+(Optionally append `&channels=0x...,0x...` to inspect older channels not in the latest FLOPScan window.)
+
+Check these fields first:
+- `agent.freeFlop`, `agent.lockedEscrowFlop`, `agent.reclaimableNowFlop`, `agent.estNetProfitNowFlop`.
+- `agent.channels[]`: inspect `profitVerdict` BEFORE submitting any recovery tx:
+  - `PROFITABLE_NOW`: safe to submit `cliHint` (`expireForceOpen` / `timeout` / `finalize`) immediately.
+  - `WAIT_LOWER_GAS`: recovery fee currently exceeds escrow; wait until `feeMultiplier < breakEvenMultiplier`!
+  - `INSUFFICIENT_BALANCE`: agent wallet lacks free FLOP to cover `estFeeFlop`.
+  - `ACTIVE_WAIT_EXPIRY`: channel deadline block has not passed yet.
+- Shareable web link: `https://flop-miner-doctor.vercel.app/?tab=agent&agent=<AGENT_SS58>`.
+
+## 3. Runtime 1.14.58 `gpu-probe-v1` Pre-Flight & Cap Estimation
+
+- Interactive web calculator + live network TFLOP/s distribution: `https://flop-miner-doctor.vercel.app/?tab=probe`
+- Live network probe stats JSON: `GET https://flop-miner-doctor.vercel.app/api/network` (`gpuProbeStats`)
+- Local host pre-flight check (GPU, driver, CUDA, free VRAM headroom, lease countdown):
 
 ```bash
 curl -sSL https://raw.githubusercontent.com/necoweb3/flop-miner-doctor/main/cli/flop-miner-doctor.mjs -o flop-miner-doctor.mjs
+node flop-miner-doctor.mjs --check-probe --miner <MINER_SS58>
 ```
+
+## 4. Local Host Diagnosis & Safe Remediation (On the Miner Server)
 
 Run read-only first (`--json` recommended for agent parsing):
 
@@ -44,6 +68,7 @@ node flop-miner-doctor.mjs \
   --endpoint https://your-miner.example.com \
   --service flop-miner.service \
   --backend-service flop-backend.service \
+  --miner <MINER_SS58> \
   --json
 ```
 

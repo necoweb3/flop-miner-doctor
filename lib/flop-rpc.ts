@@ -1,5 +1,16 @@
 import { ApiPromise, WsProvider } from '@polkadot/api';
-import { decodeAddress, encodeAddress } from '@polkadot/util-crypto';
+import { blake2AsU8a, decodeAddress, encodeAddress } from '@polkadot/util-crypto';
+
+function concatBytes(...chunks: Uint8Array[]): Uint8Array {
+  const total = chunks.reduce((acc, c) => acc + c.length, 0);
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    out.set(c, offset);
+    offset += c.length;
+  }
+  return out;
+}
 
 export const FLOP_TESTNET_WS = [
   'wss://flop-testnet-rpc.publicnode.com',
@@ -10,6 +21,10 @@ export const MINER_INFERENCE_VOUCHER_ID =
   '0xc0c7530b3840cb2e29ac8714fda06d6c1f353bcc20e2dbb156693c772bb4ad14';
 export const MINER_BLOCK_REWARD_VOUCHER_ID =
   '0x78e5757334229e6422f53c9ee8117f2dab4b7f6dd08827d20d35df8fe5cce86e';
+export const AGENT_VOUCHER_ID =
+  '0x9eeb574d95c5fec6786b691f65a4b78ca519c5241883113a15418f44f7f076ee';
+
+const CHANNEL_ID_DOMAIN_V1 = new TextEncoder().encode('FLOP/COMPUTE_CHANNEL/ID');
 
 const REAL_BLOCK_SECONDS = 1.26;
 
@@ -92,6 +107,61 @@ export interface MinerGpuProbeRecord {
   acceptedAtBlock: number | null;
 }
 
+export interface GpuProbeNetworkStats {
+  count: number;
+  kappaFactor: number;
+  minTflops: number;
+  medianTflops: number;
+  p90Tflops: number;
+  maxTflops: number;
+}
+
+export interface AgentRescueChannel {
+  channelId: string;
+  miner: string;
+  state: string;
+  escrowFlop: number;
+  openedAt: number;
+  deadlineBlock: number;
+  blocksDelta: number;
+  isRecoverable: boolean;
+  rescueAction: 'expireForceOpen' | 'timeout' | 'finalize' | 'wait';
+  estFeeFlop: number | null;
+  netProfitFlop: number | null;
+  breakEvenMultiplier: number | null;
+  profitVerdict:
+    | 'PROFITABLE_NOW'
+    | 'INSUFFICIENT_BALANCE'
+    | 'WAIT_LOWER_GAS'
+    | 'ACTIVE_WAIT_EXPIRY';
+  extrinsicHint: string | null;
+}
+
+export interface AgentDiagnosticReport {
+  checkedAt: string;
+  verdict: 'HEALTHY' | 'DEGRADED' | 'CRITICAL';
+  summary: { pass: number; warn: number; fail: number };
+  network: {
+    headBlock: number;
+    specVersion: number;
+    feeMultiplier: number;
+    estOpenFeeFlop: number;
+    estTimeoutFeeFlop: number;
+  };
+  agent: {
+    address: string;
+    freeBalanceFlop: number;
+    agentVouchers: string;
+    scannedCandidates: number;
+    closedRecentCount: number;
+    totalLockedEscrowFlop: number;
+    recoverableEscrowFlop: number;
+    profitableNowCount: number;
+    channels: AgentRescueChannel[];
+  };
+  checks: DiagnosticCheck[];
+}
+
 export interface MinerDiagnosticReport {
   checkedAt: string;
   verdict: 'HEALTHY' | 'DEGRADED' | 'CRITICAL';
@@ -102,6 +172,7 @@ export interface MinerDiagnosticReport {
     feeMultiplier: number;
     leaseBlocks: number;
     gpuProbeCount: number | null;
+    gpuProbeStats: GpuProbeNetworkStats | null;
   };
   miner: {
     address: string;
@@ -212,18 +283,39 @@ interface PeriodSnapshotCache {
 let periodCache: PeriodSnapshotCache | null = null;
 const PERIOD_CACHE_TTL_MS = 20_000;
 
-let gpuProbeCountCache: { fetchedAt: number; count: number } | null = null;
+let gpuProbeStatsCache: { fetchedAt: number; stats: GpuProbeNetworkStats } | null = null;
 const GPU_PROBE_COUNT_TTL_MS = 30_000;
 
-async function fetchGpuProbeCount(api: ApiPromise): Promise<number | null> {
-  if (!api.query?.hwCalibration?.gpuProbeRecords?.keys) return null;
-  if (gpuProbeCountCache && Date.now() - gpuProbeCountCache.fetchedAt < GPU_PROBE_COUNT_TTL_MS) {
-    return gpuProbeCountCache.count;
+async function fetchGpuProbeStats(api: ApiPromise): Promise<GpuProbeNetworkStats | null> {
+  if (!api.query?.hwCalibration?.gpuProbeRecords?.entries) return null;
+  if (gpuProbeStatsCache && Date.now() - gpuProbeStatsCache.fetchedAt < GPU_PROBE_COUNT_TTL_MS) {
+    return gpuProbeStatsCache.stats;
   }
   try {
-    const keys = await api.query.hwCalibration.gpuProbeRecords.keys();
-    gpuProbeCountCache = { fetchedAt: Date.now(), count: keys.length };
-    return keys.length;
+    const kappaAnchor = Number(api.consts?.hwCalibration?.kappaAnchorGnPerSec?.toString?.() ?? '400000');
+    const kappaRef = Number(api.consts?.hwCalibration?.kappaReferenceMilliTflops?.toString?.() ?? '345300');
+    const kappaFactor = kappaRef > 0 ? Number(((kappaAnchor / kappaRef) * 1000).toFixed(2)) : 1158.41;
+
+    const entries = await api.query.hwCalibration.gpuProbeRecords.entries();
+    const tflops = entries
+      .map(([, v]) => {
+        const j = (v as any)?.isSome ? (v as any).unwrap().toJSON() : null;
+        return j?.measuredMilliTflops != null ? Number(j.measuredMilliTflops) / 1000 : 0;
+      })
+      .filter((x) => x > 0)
+      .sort((a, b) => a - b);
+
+    const n = tflops.length;
+    const stats: GpuProbeNetworkStats = {
+      count: n,
+      kappaFactor,
+      minTflops: n > 0 ? Number(tflops[0].toFixed(2)) : 0,
+      medianTflops: n > 0 ? Number(tflops[Math.floor(n / 2)].toFixed(2)) : 0,
+      p90Tflops: n > 0 ? Number(tflops[Math.min(n - 1, Math.floor(n * 0.9))].toFixed(2)) : 0,
+      maxTflops: n > 0 ? Number(tflops[n - 1].toFixed(2)) : 0,
+    };
+    gpuProbeStatsCache = { fetchedAt: Date.now(), stats };
+    return stats;
   } catch {
     return null;
   }
@@ -365,17 +457,373 @@ export async function fetchNetworkSummary() {
       api.query.transactionPayment.nextFeeMultiplier(),
     ]);
     const headBlock = hdr.number.toNumber();
-    const [br, gpuProbeCount] = await Promise.all([
+    const [br, gpuProbeStats] = await Promise.all([
       fetchBlockRewardsContext(api, headBlock),
-      fetchGpuProbeCount(api),
+      fetchGpuProbeStats(api),
     ]);
     return {
       headBlock,
       specVersion: api.runtimeVersion.specVersion.toNumber(),
       feeMultiplier: Number((Number(BigInt(fm.toString())) / 1e18).toFixed(2)),
       blockRewards: br?.summary ?? null,
-      gpuProbeCount,
+      gpuProbeCount: gpuProbeStats?.count ?? null,
+      gpuProbeStats,
       checkedAt: new Date().toISOString(),
+    };
+  } finally {
+    if (api) await api.disconnect().catch(() => {});
+    else if (provider) await provider.disconnect().catch(() => {});
+  }
+}
+
+function u64LeBytes(value: bigint): Uint8Array {
+  const out = new Uint8Array(8);
+  let v = value;
+  for (let i = 0; i < 8; i++) {
+    out[i] = Number(v & 0xffn);
+    v >>= 8n;
+  }
+  return out;
+}
+
+function deriveChannelIdV1(
+  genesisHashU8a: Uint8Array,
+  agentSs58: string,
+  minerSs58: string,
+  nonceBig: bigint
+): string {
+  const digest = blake2AsU8a(
+    concatBytes(
+      CHANNEL_ID_DOMAIN_V1,
+      new Uint8Array([1]),
+      genesisHashU8a,
+      decodeAddress(agentSs58),
+      decodeAddress(minerSs58),
+      u64LeBytes(nonceBig)
+    ),
+    256
+  );
+  return '0x' + Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function parseChannelIdList(raw?: string | null): string[] {
+  if (!raw || !raw.trim()) return [];
+  const matches = raw.match(/0x[0-9a-fA-F]{64}/g) ?? [];
+  return Array.from(new Set(matches.map((h) => h.toLowerCase()))).slice(0, 32);
+}
+
+export async function diagnoseAgent(
+  rawAddress: string,
+  rawChannels?: string | null
+): Promise<AgentDiagnosticReport> {
+  const address = validateSs58(rawAddress);
+  const manualIds = parseChannelIdList(rawChannels);
+
+  let api: ApiPromise | null = null;
+  let provider: WsProvider | null = null;
+
+  try {
+    const [conn, recentTxs] = await Promise.all([
+      connectApi(13_000),
+      fetch(`https://testnet.flopscan.io/api/accounts/${address}/transactions?limit=50`, {
+        signal: AbortSignal.timeout(8_000),
+      })
+        .then((r) => (r.ok ? r.json() : []))
+        .catch(() => []),
+    ]);
+    api = conn.api;
+    provider = conn.provider;
+
+    const [hdr, fmRaw, accRaw, avOpt] = await Promise.all([
+      api.rpc.chain.getHeader(),
+      api.query.transactionPayment.nextFeeMultiplier(),
+      api.query.system.account(address),
+      api.query.assets.account(AGENT_VOUCHER_ID, address),
+    ]);
+
+    const headBlock = hdr.number.toNumber();
+    const specVersion = api.runtimeVersion.specVersion.toNumber();
+    const feeMultiplier = Number((Number(BigInt(fmRaw.toString())) / 1e18).toFixed(2));
+    const accJson = accRaw.toJSON() as { data?: { free?: string | number } };
+    const freeBalanceFlop = Number(
+      formatPlancksFlop(String(accJson?.data?.free ?? '0')).toFixed(4)
+    );
+    const avJson = (avOpt as any)?.isSome ? (avOpt as any).unwrap().balance.toString() : null;
+    const agentVouchers = formatVoucher8(avJson);
+
+    const estOpenFeeFlop = Number((feeMultiplier * 0.012).toFixed(3));
+    const estTimeoutFeeFlop = Number((feeMultiplier * 0.0136).toFixed(3));
+
+    const genesisHashU8a = api.genesisHash.toU8a();
+    const candidateIds = new Set<string>(manualIds);
+
+    const txList = Array.isArray(recentTxs) ? recentTxs : [];
+    for (const tx of txList) {
+      if (tx?.section !== 'computeChannel' || tx?.success === false) continue;
+      const method = String(tx?.method || '');
+      const params = Array.isArray(tx?.params) ? tx.params : [];
+      if (/^openChannelWith/i.test(method) && params[0] && typeof params[0] === 'object') {
+        try {
+          const miner = String(params[0].miner ?? '');
+          const nonceStr = String(params[0].nonce ?? '').replace(/,/g, '');
+          if (miner && /^\d+$/.test(nonceStr)) {
+            candidateIds.add(deriveChannelIdV1(genesisHashU8a, address, miner, BigInt(nonceStr)));
+          }
+        } catch {}
+      } else if (
+        /^(timeout|expireForceOpen|finalize|forceSettle|close)/i.test(method) &&
+        typeof params[0] === 'string' &&
+        /^0x[0-9a-f]{64}$/i.test(params[0])
+      ) {
+        candidateIds.add(params[0].toLowerCase());
+      }
+    }
+
+    const chIdArray = Array.from(candidateIds).slice(0, 64);
+    let closedRecentCount = 0;
+    const channels: AgentRescueChannel[] = [];
+
+    const queried = await Promise.all(
+      chIdArray.map(async (channelId) => {
+        try {
+          const opt = await api!.query.computeChannel.channels(channelId);
+          if (!(opt as any)?.isSome) return null;
+          return { channelId, ch: (opt as any).unwrap().toJSON() as Record<string, any> };
+        } catch {
+          return null;
+        }
+      })
+    );
+
+    for (const row of queried) {
+      if (!row) continue;
+      const { channelId, ch } = row;
+      const chAgent = String(ch?.agent ?? '');
+      if (chAgent && chAgent !== address && !manualIds.includes(channelId)) continue;
+
+      const stObj = ch?.state ?? {};
+      const stateKey =
+        typeof stObj === 'string' ? stObj : Object.keys(stObj)[0] || 'unknown';
+      if (/^closed$/i.test(stateKey)) {
+        closedRecentCount += 1;
+        continue;
+      }
+
+      const miner = String(ch?.miner ?? '');
+      const escrowFlop = Number(formatPlancksFlop(String(ch?.escrow ?? '0')).toFixed(3));
+      const openedAt = Number(ch?.openedAt ?? ch?.opened_at ?? 0);
+      const maxDuration = Number(ch?.sla?.maxDuration ?? ch?.sla?.max_duration ?? 1200);
+
+      let deadlineBlock = openedAt + maxDuration;
+      let rescueAction: AgentRescueChannel['rescueAction'] = 'wait';
+      let isRecoverable = false;
+      let txCall: any = null;
+      let extrinsicHint: string | null = null;
+
+      if (stObj.pendingAck || stObj.pending_ack) {
+        const ackDl = Number(
+          stObj.pendingAck?.ackDeadline ?? stObj.pending_ack?.ack_deadline ?? openedAt + 120
+        );
+        deadlineBlock = ackDl;
+        isRecoverable = headBlock > ackDl;
+        if (isRecoverable) {
+          rescueAction = 'expireForceOpen';
+          txCall = api.tx.computeChannel.expireForceOpen?.(channelId) ?? null;
+          extrinsicHint = `computeChannel.expireForceOpen("${channelId}")`;
+        }
+      } else if ('open' in stObj || /^open$/i.test(stateKey)) {
+        deadlineBlock = openedAt + maxDuration;
+        isRecoverable = headBlock > deadlineBlock;
+        if (isRecoverable) {
+          rescueAction = 'timeout';
+          txCall = api.tx.computeChannel.timeout?.(channelId) ?? null;
+          extrinsicHint = `computeChannel.timeout("${channelId}")`;
+        }
+      } else if (stObj.settling) {
+        const dl = Number(
+          stObj.settling?.challengeDeadline ??
+            stObj.settling?.challenge_deadline ??
+            stObj.settling?.settleAt ??
+            0
+        );
+        if (dl > 0) deadlineBlock = dl;
+        isRecoverable = dl > 0 && headBlock > dl;
+        if (isRecoverable) {
+          rescueAction = 'finalize';
+          txCall = api.tx.computeChannel.finalize?.(channelId) ?? null;
+          extrinsicHint = `computeChannel.finalize("${channelId}")`;
+        }
+      }
+
+      let estFeeFlop: number | null = isRecoverable ? estTimeoutFeeFlop : null;
+      if (txCall) {
+        try {
+          const info = await txCall.paymentInfo(address);
+          estFeeFlop = Number(formatPlancksFlop(info.partialFee.toString()).toFixed(4));
+        } catch {}
+      }
+
+      const netProfitFlop =
+        estFeeFlop !== null ? Number((escrowFlop - estFeeFlop).toFixed(4)) : null;
+      const baseFeeAt1x =
+        estFeeFlop !== null && feeMultiplier > 0 ? estFeeFlop / feeMultiplier : 0.0136;
+      const breakEvenMultiplier =
+        isRecoverable && baseFeeAt1x > 0
+          ? Math.max(1, Math.floor(((escrowFlop - 0.05) / baseFeeAt1x) * 10) / 10)
+          : null;
+
+      let profitVerdict: AgentRescueChannel['profitVerdict'] = 'ACTIVE_WAIT_EXPIRY';
+      if (isRecoverable && estFeeFlop !== null && netProfitFlop !== null) {
+        if (netProfitFlop <= 0.05) {
+          profitVerdict = 'WAIT_LOWER_GAS';
+        } else if (freeBalanceFlop <= estFeeFlop + 0.03) {
+          profitVerdict = 'INSUFFICIENT_BALANCE';
+        } else {
+          profitVerdict = 'PROFITABLE_NOW';
+        }
+      }
+
+      channels.push({
+        channelId,
+        miner,
+        state: stateKey,
+        escrowFlop,
+        openedAt,
+        deadlineBlock,
+        blocksDelta: deadlineBlock - headBlock,
+        isRecoverable,
+        rescueAction,
+        estFeeFlop,
+        netProfitFlop,
+        breakEvenMultiplier,
+        profitVerdict,
+        extrinsicHint,
+      });
+    }
+
+    channels.sort(
+      (a, b) =>
+        Number(b.profitVerdict === 'PROFITABLE_NOW') -
+          Number(a.profitVerdict === 'PROFITABLE_NOW') ||
+        Number(b.isRecoverable) - Number(a.isRecoverable) ||
+        b.escrowFlop - a.escrowFlop
+    );
+
+    const totalLockedEscrowFlop = Number(
+      channels.reduce((acc, c) => acc + c.escrowFlop, 0).toFixed(3)
+    );
+    const recoverableEscrowFlop = Number(
+      channels
+        .filter((c) => c.isRecoverable)
+        .reduce((acc, c) => acc + c.escrowFlop, 0)
+        .toFixed(3)
+    );
+    const profitableNowCount = channels.filter(
+      (c) => c.profitVerdict === 'PROFITABLE_NOW'
+    ).length;
+    const waitGasCount = channels.filter((c) => c.profitVerdict === 'WAIT_LOWER_GAS').length;
+    const insuffCount = channels.filter(
+      (c) => c.profitVerdict === 'INSUFFICIENT_BALANCE'
+    ).length;
+
+    const checks: DiagnosticCheck[] = [];
+    const minToOpenNext = Number((estOpenFeeFlop + 0.52).toFixed(2));
+
+    if (freeBalanceFlop < minToOpenNext) {
+      checks.push({
+        id: 'agent_balance',
+        status: recoverableEscrowFlop > 0 ? 'WARN' : 'FAIL',
+        title: 'Agent Free Balance vs. Current Open Gas',
+        issueRef: '#4003',
+        value: `${freeBalanceFlop.toFixed(4)} FLOP (need ~${minToOpenNext} FLOP)`,
+        detail: `At ${feeMultiplier}x gas, opening a refill-eligible >=0.52 FLOP session costs ~${estOpenFeeFlop} FLOP gas + 0.52 FLOP escrow (~${minToOpenNext} FLOP total).`,
+        remediation:
+          profitableNowCount > 0
+            ? `Reclaim your ${profitableNowCount} profitable expired channel(s) below first to restore free balance.`
+            : 'Wait for feeMultiplier to drop or check faucet refill eligibility (>=0.425 FLOP minerPaid settled spend required).',
+      });
+    } else {
+      checks.push({
+        id: 'agent_balance',
+        status: 'PASS',
+        title: 'Agent Free Balance vs. Current Open Gas',
+        value: `${freeBalanceFlop.toFixed(4)} FLOP (gas ${feeMultiplier}x)`,
+        detail: `Sufficient balance to open a >=0.52 FLOP escrow session (~${estOpenFeeFlop} FLOP open gas + 0.52 FLOP escrow).`,
+      });
+    }
+
+    if (profitableNowCount > 0) {
+      checks.push({
+        id: 'agent_rescue',
+        status: 'WARN',
+        title: 'Expired Channels — Profitable Reclaim Ready',
+        issueRef: '#4119',
+        value: `${profitableNowCount} ready · ${recoverableEscrowFlop} FLOP locked`,
+        detail: `${profitableNowCount} expired channel(s) have escrow exceeding the ~${estTimeoutFeeFlop} FLOP timeout fee at ${feeMultiplier}x gas.`,
+        remediation:
+          'Submit the listed computeChannel.timeout / expireForceOpen / finalize extrinsic(s) from largest escrow first.',
+      });
+    } else if (waitGasCount > 0 || insuffCount > 0) {
+      checks.push({
+        id: 'agent_rescue',
+        status: 'FAIL',
+        title: 'Expired Channels — Fee Exceeds Escrow or Balance',
+        issueRef: '#4003',
+        value: `${waitGasCount + insuffCount} stuck · ${recoverableEscrowFlop} FLOP locked`,
+        detail: `At ${feeMultiplier}x gas (~${estTimeoutFeeFlop} FLOP timeout fee), reclaiming now would lose FLOP or exceed free balance (${freeBalanceFlop.toFixed(3)} FLOP).`,
+        remediation:
+          'Do NOT fire timeout() at a net loss. Wait until nextFeeMultiplier drops below each channel break-even multiplier (or ask the miner operator / community for a permissionless timeout()).',
+      });
+    } else {
+      checks.push({
+        id: 'agent_rescue',
+        status: 'PASS',
+        title: 'Locked / Expired Agent Channels',
+        value: `${channels.length} active · 0 expired stuck`,
+        detail:
+          closedRecentCount > 0
+            ? `Scanned ${chIdArray.length} recent channel(s): ${closedRecentCount} already closed, 0 expired channels stuck.`
+            : 'No expired open or pendingAck channels found in recent transaction history (paste any older 0x channel ID above to check manually).',
+      });
+    }
+
+    checks.push({
+      id: 'refill_gate',
+      status: 'PASS',
+      title: 'Faucet Refill Spend-Gate Rule (0.425 FLOP minerPaid)',
+      value: 'Use >= 0.52 FLOP escrow',
+      detail:
+        'Faucet refills require >=0.425 FLOP finalized minerPaid spend (escrow * 0.85). Opening a 0.40-0.45 FLOP session settles <=0.3825 minerPaid and triggers 403 agent_spend_missing.',
+    });
+
+    const fail = checks.filter((c) => c.status === 'FAIL').length;
+    const warn = checks.filter((c) => c.status === 'WARN').length;
+    const pass = checks.filter((c) => c.status === 'PASS').length;
+    const verdict = fail > 0 ? 'CRITICAL' : warn > 0 ? 'DEGRADED' : 'HEALTHY';
+
+    return {
+      checkedAt: new Date().toISOString(),
+      verdict,
+      summary: { pass, warn, fail },
+      network: {
+        headBlock,
+        specVersion,
+        feeMultiplier,
+        estOpenFeeFlop,
+        estTimeoutFeeFlop,
+      },
+      agent: {
+        address,
+        freeBalanceFlop,
+        agentVouchers,
+        scannedCandidates: chIdArray.length,
+        closedRecentCount,
+        totalLockedEscrowFlop,
+        recoverableEscrowFlop,
+        profitableNowCount,
+        channels,
+      },
+      checks,
     };
   } finally {
     if (api) await api.disconnect().catch(() => {});
@@ -474,7 +922,7 @@ export async function diagnoseMiner(
       ? Number(api.consts.hwCalibration.maxProbeRowErrorPpm.toString())
       : null;
 
-    const [hdr, fmRaw, accRaw, capOpt, recOpt, resRaw, infVOpt, blkVOpt, probeOpt, gpuProbeCount] = await Promise.all([
+    const [hdr, fmRaw, accRaw, capOpt, recOpt, resRaw, infVOpt, blkVOpt, probeOpt, gpuProbeStats] = await Promise.all([
       api.rpc.chain.getHeader(),
       api.query.transactionPayment.nextFeeMultiplier(),
       api.query.system.account(address),
@@ -486,8 +934,9 @@ export async function diagnoseMiner(
       api.query?.hwCalibration?.gpuProbeRecords
         ? api.query.hwCalibration.gpuProbeRecords(address).catch(() => null)
         : Promise.resolve(null),
-      fetchGpuProbeCount(api),
+      fetchGpuProbeStats(api),
     ]);
+    const gpuProbeCount = gpuProbeStats?.count ?? null;
 
     const headBlock = hdr.number.toNumber();
     const specVersion = api.runtimeVersion.specVersion.toNumber();
@@ -893,6 +1342,7 @@ export async function diagnoseMiner(
         feeMultiplier,
         leaseBlocks,
         gpuProbeCount,
+        gpuProbeStats,
       },
       miner: {
         address,

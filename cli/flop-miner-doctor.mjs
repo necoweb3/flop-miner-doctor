@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 /**
- * flop-miner-doctor v1.4.0 — Zero-dependency diagnostic & safe remediation CLI
+ * flop-miner-doctor v1.5.0 — Zero-dependency diagnostic & safe remediation CLI
  * for FLOP Network Testnet miners.
  *
  * Read-only by default. Optional opt-in flags:
+ *   --check-probe    Run Runtime 1.14.58 gpu-probe-v1 hardware/CUDA/VRAM pre-flight check
  *   --fix            Apply safe local-only remediations (never touches keys/chain)
  *   --dry-run        Preview what --fix would do without modifying anything
  *   --print-systemd  Print ready-to-install systemd service + 5m timer units
@@ -13,10 +14,10 @@
  */
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 const DEFAULT_API_BASE = 'https://flop-miner-doctor.vercel.app';
 const DEFAULT_RPCS = [
   'https://flop-testnet-rpc.publicnode.com',
@@ -37,6 +38,9 @@ function parseArgs(argv) {
     rpc: process.env.FLOP_RPC_URL || '',
     miner: process.env.FLOP_MINER_ADDRESS || '',
     apiBase: process.env.FLOP_DOCTOR_API_BASE || DEFAULT_API_BASE,
+    checkProbe: false,
+    hasWorkerUrl: Boolean(process.env.FLOP_WORKER_URL),
+    hasBackendUrl: Boolean(process.env.FLOP_BACKEND_URL),
     fix: false,
     dryRun: false,
     printSystemd: false,
@@ -48,12 +52,13 @@ function parseArgs(argv) {
     const next = () => argv[++i] ?? '';
     if (k === '--help' || k === '-h') args.help = true;
     else if (k === '--json') args.json = true;
+    else if (k === '--check-probe') args.checkProbe = true;
     else if (k === '--fix') args.fix = true;
     else if (k === '--dry-run') args.dryRun = true;
     else if (k === '--print-systemd') args.printSystemd = true;
     else if (k === '--state-dir') args.stateDir = next();
-    else if (k === '--worker-url') args.workerUrl = next();
-    else if (k === '--backend-url') args.backendUrl = next();
+    else if (k === '--worker-url') { args.workerUrl = next(); args.hasWorkerUrl = true; }
+    else if (k === '--backend-url') { args.backendUrl = next(); args.hasBackendUrl = true; }
     else if (k === '--backend-key') args.backendKey = next();
     else if (k === '--backend-env') args.backendEnvFile = next();
     else if (k === '--auth-token-file') args.authTokenFile = next();
@@ -84,8 +89,9 @@ OPTIONS:
   --service <unit>           systemd unit name for miner-worker (e.g. flop-miner.service)
   --backend-service <unit>   systemd unit name for vLLM backend (e.g. flop-backend.service)
   --rpc <url>                HTTP JSON-RPC URL (default: publicnode -> testnet.flop.network)
-  --miner <SS58>             Optional miner SS58 address to include live Period MinerBlockReward stats
-  --api-base <url>           Optional API base for --miner lookup (default: flop-miner-doctor.vercel.app)
+  --miner <SS58>             Optional miner SS58 address to include live gpu-probe-v1 & Block Rewards
+  --api-base <url>           Optional API base for --miner / --check-probe (default: flop-miner-doctor.vercel.app)
+  --check-probe              Run Runtime 1.14.58 gpu-probe-v1 pre-flight check (GPU, CUDA, VRAM, kappa)
   --fix                      Apply safe local-only remediations (never touches keys/chain)
   --dry-run                  Show what --fix would do without modifying files or services
   --print-systemd            Print ready-to-install systemd service & 5-minute timer units
@@ -359,7 +365,8 @@ async function runDiagnostics(opts) {
   }
 
   // 3) Local Worker Readiness & v0.1.712 Silent Z.ready() Check (#3990)
-  if (opts.workerUrl) {
+  const runLocalWorker = Boolean(opts.workerUrl) && (!opts.checkProbe || opts.hasWorkerUrl || Boolean(opts.stateDir) || Boolean(opts.service));
+  if (runLocalWorker) {
     const base = opts.workerUrl.replace(/\/$/, '');
     try {
       const rOff = await fetch(`${base}/session/offer`, {
@@ -466,7 +473,8 @@ async function runDiagnostics(opts) {
   }
 
   // 5) vLLM TOPLOC Backend /health + Silent GPU Hang (#3937)
-  if (opts.backendUrl) {
+  const runLocalBackend = Boolean(opts.backendUrl) && (!opts.checkProbe || opts.hasBackendUrl || Boolean(opts.backendService) || Boolean(opts.backendEnvFile));
+  if (runLocalBackend) {
     const bBase = opts.backendUrl.replace(/\/$/, '');
     let bKey = opts.backendKey;
     if (!bKey && opts.backendEnvFile && existsSync(opts.backendEnvFile)) {
@@ -610,6 +618,101 @@ async function runDiagnostics(opts) {
     }
   }
 
+  // Optional Runtime 1.14.58 gpu-probe-v1 Pre-Flight Check (--check-probe, Linux + WSL2 + Windows)
+  let probePreflight = null;
+  if (opts.checkProbe) {
+    const smiRows = runCmdSafe('nvidia-smi', [
+      '--query-gpu=name,driver_version,memory.free,memory.total,compute_cap',
+      '--format=csv,noheader,nounits',
+    ]);
+    const smiFull = runCmdSafe('nvidia-smi', []);
+    const cudaMatch = smiFull ? smiFull.match(/CUDA Version:\s*([\d.]+)/i) : null;
+    const cudaVersion = cudaMatch ? cudaMatch[1] : null;
+    if (!smiRows) {
+      add(
+        'probe_nvidia_smi',
+        'FAIL',
+        'gpu-probe-v1 GPU & Driver Pre-Flight',
+        'runtime-1014058',
+        'nvidia-smi unavailable',
+        'Could not invoke nvidia-smi on this host. Runtime 1.14.58 gpu-probe-v1 requires a working NVIDIA driver & CUDA runtime.',
+        'Install/verify NVIDIA drivers and CUDA toolkit, or run --check-probe directly on the GPU host.'
+      );
+    } else {
+      const gpus = smiRows
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean)
+        .map((l) => {
+          const [name = 'Unknown GPU', driver = '?', freeS = '0', totalS = '0', ccS = '0'] = l.split(',').map((x) => x.trim());
+          return {
+            name,
+            driver,
+            freeMiB: Number(freeS) || 0,
+            totalMiB: Number(totalS) || 0,
+            computeCap: Number(ccS) || 0,
+          };
+        });
+      const minFreeMiB = Math.min(...gpus.map((g) => g.freeMiB));
+      const minCc = Math.min(...gpus.map((g) => g.computeCap));
+      const summaryLabel = `${gpus.length}x ${gpus[0].name} · Driver ${gpus[0].driver}${cudaVersion ? ` · CUDA ${cudaVersion}` : ''} · CC ${minCc.toFixed(1)} · ${minFreeMiB}/${gpus[0].totalMiB} MiB free`;
+      const lowVram = minFreeMiB < 2048;
+      const oldArch = minCc > 0 && minCc < 7.0;
+      probePreflight = { gpuCount: gpus.length, gpus, cudaVersion, lowVram, oldArch };
+      add(
+        'probe_nvidia_smi',
+        oldArch ? 'FAIL' : (lowVram ? 'WARN' : 'PASS'),
+        'gpu-probe-v1 GPU & Driver Pre-Flight',
+        'runtime-1014058',
+        summaryLabel,
+        oldArch
+          ? `Compute capability ${minCc.toFixed(1)} is below 7.0 (Volta/Turing+ recommended for FP16/BF16 GEMM probe accuracy).`
+          : lowVram
+            ? `Only ${minFreeMiB} MiB VRAM is currently free (likely held by running vLLM backend). Stage 5 GEMM probe needs clean VRAM headroom.`
+            : `Hardware, NVIDIA driver (${gpus[0].driver}), and free VRAM (${minFreeMiB} MiB) look ready for Runtime 1.14.58 gpu-probe-v1.`,
+        lowVram
+          ? `Temporarily stop your vLLM backend (${opts.backendService || 'flop-backend.service'}) during gpu-probe-v1 calibration, then restart after cap acceptance.`
+          : ''
+      );
+    }
+
+    if (opts.stateDir) {
+      const parentDir = dirname(opts.stateDir.replace(/[\\/]+$/, ''));
+      const candidates = [join(parentDir, 'gpu.csv'), join(opts.stateDir, 'gpu.csv')];
+      const foundCsv = candidates.find((p) => existsSync(p));
+      add(
+        'probe_gpu_csv',
+        foundCsv ? 'PASS' : 'WARN',
+        'Local gpu.csv / Calibration Metadata',
+        'runtime-1014058',
+        foundCsv ? foundCsv : 'gpu.csv not found',
+        foundCsv
+          ? 'Found local gpu.csv file alongside state directory.'
+          : 'No gpu.csv found near --state-dir; Runtime 1.14.58 miner-worker generates signed gpu-probe-v1 attestations directly via CUDA.',
+        foundCsv ? '' : 'Ensure miner-worker is upgraded to the Runtime 1.14.58 gpu-probe-v1 release before starting migration.'
+      );
+    }
+
+    try {
+      const apiBase = String(opts.apiBase || DEFAULT_API_BASE).replace(/\/+$/, '');
+      const netRes = await fetch(`${apiBase}/api/network`, { signal: AbortSignal.timeout(12_000) });
+      if (netRes.ok) {
+        const net = await netRes.json().catch(() => null);
+        const st = net?.gpuProbeStats;
+        if (st && st.count > 0) {
+          add(
+            'probe_network_kappa',
+            'PASS',
+            'Live Network gpu-probe-v1 Calibration Curve',
+            'runtime-1014058',
+            `${st.count} probed · median ${st.medianTflops} TFLOP/s · p90 ${st.p90Tflops} TFLOP/s · kappa ${st.kappaFactor}`,
+            `Runtime 1.14.58 formula: effectiveCap = min(floor(measuredTflops * ${st.kappaFactor}), capacityBondCap). Interactive calculator: ${apiBase}/?tab=probe`
+          );
+        }
+      }
+    } catch {}
+  }
+
   // Optional live on-chain MinerBlockReward + Runtime 1.14.58 gpu-probe-v1 lookup (zero external dependencies)
   let blockRewards = null;
   let gpuProbe = null;
@@ -625,19 +728,22 @@ async function runDiagnostics(opts) {
         const gp = d?.miner?.gpuProbe;
         if (gp) {
           gpuProbe = gp;
+          const leaseDays = Number(d?.miner?.calibration?.estDaysRemaining ?? 99);
+          const legacyExpiringSoon = !gp.probed && d?.miner?.calibration?.active && leaseDays <= 7;
           add(
             'gpu_probe',
-            gp.probed ? 'PASS' : (d?.miner?.calibration?.active ? 'PASS' : 'WARN'),
+            gp.probed ? 'PASS' : (legacyExpiringSoon ? 'WARN' : (d?.miner?.calibration?.active ? 'PASS' : 'WARN')),
             'Measured GPU Capacity (gpu-probe-v1)',
             'runtime-1014058',
             gp.probed
               ? `${gp.measuredTflops} TFLOP/s · ${gp.deviceCount} GPU · ${gp.effectiveCapGnPerSec} G_n/s (${gp.limitingFactor})`
               : (d?.miner?.calibration?.active
-                ? `Legacy Retained Cap (${d?.miner?.calibration?.estDaysRemaining}d left)`
+                ? `Legacy Retained Cap (${leaseDays}d left)`
                 : 'NOT PROBED'),
             gp.probed
               ? `Signed gpu-probe-v${gp.protocolVersion} (${gp.mode}) accepted at #${gp.acceptedAtBlock}, worstRowError=${gp.worstRowErrorPpm} ppm.`
-              : 'Pre-1.14.58 retained cap remains active until lease expiry; migrate to gpu-probe-v1 before expiration.'
+              : `Pre-1.14.58 retained cap expires in ~${leaseDays}d (Runtime 1.14.58 lease is 604,800 blocks / 8.8d); migrate to gpu-probe-v1 before expiration.`,
+            !gp.probed ? `Plan gpu-probe-v1 migration before block #${d?.miner?.calibration?.expiresAtBlock ?? '?'}; estimate new cap at ${apiBase}/?tab=probe` : ''
           );
         }
         if (br) {
@@ -669,6 +775,7 @@ async function runDiagnostics(opts) {
     summary: { pass: checks.filter((c) => c.status === 'PASS').length, warn: warnCount, fail: failCount },
     blockRewards,
     gpuProbe,
+    probePreflight,
     checks,
     actions,
   };
