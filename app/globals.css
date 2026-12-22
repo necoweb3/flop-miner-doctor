@@ -646,8 +646,20 @@ a:hover {
   color: var(--text-muted);
 }
 
+.probe-calc-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 260px) minmax(0, 1fr);
+  gap: 14px;
+  align-items: end;
+}
+
+.probe-calc-grid > * {
+  min-width: 0;
+}
+
 @media (max-width: 860px) {
-  .form-grid {
+  .form-grid,
+  .probe-calc-grid {
     grid-template-columns: 1fr;
   }
   .kpi-grid {

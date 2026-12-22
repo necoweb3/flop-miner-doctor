@@ -1068,7 +1068,7 @@ node flop-miner-doctor.mjs --service flop-miner.service --backend-service flop-b
                 capped at <code className="mono">1,000,000 G_n/s</code> by bond ceiling).
               </p>
 
-              <div className="form-grid" style={{ gridTemplateColumns: 'minmax(0, 260px) 1fr' }}>
+              <div className="probe-calc-grid">
                 <div className="field">
                   <label htmlFor="tflops-input">Measured GPU TFLOP/s (BF16 / Probe)</label>
                   <input
@@ -1118,7 +1118,7 @@ node flop-miner-doctor.mjs --service flop-miner.service --backend-service flop-b
                 </span>
                 <span className="kpi-sub mono">
                   {network?.gpuProbeStats
-                    ? `med ${network.gpuProbeStats.medianTflops} · p90 ${network.gpuProbeStats.p90Tflops} TFLOP/s`
+                    ? `med ${network.gpuProbeStats.medianTflops} · p90 ${network.gpuProbeStats.p90Tflops}`
                     : 'Loading probe stats...'}
                 </span>
               </div>
@@ -1145,7 +1145,7 @@ node flop-miner-doctor.mjs --service flop-miner.service --backend-service flop-b
                     : `${probeCalc.slots17b.toLocaleString('en-US')} × 1.7B`}
                 </span>
                 <span className="kpi-sub mono">
-                  {probeCalc.slots17b.toLocaleString('en-US')} × 1.7B slots (11 G_n/s)
+                  {probeCalc.slots17b.toLocaleString('en-US')} × 1.7B (11 G_n/s)
                 </span>
               </div>
             </div>

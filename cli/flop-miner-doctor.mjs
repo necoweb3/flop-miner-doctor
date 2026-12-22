@@ -743,7 +743,7 @@ async function runDiagnostics(opts) {
             gp.probed
               ? `Signed gpu-probe-v${gp.protocolVersion} (${gp.mode}) accepted at #${gp.acceptedAtBlock}, worstRowError=${gp.worstRowErrorPpm} ppm.`
               : `Pre-1.14.58 retained cap expires in ~${leaseDays}d (Runtime 1.14.58 lease is 604,800 blocks / 8.8d); migrate to gpu-probe-v1 before expiration.`,
-            !gp.probed ? `Plan gpu-probe-v1 migration before block #${d?.miner?.calibration?.expiresAtBlock ?? '?'}; estimate new cap at ${apiBase}/?tab=probe` : ''
+            !gp.probed ? `Plan gpu-probe-v1 migration before block #${d?.miner?.calibration?.expiresAt ? Number(d.miner.calibration.expiresAt).toLocaleString('en-US') : '?'}; estimate new cap at ${apiBase}/?tab=probe` : ''
           );
         }
         if (br) {
