@@ -10,14 +10,15 @@
 
 ### 1. Live Testnet Summary
 `GET https://flop-miner-doctor.vercel.app/api/network`
-Returns `{ headBlock, specVersion, feeMultiplier, blockRewards: { enabled, periodIndex, nextPayoutBlock, blocksRemaining, estHoursRemaining, periodPoolFlop, totalPeriodGn, activeEarningMiners }, checkedAt }`.
+Returns `{ headBlock, specVersion, feeMultiplier, gpuProbeCount, blockRewards: { enabled, periodIndex, nextPayoutBlock, blocksRemaining, estHoursRemaining, periodPoolFlop, totalPeriodGn, activeEarningMiners }, checkedAt }`.
 
-### 2. Full Miner On-Chain + Block Rewards + Endpoint Diagnostics
+### 2. Full Miner On-Chain + gpu-probe-v1 + Block Rewards + Endpoint Diagnostics
 `GET https://flop-miner-doctor.vercel.app/api/diagnose?miner=<SS58>&endpoint=<OPTIONAL_HTTPS_URL>`
 
 Returns structured JSON:
 - `verdict`: `"HEALTHY" | "DEGRADED" | "CRITICAL"`
-- `miner.blockRewards`: live `periodIndex`, `creditedGn`, `rank`, `activeEarningMiners`, `sharePct`, `estPayoutFlop`, `estPayoutVouchers`, `nextPayoutBlock`, `estHoursRemaining`
+- `miner.gpuProbe`: Runtime `1.14.58` `gpu-probe-v1` measured `measuredTflops`, `effectiveCapGnPerSec`, `limitingFactor`, `deviceCount`, `worstRowErrorPpm`, `mode`, `acceptedAtBlock` (or `probed: false` for legacy retained caps)
+- `miner.blockRewards`: live `periodIndex`, `creditedGn`, `rank`, `activeEarningMiners`, `sharePct`, `estPayoutFlop`, `estPayoutVouchers`, `nextPayoutBlock`, `estHoursRemaining` (+ `miner.blockRewardVouchers` settled balance)
 - `miner.calibration`: active status, version, assuranceTier, total `capGflopsPerSec`, expiry block, estimated days left, `recoveryPending`
 - `miner.reservations`: total slots, live count, expired zombie count, real per-slot `effectivePerSlotCap` (`cap / slots`), and per-channel deadlines
 - `miner.offerProbe`: live `POST /session/offer` HTTP status, latency, `minEscrowFlop`, `maxTurns`, `maxDuration`, `expiryDelta`

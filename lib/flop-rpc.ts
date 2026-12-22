@@ -75,6 +75,23 @@ export interface MinerBlockRewardsStats extends NetworkBlockRewardsSummary {
   estPayoutVouchers: number;
 }
 
+export interface MinerGpuProbeRecord {
+  probed: boolean;
+  protocolVersion: number | null;
+  mode: string | null;
+  deviceCount: number | null;
+  measuredTflops: number | null;
+  measuredCapGnPerSec: number | null;
+  effectiveCapGnPerSec: number | null;
+  limitingFactor: string | null;
+  totalVerifiedSteps: number | null;
+  observedElapsedMs: number | null;
+  worstRowErrorPpm: number | null;
+  maxRowErrorPpm: number | null;
+  measuredAtBlock: number | null;
+  acceptedAtBlock: number | null;
+}
+
 export interface MinerDiagnosticReport {
   checkedAt: string;
   verdict: 'HEALTHY' | 'DEGRADED' | 'CRITICAL';
@@ -84,6 +101,7 @@ export interface MinerDiagnosticReport {
     specVersion: number;
     feeMultiplier: number;
     leaseBlocks: number;
+    gpuProbeCount: number | null;
   };
   miner: {
     address: string;
@@ -91,6 +109,7 @@ export interface MinerDiagnosticReport {
     inferenceVouchers: string;
     blockRewardVouchers: string;
     blockRewards: MinerBlockRewardsStats | null;
+    gpuProbe: MinerGpuProbeRecord | null;
     calibration: {
       active: boolean;
       recoveryPending: boolean;
@@ -192,6 +211,23 @@ interface PeriodSnapshotCache {
 
 let periodCache: PeriodSnapshotCache | null = null;
 const PERIOD_CACHE_TTL_MS = 20_000;
+
+let gpuProbeCountCache: { fetchedAt: number; count: number } | null = null;
+const GPU_PROBE_COUNT_TTL_MS = 30_000;
+
+async function fetchGpuProbeCount(api: ApiPromise): Promise<number | null> {
+  if (!api.query?.hwCalibration?.gpuProbeRecords?.keys) return null;
+  if (gpuProbeCountCache && Date.now() - gpuProbeCountCache.fetchedAt < GPU_PROBE_COUNT_TTL_MS) {
+    return gpuProbeCountCache.count;
+  }
+  try {
+    const keys = await api.query.hwCalibration.gpuProbeRecords.keys();
+    gpuProbeCountCache = { fetchedAt: Date.now(), count: keys.length };
+    return keys.length;
+  } catch {
+    return null;
+  }
+}
 
 async function fetchBlockRewardsContext(
   api: ApiPromise,
@@ -329,12 +365,16 @@ export async function fetchNetworkSummary() {
       api.query.transactionPayment.nextFeeMultiplier(),
     ]);
     const headBlock = hdr.number.toNumber();
-    const br = await fetchBlockRewardsContext(api, headBlock);
+    const [br, gpuProbeCount] = await Promise.all([
+      fetchBlockRewardsContext(api, headBlock),
+      fetchGpuProbeCount(api),
+    ]);
     return {
       headBlock,
       specVersion: api.runtimeVersion.specVersion.toNumber(),
       feeMultiplier: Number((Number(BigInt(fm.toString())) / 1e18).toFixed(2)),
       blockRewards: br?.summary ?? null,
+      gpuProbeCount,
       checkedAt: new Date().toISOString(),
     };
   } finally {
@@ -430,8 +470,11 @@ export async function diagnoseMiner(
     const leaseBlocks = Number(
       api.consts?.hwCalibration?.calibrationLeaseBlocks?.toString?.() ?? '2880000'
     );
+    const maxRowErrorPpm = api.consts?.hwCalibration?.maxProbeRowErrorPpm
+      ? Number(api.consts.hwCalibration.maxProbeRowErrorPpm.toString())
+      : null;
 
-    const [hdr, fmRaw, accRaw, capOpt, recOpt, resRaw, infVOpt, blkVOpt] = await Promise.all([
+    const [hdr, fmRaw, accRaw, capOpt, recOpt, resRaw, infVOpt, blkVOpt, probeOpt, gpuProbeCount] = await Promise.all([
       api.rpc.chain.getHeader(),
       api.query.transactionPayment.nextFeeMultiplier(),
       api.query.system.account(address),
@@ -440,6 +483,10 @@ export async function diagnoseMiner(
       api.query.computeChannel.minerCapacityReservations(address),
       api.query.assets.account(MINER_INFERENCE_VOUCHER_ID, address),
       api.query.assets.account(MINER_BLOCK_REWARD_VOUCHER_ID, address),
+      api.query?.hwCalibration?.gpuProbeRecords
+        ? api.query.hwCalibration.gpuProbeRecords(address).catch(() => null)
+        : Promise.resolve(null),
+      fetchGpuProbeCount(api),
     ]);
 
     const headBlock = hdr.number.toNumber();
@@ -456,6 +503,53 @@ export async function diagnoseMiner(
     const blockRewardVouchers = formatVoucher8(blkVJson);
 
     const capJson = (capOpt as any)?.isSome ? (capOpt as any).unwrap().toJSON() : null;
+    const probeJson = (probeOpt as any)?.isSome ? (probeOpt as any).unwrap().toJSON() : null;
+    const gpuProbe: MinerGpuProbeRecord | null = api.query?.hwCalibration?.gpuProbeRecords
+      ? probeJson
+        ? {
+            probed: true,
+            protocolVersion: probeJson.protocolVersion != null ? Number(probeJson.protocolVersion) : 1,
+            mode: probeJson.mode != null ? String(probeJson.mode) : null,
+            deviceCount: probeJson.deviceCount != null ? Number(probeJson.deviceCount) : null,
+            measuredTflops:
+              probeJson.measuredMilliTflops != null
+                ? Number((Number(probeJson.measuredMilliTflops) / 1000).toFixed(2))
+                : null,
+            measuredCapGnPerSec:
+              probeJson.measuredCapGnPerSec != null ? Number(probeJson.measuredCapGnPerSec) : null,
+            effectiveCapGnPerSec:
+              probeJson.effectiveCapGnPerSec != null ? Number(probeJson.effectiveCapGnPerSec) : null,
+            limitingFactor: probeJson.limitingFactor != null ? String(probeJson.limitingFactor) : null,
+            totalVerifiedSteps:
+              probeJson.totalVerifiedSteps != null ? Number(probeJson.totalVerifiedSteps) : null,
+            observedElapsedMs:
+              probeJson.observedElapsedMs != null ? Number(probeJson.observedElapsedMs) : null,
+            worstRowErrorPpm:
+              probeJson.worstRowErrorPpm != null ? Number(probeJson.worstRowErrorPpm) : null,
+            maxRowErrorPpm,
+            measuredAtBlock:
+              probeJson.measuredAtBlock != null ? Number(probeJson.measuredAtBlock) : null,
+            acceptedAtBlock:
+              probeJson.acceptedAtBlock != null ? Number(probeJson.acceptedAtBlock) : null,
+          }
+        : {
+            probed: false,
+            protocolVersion: null,
+            mode: null,
+            deviceCount: null,
+            measuredTflops: null,
+            measuredCapGnPerSec: null,
+            effectiveCapGnPerSec: null,
+            limitingFactor: null,
+            totalVerifiedSteps: null,
+            observedElapsedMs: null,
+            worstRowErrorPpm: null,
+            maxRowErrorPpm,
+            measuredAtBlock: null,
+            acceptedAtBlock: null,
+          }
+      : null;
+
     const recoveryPending = Boolean((recOpt as any)?.isSome);
     const acceptedAt = capJson?.acceptedAt != null ? Number(capJson.acceptedAt) : null;
     const expiresAt = acceptedAt !== null ? acceptedAt + leaseBlocks : null;
@@ -521,18 +615,18 @@ export async function diagnoseMiner(
     // Build structured actionable diagnostic checks
     const checks: DiagnosticCheck[] = [];
 
-    // 1. Hardware Calibration & Recovery Renewal
+    // 1. Hardware Calibration Lease & Recovery Status
     if (recoveryPending) {
       checks.push({
         id: 'calibration',
         status: 'FAIL',
-        title: 'Hardware Calibration & Ghost Renewal',
+        title: 'Hardware Calibration & Recovery Status',
         issueRef: '#4003',
         value: 'RECOVERY PENDING',
         detail:
-          'On-chain recoveryRenewals entry is active. Standing offers are paused until 8 Ghost recalibration jobs complete.',
+          'On-chain recoveryRenewals entry is active. Standing offers are paused until hardware recalibration/probe completes.',
         remediation:
-          'Verify miner-worker Ghost polling logs (mailbox.testnet.flop.network/ghost-task). Avoid restarting during renewal.',
+          'Under Runtime 1.14.58+, run the signed gpu-probe-v1 renewal and confirm Ghost liveness polling (mailbox.testnet.flop.network/ghost-task).',
       });
     } else if (!capJson || (remainingBlocks !== null && remainingBlocks <= 0)) {
       checks.push({
@@ -544,7 +638,7 @@ export async function diagnoseMiner(
         detail: capJson
           ? `Calibration lease expired at block #${expiresAt?.toLocaleString('en-US')}.`
           : 'No benchmarkBurstCaps entry found on-chain for this miner address.',
-        remediation: 'Confirm miner enrollment, GPU entry probe completion, and Ghost calibration job delivery.',
+        remediation: 'Confirm miner enrollment, signed gpu-probe-v1 completion, and Ghost liveness task delivery.',
       });
     } else if (estDaysRemaining !== null && estDaysRemaining < 5) {
       checks.push({
@@ -553,16 +647,64 @@ export async function diagnoseMiner(
         title: 'Hardware Calibration Lease',
         value: `v${capJson.calibrationVersion} · ${estDaysRemaining}d left`,
         detail: `Expires at block #${expiresAt?.toLocaleString('en-US')} (${remainingBlocks?.toLocaleString('en-US')} blocks remaining).`,
-        remediation: 'Prepare for upcoming calibration lease renewal.',
+        remediation: gpuProbe?.probed
+          ? 'Prepare for upcoming gpu-probe-v1 renewal before lease expiry.'
+          : 'Legacy synthetic calibration is retired under Runtime 1.14.58 — migrate to gpu-probe-v1 before lease expiry.',
       });
     } else {
       checks.push({
         id: 'calibration',
         status: 'PASS',
         title: 'Hardware Calibration Lease',
-        value: `v${capJson.calibrationVersion} (${capJson.assuranceTier}) · ${estDaysRemaining}d left`,
-        detail: `Active through block #${expiresAt?.toLocaleString('en-US')} (${capJson.verifiedJobs} verified jobs).`,
+        value: gpuProbe?.probed
+          ? `gpu-probe-v${gpuProbe.protocolVersion} (${gpuProbe.mode}) · ${estDaysRemaining}d left`
+          : `v${capJson.calibrationVersion} Legacy Retained · ${estDaysRemaining}d left`,
+        detail: gpuProbe?.probed
+          ? `Measured GPU capacity active through block #${expiresAt?.toLocaleString('en-US')} (accepted #${gpuProbe.acceptedAtBlock?.toLocaleString('en-US')}; Ghost tasks act as liveness checks).`
+          : `Pre-1.14.58 retained cap active through block #${expiresAt?.toLocaleString('en-US')} (${capJson.verifiedJobs} verified jobs; Ghost tasks act as liveness checks).`,
       });
+    }
+
+    // 1.5. Runtime 1.14.58 Signed GPU Probe (gpu-probe-v1)
+    if (gpuProbe) {
+      if (gpuProbe.probed) {
+        const highRowErr =
+          gpuProbe.worstRowErrorPpm !== null &&
+          gpuProbe.maxRowErrorPpm !== null &&
+          gpuProbe.worstRowErrorPpm > gpuProbe.maxRowErrorPpm * 0.85;
+        checks.push({
+          id: 'gpu_probe',
+          status: highRowErr ? 'WARN' : 'PASS',
+          title: 'Measured GPU Capacity (gpu-probe-v1)',
+          value: `${gpuProbe.measuredTflops?.toLocaleString('en-US')} TFLOP/s · ${gpuProbe.deviceCount} GPU · ${gpuProbe.limitingFactor}`,
+          detail: `Effective cap ${gpuProbe.effectiveCapGnPerSec?.toLocaleString('en-US')} G_n/s (${gpuProbe.totalVerifiedSteps?.toLocaleString('en-US')} steps in ${gpuProbe.observedElapsedMs ? (gpuProbe.observedElapsedMs / 1000).toFixed(1) : 'n/a'}s, worst row error ${gpuProbe.worstRowErrorPpm?.toLocaleString('en-US')}${gpuProbe.maxRowErrorPpm ? ` / ${gpuProbe.maxRowErrorPpm.toLocaleString('en-US')}` : ''} ppm).`,
+          remediation: highRowErr
+            ? 'Row error is close to maxProbeRowErrorPpm; check GPU thermals, driver version, and CUDA determinism.'
+            : undefined,
+        });
+      } else if (calActive) {
+        checks.push({
+          id: 'gpu_probe',
+          status: 'PASS',
+          title: 'Measured GPU Capacity (gpu-probe-v1)',
+          value: `Legacy Retained Cap (${estDaysRemaining}d left)`,
+          detail: `No gpu-probe-v1 record yet (${gpuProbeCount?.toLocaleString('en-US') ?? '?'} miners migrated so far). Existing retained cap stays valid under Runtime 1.14.58 until block #${expiresAt?.toLocaleString('en-US')}.`,
+          remediation:
+            estDaysRemaining !== null && estDaysRemaining < 10
+              ? 'Plan upgrade to a gpu-probe-v1 compatible worker before your legacy calibration lease expires.'
+              : undefined,
+        });
+      } else {
+        checks.push({
+          id: 'gpu_probe',
+          status: 'WARN',
+          title: 'Measured GPU Capacity (gpu-probe-v1)',
+          value: 'NOT PROBED',
+          detail:
+            'No gpuProbeRecords entry found on-chain. Under Runtime 1.14.58+, new calibrations require a signed gpu-probe-v1 run.',
+          remediation: 'Run the updated miner image with gpu-probe-v1 enabled to establish on-chain measured GPU capacity.',
+        });
+      }
     }
 
     // 2. Burst Cap & Per-Slot Effective Rate
@@ -750,6 +892,7 @@ export async function diagnoseMiner(
         specVersion,
         feeMultiplier,
         leaseBlocks,
+        gpuProbeCount,
       },
       miner: {
         address,
@@ -757,6 +900,7 @@ export async function diagnoseMiner(
         inferenceVouchers,
         blockRewardVouchers,
         blockRewards,
+        gpuProbe,
         calibration: {
           active: calActive,
           recoveryPending,

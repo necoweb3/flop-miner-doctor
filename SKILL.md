@@ -17,7 +17,8 @@ curl -sS "https://flop-miner-doctor.vercel.app/api/diagnose?miner=<MINER_SS58>&e
 
 Check these fields first:
 - `verdict` (`HEALTHY`, `DEGRADED`, `CRITICAL`) and `checks[]` (`PASS`/`WARN`/`FAIL` with `remediation`).
-- `miner.blockRewards`: live current-period cooperative `creditedGn`, miner `rank` out of `activeEarningMiners`, `%` pool share, estimated `FLOP` + `MinerBlockReward` voucher payout, and countdown to `nextPayoutBlock` (warns if an active miner has `0` credited cooperative `G_n`).
+- `miner.gpuProbe`: Runtime `1.14.58` `gpu-probe-v1` measured GPU TFLOP/s, `effectiveCapGnPerSec`, `limitingFactor`, `deviceCount`, and `worstRowErrorPpm` (distinguishes probed miners from legacy retained-cap leases).
+- `miner.blockRewards`: live current-period cooperative `creditedGn`, miner `rank` out of `activeEarningMiners`, `%` pool share, estimated `FLOP` + `MinerBlockReward` voucher payout, settled `miner.blockRewardVouchers`, and countdown to `nextPayoutBlock`.
 - `miner.calibration.recoveryPending`: if `true`, standing offers are paused until 8 Ghost renewal jobs finish.
 - `miner.reservations.expiredZombies`: if `> 0`, list each expired `channelId` in `miner.reservations.slots` so the operator can submit `computeChannel.timeout(channelId)`.
 - `miner.offerProbe`: distinguish healthy `HTTP 503 no free capacity` from silent `v0.1.712` `not ready` deadlocks (`#3990`).

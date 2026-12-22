@@ -11,13 +11,14 @@ import { LogoMark } from './LogoMark';
 
 const REPO_URL = 'https://github.com/necoweb3/flop-miner-doctor';
 const FLOP_ISSUES_URL = 'https://github.com/flop-labs/network/issues/';
-const VERSION = 'v1.3.0';
+const VERSION = 'v1.4.0';
 
 interface NetworkSummary {
   headBlock: number;
   specVersion: number;
   feeMultiplier: number;
   blockRewards?: NetworkBlockRewardsSummary | null;
+  gpuProbeCount?: number | null;
 }
 
 function formatCompactGn(gn: number) {
@@ -95,6 +96,7 @@ export function DiagnosticConsole() {
             specVersion: data.network.specVersion,
             feeMultiplier: data.network.feeMultiplier,
             blockRewards: data.miner?.blockRewards ?? prev?.blockRewards ?? null,
+            gpuProbeCount: data.network.gpuProbeCount ?? prev?.gpuProbeCount ?? null,
           }));
         }
       } catch (err: unknown) {
@@ -189,11 +191,10 @@ node flop-miner-doctor.mjs --service flop-miner.service --backend-service flop-b
         <section className="page-head">
           <h1 className="page-title">FLOP Testnet Miner Diagnostics &amp; Block Rewards</h1>
           <p className="page-subtitle">
-            Inspect live on-chain calibration leases, Period{' '}
-            {network?.blockRewards ? `#${network.blockRewards.periodIndex} ` : ''}
-            <code className="mono">MinerBlockReward</code> rank &amp; payout estimates, per-slot
-            caps, expired zombie slots, and public <code className="mono">/session/offer</code>{' '}
-            health in one read-only query.
+            Inspect live Runtime 1.14.58 <code className="mono">gpu-probe-v1</code> measured
+            capacity, Period {network?.blockRewards ? `#${network.blockRewards.periodIndex} ` : ''}
+            <code className="mono">MinerBlockReward</code> rank &amp; payouts, expired zombie slots,
+            and public <code className="mono">/session/offer</code> health in one read-only query.
           </p>
         </section>
 
@@ -207,8 +208,14 @@ node flop-miner-doctor.mjs --service flop-miner.service --backend-service flop-b
                 Period #{network.blockRewards.periodIndex}
               </span>
               <span>
-                Pool: {network.blockRewards.periodPoolFlop.toLocaleString('en-US')} FLOP + Vouchers
+                Pool: {network.blockRewards.periodPoolFlop.toLocaleString('en-US')} FLOP
               </span>
+              {network.gpuProbeCount != null && (
+                <>
+                  <span>·</span>
+                  <span>{network.gpuProbeCount.toLocaleString('en-US')} gpu-probe-v1</span>
+                </>
+              )}
             </div>
             <div className="reward-strip-right">
               <span>
@@ -307,18 +314,22 @@ node flop-miner-doctor.mjs --service flop-miner.service --backend-service flop-b
 
               <div className="kpi-grid">
                 <div className="kpi-cell">
-                  <span className="kpi-label">Calibration Lease</span>
+                  <span className="kpi-label">Calibration / Probe</span>
                   <span className="kpi-value mono">
                     {report.miner.calibration.recoveryPending
                       ? 'Recovery'
-                      : report.miner.calibration.active
-                        ? `v${report.miner.calibration.version} Active`
-                        : 'Inactive'}
+                      : report.miner.gpuProbe?.probed
+                        ? `gpu-probe-v${report.miner.gpuProbe.protocolVersion}`
+                        : report.miner.calibration.active
+                          ? `v${report.miner.calibration.version} Retained`
+                          : 'Inactive'}
                   </span>
                   <span className="kpi-sub mono">
-                    {report.miner.calibration.estDaysRemaining !== null
-                      ? `${report.miner.calibration.estDaysRemaining}d · ${report.miner.calibration.assuranceTier}`
-                      : 'No active burst cap'}
+                    {report.miner.gpuProbe?.probed
+                      ? `${report.miner.gpuProbe.measuredTflops} TFLOP/s · ${report.miner.gpuProbe.deviceCount} GPU`
+                      : report.miner.calibration.estDaysRemaining !== null
+                        ? `${report.miner.calibration.estDaysRemaining}d left · legacy cap`
+                        : 'No active burst cap'}
                   </span>
                 </div>
 
@@ -373,8 +384,7 @@ node flop-miner-doctor.mjs --service flop-miner.service --backend-service flop-b
                       MinerBlockReward — Period #{report.miner.blockRewards.periodIndex} Cooperative Credit
                     </span>
                     <span className="mono" style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
-                      75% miner pool ({report.miner.blockRewards.periodPoolFlop.toLocaleString('en-US')}{' '}
-                      FLOP + Vouchers) · auto payout, no claim
+                      Settled vouchers: {Number(report.miner.blockRewardVouchers).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} · 75% pool · auto payout
                     </span>
                   </div>
                   <div className="kpi-grid">

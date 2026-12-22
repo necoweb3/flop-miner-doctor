@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * flop-miner-doctor v1.3.0 — Zero-dependency diagnostic & safe remediation CLI
+ * flop-miner-doctor v1.4.0 — Zero-dependency diagnostic & safe remediation CLI
  * for FLOP Network Testnet miners.
  *
  * Read-only by default. Optional opt-in flags:
@@ -16,7 +16,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 const DEFAULT_API_BASE = 'https://flop-miner-doctor.vercel.app';
 const DEFAULT_RPCS = [
   'https://flop-testnet-rpc.publicnode.com',
@@ -610,8 +610,9 @@ async function runDiagnostics(opts) {
     }
   }
 
-  // Optional live on-chain MinerBlockReward period credit lookup (zero external dependencies)
+  // Optional live on-chain MinerBlockReward + Runtime 1.14.58 gpu-probe-v1 lookup (zero external dependencies)
   let blockRewards = null;
+  let gpuProbe = null;
   if (opts.miner) {
     try {
       const apiBase = String(opts.apiBase || DEFAULT_API_BASE).replace(/\/+$/, '');
@@ -621,6 +622,24 @@ async function runDiagnostics(opts) {
       if (res.ok) {
         const d = await res.json().catch(() => null);
         const br = d?.miner?.blockRewards;
+        const gp = d?.miner?.gpuProbe;
+        if (gp) {
+          gpuProbe = gp;
+          add(
+            'gpu_probe',
+            gp.probed ? 'PASS' : (d?.miner?.calibration?.active ? 'PASS' : 'WARN'),
+            'Measured GPU Capacity (gpu-probe-v1)',
+            'runtime-1014058',
+            gp.probed
+              ? `${gp.measuredTflops} TFLOP/s · ${gp.deviceCount} GPU · ${gp.effectiveCapGnPerSec} G_n/s (${gp.limitingFactor})`
+              : (d?.miner?.calibration?.active
+                ? `Legacy Retained Cap (${d?.miner?.calibration?.estDaysRemaining}d left)`
+                : 'NOT PROBED'),
+            gp.probed
+              ? `Signed gpu-probe-v${gp.protocolVersion} (${gp.mode}) accepted at #${gp.acceptedAtBlock}, worstRowError=${gp.worstRowErrorPpm} ppm.`
+              : 'Pre-1.14.58 retained cap remains active until lease expiry; migrate to gpu-probe-v1 before expiration.'
+          );
+        }
         if (br) {
           blockRewards = br;
           add(
@@ -631,7 +650,7 @@ async function runDiagnostics(opts) {
             br.creditedGn > 0
               ? `Rank #${br.rank} / ${br.activeEarningMiners} · ~${Number(br.estPayoutFlop).toFixed(2)} FLOP + Vouchers`
               : `0 G_n credited (0 / ${br.activeEarningMiners})`,
-            `${Number(br.creditedGn).toLocaleString('en-US')} coop G_n (${Number(br.sharePct).toFixed(4)}% of pool) · auto payout at #${Number(br.nextPayoutBlock).toLocaleString('en-US')} (~${br.estHoursRemaining}h).`,
+            `${Number(br.creditedGn).toLocaleString('en-US')} coop G_n (${Number(br.sharePct).toFixed(4)}% of pool) · settled vouchers=${Number(d?.miner?.blockRewardVouchers || 0).toFixed(2)} · payout #${Number(br.nextPayoutBlock).toLocaleString('en-US')} (~${br.estHoursRemaining}h).`,
             br.creditedGn === 0 ? 'Only cooperative settlements earn MinerBlockReward; verify DA submit and cooperative close completion.' : ''
           );
         }
@@ -649,6 +668,7 @@ async function runDiagnostics(opts) {
     verdict,
     summary: { pass: checks.filter((c) => c.status === 'PASS').length, warn: warnCount, fail: failCount },
     blockRewards,
+    gpuProbe,
     checks,
     actions,
   };
