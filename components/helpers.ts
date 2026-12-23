@@ -9,7 +9,6 @@ import type {
 
 export const REPO_URL = 'https://github.com/necoweb3/flop-miner-doctor';
 export const FLOP_ISSUES_URL = 'https://github.com/flop-labs/network/issues/';
-export const APP_VERSION = 'v2.0';
 
 export type ActiveTab = 'miner' | 'agent' | 'probe' | 'cli';
 
@@ -31,10 +30,16 @@ export function formatCompactGn(gn: number): string {
   return gn.toLocaleString('en-US');
 }
 
-export function pillClass(status: CheckStatus | MinerDiagnosticReport['verdict']): string {
-  if (status === 'PASS' || status === 'HEALTHY') return 'pill pill-ok';
-  if (status === 'WARN' || status === 'DEGRADED') return 'pill pill-warn';
-  return 'pill pill-fail';
+export function statusColorClass(status: CheckStatus | MinerDiagnosticReport['verdict']): string {
+  if (status === 'PASS' || status === 'HEALTHY') return 'tag tag-ok';
+  if (status === 'WARN' || status === 'DEGRADED') return 'tag tag-warn';
+  return 'tag tag-fail';
+}
+
+export function statusDotClass(status: CheckStatus | MinerDiagnosticReport['verdict']): string {
+  if (status === 'PASS' || status === 'HEALTHY') return 'status-dot';
+  if (status === 'WARN' || status === 'DEGRADED') return 'status-dot status-dot-warn';
+  return 'status-dot status-dot-fail';
 }
 
 export function shortHex(hex: string): string {

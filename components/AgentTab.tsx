@@ -1,22 +1,14 @@
 'use client';
 
-import {
-  AlertCircle,
-  AlertTriangle,
-  Check,
-  CheckCircle2,
-  Coins,
-  Copy,
-  Flame,
-  Link2,
-  Lock,
-  Search,
-  ShieldCheck,
-  Sparkles,
-  Wallet,
-} from 'lucide-react';
+import { Check, Copy } from 'lucide-react';
 import type { AgentDiagnosticReport } from '@/lib/flop-rpc';
-import { FLOP_ISSUES_URL, buildAgentAiPrompt, pillClass, shortHex } from './helpers';
+import {
+  FLOP_ISSUES_URL,
+  buildAgentAiPrompt,
+  shortHex,
+  statusColorClass,
+  statusDotClass,
+} from './helpers';
 
 interface AgentTabProps {
   agentInput: string;
@@ -44,198 +36,178 @@ export function AgentTab({
   onCopy,
 }: AgentTabProps) {
   return (
-    <div className="section-stack">
-      <section className="card card-pad" aria-label="Agent Channel Rescue query">
-        <form
-          className="search-grid"
-          onSubmit={(e) => {
-            e.preventDefault();
-            onSubmit();
-          }}
-        >
-          <div className="field">
-            <label htmlFor="agent-ss58" className="field-label">
-              Agent SS58 Address
-            </label>
-            <input
-              id="agent-ss58"
-              name="agent"
-              type="text"
-              className="input mono"
-              value={agentInput}
-              onChange={(e) => onAgentChange(e.target.value)}
-              placeholder="5DxtD3YvTFRWgSev2YvBo9QvSvSTb3svTnHs1uQLRz6KqT2q"
-              autoComplete="off"
-              spellCheck={false}
-              required
-            />
-          </div>
+    <>
+      <div className="page-head">
+        <div>
+          <h1 className="page-title">Agent Channel Rescue</h1>
+          <p className="page-desc">
+            Check locked escrow against live recovery gas fees so you never reclaim at a net loss.
+          </p>
+        </div>
+      </div>
 
-          <div className="field">
-            <label htmlFor="agent-channels" className="field-label">
-              Extra Channel IDs <span style={{ color: 'var(--text-muted)' }}>(optional 0x…)</span>
-            </label>
-            <input
-              id="agent-channels"
-              name="channels"
-              type="text"
-              className="input mono"
-              value={channelsInput}
-              onChange={(e) => onChannelsChange(e.target.value)}
-              placeholder="0x… (auto-scans recent channels)"
-              autoComplete="off"
-              spellCheck={false}
-            />
-          </div>
+      <form
+        className="query-bar"
+        onSubmit={(e) => {
+          e.preventDefault();
+          onSubmit();
+        }}
+      >
+        <div className="field">
+          <label htmlFor="agent-ss58" className="field-label">
+            Agent SS58 Address
+          </label>
+          <input
+            id="agent-ss58"
+            name="agent"
+            type="text"
+            className="input mono"
+            value={agentInput}
+            onChange={(e) => onAgentChange(e.target.value)}
+            placeholder="5DxtD3YvTFRWgSev2YvBo9QvSvSTb3svTnHs1uQLRz6KqT2q"
+            autoComplete="off"
+            spellCheck={false}
+            required
+          />
+        </div>
 
-          <button type="submit" className="btn btn-primary btn-lg" disabled={loading}>
-            <Search size={15} />
-            <span>{loading ? 'Scanning…' : 'Scan Agent'}</span>
-          </button>
-        </form>
-      </section>
+        <div className="field">
+          <label htmlFor="agent-channels" className="field-label">
+            Channel IDs <span className="field-opt">(optional 0x…)</span>
+          </label>
+          <input
+            id="agent-channels"
+            name="channels"
+            type="text"
+            className="input mono"
+            value={channelsInput}
+            onChange={(e) => onChannelsChange(e.target.value)}
+            placeholder="Auto-scans recent history"
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </div>
+
+        <button type="submit" className="btn btn-primary btn-h38" disabled={loading}>
+          {loading ? 'Scanning…' : 'Scan Agent'}
+        </button>
+      </form>
 
       {error && (
-        <div className="error-banner" role="alert">
-          <AlertCircle size={16} style={{ flexShrink: 0 }} />
-          <span>{error}</span>
+        <div className="notice-err" role="alert">
+          {error}
         </div>
       )}
 
       {!report && !loading && !error && (
-        <section className="card empty-state">
-          <div className="empty-icon">
-            <ShieldCheck size={20} />
-          </div>
-          <div style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: '15px' }}>
-            Never burn more recovery gas than your locked escrow
-          </div>
-          <div style={{ maxWidth: '470px', fontSize: '13px' }}>
-            Auto-scans locked or expired channels, checks live recovery fees vs. escrow, computes
-            break-even gas multiplier, and checks the 0.425 FLOP faucet spend gate.
-          </div>
-        </section>
+        <div className="empty-panel">
+          Paste any FLOP Testnet agent SS58 address above to scan locked channels, live timeout
+          gas, break-even multiplier, and faucet spend-gate eligibility.
+        </div>
       )}
 
       {report && (
-        <div className="section-stack" aria-live="polite">
-          <section className="card">
-            <div className="card-header">
-              <div className="card-title-group">
-                <span className={pillClass(report.verdict)}>{report.verdict}</span>
-                <span className="mono" style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
+        <>
+          <div className="panel">
+            <div className="panel-head">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                <span className={`${statusColorClass(report.verdict)} tag-pill mono`}>
+                  <span className={statusDotClass(report.verdict)} />
+                  {report.verdict}
+                </span>
+                <span className="mono panel-meta">
                   {report.summary.pass} pass · {report.summary.warn} warn · {report.summary.fail}{' '}
-                  fail · block #{report.network.headBlock.toLocaleString('en-US')}
+                  fail · #{report.network.headBlock.toLocaleString('en-US')}
                 </span>
               </div>
-              <div className="actions-bar">
+
+              <div className="btn-group">
                 <button
                   type="button"
-                  className="btn btn-accent"
+                  className="btn btn-primary"
                   onClick={() => onCopy('agent-ai', buildAgentAiPrompt(report))}
                 >
-                  {copiedId === 'agent-ai' ? <Check size={14} /> : <Sparkles size={14} />}
-                  <span>{copiedId === 'agent-ai' ? 'Prompt Copied' : 'Copy AI Prompt'}</span>
+                  {copiedId === 'agent-ai' ? 'Copied Prompt' : 'Copy for AI'}
                 </button>
                 <button
                   type="button"
-                  className="btn btn-secondary"
+                  className="btn"
                   onClick={() => onCopy('agent-url', window.location.href)}
                 >
-                  {copiedId === 'agent-url' ? <Check size={14} /> : <Link2 size={14} />}
-                  <span>{copiedId === 'agent-url' ? 'Copied' : 'Share'}</span>
+                  {copiedId === 'agent-url' ? 'Copied Link' : 'Share Link'}
                 </button>
                 <button
                   type="button"
-                  className="btn btn-secondary"
+                  className="btn"
                   onClick={() => onCopy('agent-json', JSON.stringify(report, null, 2))}
                 >
-                  {copiedId === 'agent-json' ? <Check size={14} /> : <Copy size={14} />}
-                  <span>{copiedId === 'agent-json' ? 'Copied' : 'JSON'}</span>
+                  {copiedId === 'agent-json' ? 'Copied' : 'JSON'}
                 </button>
               </div>
             </div>
-          </section>
+          </div>
 
-          <div className="bento-grid">
-            <div className="bento-card">
-              <div className="bento-label">
-                <span>Free Balance</span>
-                <Wallet size={14} style={{ color: 'var(--accent)' }} />
-              </div>
-              <div className="bento-value mono">
-                {report.agent.freeBalanceFlop.toFixed(4)} FLOP
-              </div>
-              <div className="bento-sub mono">
-                open gas: ~{report.network.estOpenFeeFlop} FLOP ({report.network.feeMultiplier}x)
-              </div>
+          <div className="metric-strip">
+            <div className="metric-cell">
+              <span className="metric-label">Free Balance</span>
+              <span className="metric-val mono">{report.agent.freeBalanceFlop.toFixed(4)} FLOP</span>
+              <span className="metric-sub mono">
+                Open gas ~{report.network.estOpenFeeFlop} FLOP ({report.network.feeMultiplier}x)
+              </span>
             </div>
 
-            <div className="bento-card">
-              <div className="bento-label">
-                <span>Agent Vouchers</span>
-                <Coins size={14} style={{ color: 'var(--text-muted)' }} />
-              </div>
-              <div className="bento-value mono">
+            <div className="metric-cell">
+              <span className="metric-label">Agent Vouchers</span>
+              <span className="metric-val mono">
                 {Number(report.agent.agentVouchers).toLocaleString('en-US', {
                   minimumFractionDigits: 2,
                   maximumFractionDigits: 4,
                 })}
-              </div>
-              <div className="bento-sub mono">total on-chain vouchers</div>
+              </span>
+              <span className="metric-sub mono">On-chain balance</span>
             </div>
 
-            <div className="bento-card">
-              <div className="bento-label">
-                <span>Locked Escrow</span>
-                <Lock size={14} style={{ color: 'var(--text-muted)' }} />
-              </div>
-              <div className="bento-value mono">
+            <div className="metric-cell">
+              <span className="metric-label">Locked Escrow</span>
+              <span className="metric-val mono">
                 {report.agent.totalLockedEscrowFlop.toFixed(3)} FLOP
-              </div>
-              <div className="bento-sub mono">
-                recoverable: {report.agent.recoverableEscrowFlop.toFixed(3)} FLOP
-              </div>
+              </span>
+              <span className="metric-sub mono">
+                Recoverable: {report.agent.recoverableEscrowFlop.toFixed(3)} FLOP
+              </span>
             </div>
 
-            <div className="bento-card">
-              <div className="bento-label">
-                <span>Timeout Gas Now</span>
-                <Flame size={14} style={{ color: 'var(--text-muted)' }} />
-              </div>
-              <div className="bento-value mono">~{report.network.estTimeoutFeeFlop} FLOP</div>
-              <div className="bento-sub mono">
+            <div className="metric-cell">
+              <span className="metric-label">Timeout Gas</span>
+              <span className="metric-val mono">~{report.network.estTimeoutFeeFlop} FLOP</span>
+              <span className="metric-sub mono">
                 {report.agent.profitableNowCount} profitable · {report.agent.closedRecentCount}{' '}
                 closed
-              </div>
+              </span>
             </div>
           </div>
 
-          {/* Rescue Channels Table */}
-          <section className="card" aria-label="Agent channels">
-            <div className="card-header">
-              <h2 className="card-title">
-                Locked &amp; Active Channels ({report.agent.channels.length})
-              </h2>
-              <span className="mono" style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
+          <section className="panel" aria-label="Agent channels">
+            <div className="panel-head">
+              <h2 className="panel-title">Channels ({report.agent.channels.length})</h2>
+              <span className="panel-meta mono">
                 {report.agent.scannedCandidates} scanned · {report.agent.closedRecentCount} closed
               </span>
             </div>
 
             {report.agent.channels.length === 0 ? (
-              <div className="card-pad" style={{ color: 'var(--text-secondary)', fontSize: '13px' }}>
-                No stuck or open channels found in recent history. Paste any older 0x channel ID
-                above to inspect manually.
+              <div className="panel-body" style={{ color: 'var(--text-2)', fontSize: '13px' }}>
+                No open or expired channels found in recent transaction history.
               </div>
             ) : (
               <div className="table-wrap">
-                <table className="clean-table">
+                <table className="data-table">
                   <thead>
                     <tr>
                       <th>Channel</th>
                       <th>State</th>
                       <th>Escrow</th>
-                      <th>Est. Fee / Net</th>
+                      <th>Fee / Net</th>
                       <th>Verdict</th>
                       <th style={{ textAlign: 'right' }}>Action</th>
                     </tr>
@@ -246,21 +218,30 @@ export function AgentTab({
                         <td className="mono">{shortHex(ch.channelId)}</td>
                         <td className="mono">{ch.state}</td>
                         <td className="mono">{ch.escrowFlop.toFixed(3)} FLOP</td>
-                        <td className="mono" style={{ color: 'var(--text-secondary)' }}>
+                        <td className="mono" style={{ color: 'var(--text-2)' }}>
                           {ch.estFeeFlop !== null
                             ? `${ch.estFeeFlop.toFixed(3)} / ${ch.netProfitFlop !== null && ch.netProfitFlop >= 0 ? '+' : ''}${ch.netProfitFlop?.toFixed(3)}`
                             : '—'}
                         </td>
                         <td>
                           <span
-                            className={
+                            className={`tag mono ${
                               ch.profitVerdict === 'PROFITABLE_NOW'
-                                ? 'pill pill-ok'
+                                ? 'tag-ok'
                                 : ch.profitVerdict === 'ACTIVE_WAIT_EXPIRY'
-                                  ? 'pill pill-warn'
-                                  : 'pill pill-fail'
-                            }
+                                  ? 'tag-warn'
+                                  : 'tag-fail'
+                            }`}
                           >
+                            <span
+                              className={`status-dot ${
+                                ch.profitVerdict === 'PROFITABLE_NOW'
+                                  ? ''
+                                  : ch.profitVerdict === 'ACTIVE_WAIT_EXPIRY'
+                                    ? 'status-dot-warn'
+                                    : 'status-dot-fail'
+                              }`}
+                            />
                             {ch.profitVerdict === 'PROFITABLE_NOW'
                               ? 'PROFITABLE'
                               : ch.profitVerdict === 'WAIT_LOWER_GAS'
@@ -274,7 +255,7 @@ export function AgentTab({
                           {ch.extrinsicHint ? (
                             <button
                               type="button"
-                              className="btn btn-accent btn-sm"
+                              className="btn btn-xs"
                               onClick={() => onCopy(`ch-${ch.channelId}`, ch.extrinsicHint!)}
                             >
                               {copiedId === `ch-${ch.channelId}` ? (
@@ -289,9 +270,7 @@ export function AgentTab({
                               </span>
                             </button>
                           ) : (
-                            <span style={{ color: 'var(--text-muted)', fontSize: '12px' }}>
-                              Wait expiry
-                            </span>
+                            <span style={{ color: 'var(--text-3)' }}>Wait expiry</span>
                           )}
                         </td>
                       </tr>
@@ -302,46 +281,37 @@ export function AgentTab({
             )}
           </section>
 
-          {/* Diagnostic Checks */}
-          <section className="card" aria-label="Agent diagnostic checks">
-            <div className="card-header">
-              <h2 className="card-title">Gas &amp; Spend-Gate Checks</h2>
+          <section className="panel" aria-label="Agent checks">
+            <div className="panel-head">
+              <h2 className="panel-title">Gas &amp; Spend-Gate Checks</h2>
             </div>
-            <div className="check-list">
+            <div className="row-list">
               {report.checks.map((c) => {
                 const issueNum = c.issueRef?.replace(/^#/, '');
                 return (
-                  <div key={c.id} className="check-row">
-                    <span className={pillClass(c.status)}>
-                      {c.status === 'PASS' ? (
-                        <CheckCircle2 size={12} />
-                      ) : c.status === 'WARN' ? (
-                        <AlertTriangle size={12} />
-                      ) : (
-                        <AlertCircle size={12} />
-                      )}
+                  <div key={c.id} className="list-row">
+                    <span className={`${statusColorClass(c.status)} mono`}>
+                      <span className={statusDotClass(c.status)} />
                       {c.status}
                     </span>
-
-                    <div className="check-body">
-                      <div className="check-head">
-                        <span className="check-name">{c.title}</span>
+                    <div className="row-main">
+                      <div className="row-title-line">
+                        <span className="row-title">{c.title}</span>
                         {issueNum && (
                           <a
                             href={`${FLOP_ISSUES_URL}${issueNum}`}
                             target="_blank"
                             rel="noreferrer"
-                            className="issue-chip mono"
+                            className="row-ref mono"
                           >
                             {c.issueRef}
                           </a>
                         )}
                       </div>
-                      <div className="check-desc">{c.detail}</div>
-                      {c.remediation && <div className="check-fix-box">{c.remediation}</div>}
+                      <div className="row-desc">{c.detail}</div>
+                      {c.remediation && <div className="row-fix">{c.remediation}</div>}
                     </div>
-
-                    <div className="check-val mono" title={c.value}>
+                    <div className="row-val mono" title={c.value}>
                       {c.value}
                     </div>
                   </div>
@@ -349,8 +319,8 @@ export function AgentTab({
               })}
             </div>
           </section>
-        </div>
+        </>
       )}
-    </div>
+    </>
   );
 }

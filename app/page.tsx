@@ -5,9 +5,9 @@ export default function HomePage() {
   return (
     <Suspense
       fallback={
-        <main className="shell">
-          <div className="card card-pad mono" style={{ color: 'var(--text-secondary)' }}>
-            Loading FLOP diagnostics…
+        <main className="workspace">
+          <div className="panel panel-body mono" style={{ color: 'var(--text-2)' }}>
+            Loading…
           </div>
         </main>
       }

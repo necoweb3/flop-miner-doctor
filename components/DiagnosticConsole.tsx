@@ -2,22 +2,14 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import {
-  Activity,
-  Cpu,
-  ExternalLink,
-  Lock,
-  ShieldCheck,
-  Terminal,
-  Zap,
-} from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
 import type { AgentDiagnosticReport, MinerDiagnosticReport } from '@/lib/flop-rpc';
 import { LogoMark } from './LogoMark';
 import { MinerTab } from './MinerTab';
 import { AgentTab } from './AgentTab';
 import { ProbeTab } from './ProbeTab';
 import { CliMcpTab } from './CliMcpTab';
-import { APP_VERSION, REPO_URL, type ActiveTab, type NetworkSummary } from './helpers';
+import { REPO_URL, type ActiveTab, type NetworkSummary } from './helpers';
 
 export function DiagnosticConsole() {
   const router = useRouter();
@@ -187,152 +179,96 @@ export function DiagnosticConsole() {
   }, []);
 
   const br = network?.blockRewards ?? null;
-  const periodPct =
-    br && br.distributionPeriodBlocks > 0
-      ? Math.min(
-          100,
-          Math.max(
-            2,
-            Math.round(
-              ((br.distributionPeriodBlocks - br.blocksRemaining) / br.distributionPeriodBlocks) *
-                100
-            )
-          )
-        )
-      : 0;
 
   return (
     <>
-      <header className="topbar">
-        <div className="topbar-inner">
-          <a href="/" className="brand">
-            <span className="brand-mark">
+      <header className="chrome">
+        <div className="header-row">
+          <div className="header-inner">
+            <a href="/" className="brand">
               <LogoMark />
-            </span>
-            <span>flop-miner-doctor</span>
-            <span className="brand-ver mono">{APP_VERSION}</span>
-          </a>
-
-          <div className="topbar-right">
-            {network ? (
-              <div className="rpc-chip mono" title="Live FLOP Testnet RPC">
-                <span className="live-dot" aria-hidden="true" />
-                <span>#{network.headBlock.toLocaleString('en-US')}</span>
-                <span>·</span>
-                <span>spec {network.specVersion}</span>
-                <span>·</span>
-                <span>{network.feeMultiplier.toFixed(1)}x gas</span>
-              </div>
-            ) : (
-              <div className="rpc-chip mono">Connecting RPC…</div>
-            )}
-
-            <a href={REPO_URL} target="_blank" rel="noreferrer" className="top-link">
-              <span>GitHub</span>
-              <ExternalLink size={12} />
+              <span>flop-miner-doctor</span>
+              <span className="brand-slash">/</span>
+              <span className="brand-env">testnet</span>
             </a>
+
+            <div className="header-meta">
+              {network ? (
+                <div className="telemetry-inline mono" title="Live FLOP Testnet RPC">
+                  <span className="status-dot" aria-hidden="true" />
+                  <span>#{network.headBlock.toLocaleString('en-US')}</span>
+                  <span className="sep">/</span>
+                  <span>spec {network.specVersion}</span>
+                  <span className="sep">/</span>
+                  <span>{network.feeMultiplier.toFixed(1)}x</span>
+                  {br?.enabled && (
+                    <>
+                      <span className="sep">/</span>
+                      <span>
+                        P{br.periodIndex} · {br.estHoursRemaining}h
+                      </span>
+                    </>
+                  )}
+                </div>
+              ) : (
+                <span className="telemetry-inline mono">connecting…</span>
+              )}
+
+              <a href={REPO_URL} target="_blank" rel="noreferrer" className="nav-ext">
+                <span>GitHub</span>
+                <ArrowUpRight size={13} />
+              </a>
+            </div>
           </div>
         </div>
+
+        <nav className="subnav-row" aria-label="Primary navigation">
+          <div className="subnav-inner">
+            <div className="tab-list" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'miner'}
+                className={`tab-btn ${activeTab === 'miner' ? 'tab-btn-active' : ''}`}
+                onClick={() => switchTab('miner')}
+              >
+                Miner
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'agent'}
+                className={`tab-btn ${activeTab === 'agent' ? 'tab-btn-active' : ''}`}
+                onClick={() => switchTab('agent')}
+              >
+                Agent Rescue
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'probe'}
+                className={`tab-btn ${activeTab === 'probe' ? 'tab-btn-active' : ''}`}
+                onClick={() => switchTab('probe')}
+              >
+                GPU Probe
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'cli'}
+                className={`tab-btn ${activeTab === 'cli' ? 'tab-btn-active' : ''}`}
+                onClick={() => switchTab('cli')}
+              >
+                CLI &amp; MCP
+              </button>
+            </div>
+
+            <span className="subnav-note">Read-only · No wallet or keys</span>
+          </div>
+        </nav>
       </header>
 
-      <main className="shell">
-        {/* Compact Hero + Live Period Progress */}
-        <section className="hero-row">
-          <div className="hero-copy">
-            <span className="hero-eyebrow mono">
-              <Zap size={12} />
-              <span>
-                FLOP TESTNET · RUNTIME 1.14.58
-                {network ? ` · ${network.feeMultiplier.toFixed(0)}x GAS` : ''}
-              </span>
-            </span>
-            <h1 className="hero-title">Miner &amp; Agent Diagnostics</h1>
-            <p className="hero-sub">
-              Check miner health, rescue stuck agent channels without losing gas, and plan your
-              gpu-probe-v1 upgrade in seconds.
-            </p>
-          </div>
-
-          {br?.enabled && (
-            <div className="period-widget" aria-label="Live MinerBlockReward period">
-              <div className="period-head">
-                <span className="period-badge">
-                  <span className="live-dot" />
-                  <span>Period #{br.periodIndex} Live</span>
-                </span>
-                <span className="mono" style={{ color: 'var(--text-primary)', fontWeight: 600 }}>
-                  ~{br.estHoursRemaining}h left
-                </span>
-              </div>
-              <div className="progress-track">
-                <div className="progress-fill" style={{ width: `${periodPct}%` }} />
-              </div>
-              <div className="period-meta mono">
-                <span>{br.activeEarningMiners.toLocaleString('en-US')} earning</span>
-                <span>
-                  {network?.gpuProbeCount != null
-                    ? `${network.gpuProbeCount.toLocaleString('en-US')} probed`
-                    : `${periodPct}%`}
-                </span>
-              </div>
-            </div>
-          )}
-        </section>
-
-        {/* Segmented Mode Tabs */}
-        <div className="tabs-row">
-          <div className="seg-tabs" role="tablist" aria-label="Console views">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'miner'}
-              className={`seg-tab ${activeTab === 'miner' ? 'seg-tab-active' : ''}`}
-              onClick={() => switchTab('miner')}
-            >
-              <Activity size={14} />
-              <span>Miner</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'agent'}
-              className={`seg-tab ${activeTab === 'agent' ? 'seg-tab-active' : ''}`}
-              onClick={() => switchTab('agent')}
-            >
-              <ShieldCheck size={14} />
-              <span>Agent Rescue</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'probe'}
-              className={`seg-tab ${activeTab === 'probe' ? 'seg-tab-active' : ''}`}
-              onClick={() => switchTab('probe')}
-            >
-              <Cpu size={14} />
-              <span>GPU Probe</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'cli'}
-              className={`seg-tab ${activeTab === 'cli' ? 'seg-tab-active' : ''}`}
-              onClick={() => switchTab('cli')}
-            >
-              <Terminal size={14} />
-              <span>CLI &amp; MCP</span>
-            </button>
-          </div>
-
-          <div className="trust-pills">
-            <span className="trust-pill">
-              <Lock size={12} />
-              <span>Read-only · No keys or wallet connect</span>
-            </span>
-          </div>
-        </div>
-
-        {/* Active Tab View */}
+      <main className="workspace">
         {activeTab === 'miner' && (
           <MinerTab
             minerInput={minerInput}
@@ -376,7 +312,7 @@ export function DiagnosticConsole() {
         {activeTab === 'cli' && <CliMcpTab copiedId={copiedId} onCopy={copyText} />}
 
         <footer className="footer">
-          <span>flop-miner-doctor · Open-source MIT community tool for FLOP Testnet</span>
+          <span>flop-miner-doctor · MIT</span>
           <div className="footer-links mono">
             <a href="/llms.txt" target="_blank" rel="noreferrer">
               llms.txt
@@ -389,7 +325,7 @@ export function DiagnosticConsole() {
               target="_blank"
               rel="noreferrer"
             >
-              Issue #4105
+              #4105
             </a>
             <a href={REPO_URL} target="_blank" rel="noreferrer">
               GitHub
