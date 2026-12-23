@@ -24,6 +24,39 @@ export const MINER_BLOCK_REWARD_VOUCHER_ID =
 export const AGENT_VOUCHER_ID =
   '0x9eeb574d95c5fec6786b691f65a4b78ca519c5241883113a15418f44f7f076ee';
 
+export const OFFICIAL_UPGRADE_DOC_URL =
+  'https://ask.flop.finance/docs/run-miner#upgrade-an-existing-testnet-miner';
+export const OFFICIAL_RELEASES_JSON_URL = 'https://flop.network/releases.json';
+
+export interface ReleaseComponentInfo {
+  latest: string;
+  image: string;
+  minimum: string;
+  minimumReason?: string;
+}
+
+export interface UpgradeRunbookRule {
+  id: string;
+  severity: 'CRITICAL' | 'IMPORTANT';
+  title: string;
+  detail: string;
+  ref?: string;
+}
+
+export interface UpgradeRunbook {
+  checkedAt: string;
+  manifestUrl: string;
+  officialDocUrl: string;
+  liveManifestFetched: boolean;
+  components: {
+    minerWorker: ReleaseComponentInfo;
+    minerVllmToploc: ReleaseComponentInfo;
+    cli: ReleaseComponentInfo;
+  };
+  keyRules: UpgradeRunbookRule[];
+  preFlightCli: string;
+}
+
 const CHANNEL_ID_DOMAIN_V1 = new TextEncoder().encode('FLOP/COMPUTE_CHANNEL/ID');
 
 const REAL_BLOCK_SECONDS = 1.26;
@@ -203,6 +236,7 @@ export interface MinerDiagnosticReport {
     };
     offerProbe: OfferProbeResult | null;
   };
+  upgradeRunbook: UpgradeRunbook;
   checks: DiagnosticCheck[];
 }
 
@@ -445,11 +479,123 @@ async function fetchBlockRewardsContext(
   }
 }
 
+let _releasesCache: { fetchedAt: number; runbook: UpgradeRunbook } | null = null;
+const RELEASES_TTL_MS = 5 * 60_000;
+
+export async function fetchUpgradeRunbook(): Promise<UpgradeRunbook> {
+  const now = Date.now();
+  if (_releasesCache && now - _releasesCache.fetchedAt < RELEASES_TTL_MS) {
+    return _releasesCache.runbook;
+  }
+
+  let liveManifestFetched = false;
+  let minerWorker: ReleaseComponentInfo = {
+    latest: '0.1.865',
+    image: 'ghcr.io/flop-labs/flop-core/miner-worker:v0.1.865',
+    minimum: '0.1.172',
+  };
+  let minerVllmToploc: ReleaseComponentInfo = {
+    latest: '0.1.603',
+    image: 'ghcr.io/flop-labs/flop-core/miner-vllm-toploc:v0.1.603',
+    minimum: '0.1.172',
+  };
+  let cli: ReleaseComponentInfo = {
+    latest: '0.1.650',
+    image: 'ghcr.io/flop-labs/flop-core/cli:v0.1.650',
+    minimum: '0.1.172',
+  };
+
+  try {
+    const res = await fetch(OFFICIAL_RELEASES_JSON_URL, {
+      signal: AbortSignal.timeout(5_000),
+      headers: { accept: 'application/json' },
+    });
+    if (res.ok) {
+      const j = (await res.json()) as Record<string, any>;
+      if (j?.['miner-worker']?.latest && j?.['miner-worker']?.image) {
+        minerWorker = {
+          latest: String(j['miner-worker'].latest),
+          image: String(j['miner-worker'].image),
+          minimum: String(j['miner-worker'].minimum || '0.1.172'),
+          minimumReason: j['miner-worker'].minimum_reason
+            ? String(j['miner-worker'].minimum_reason)
+            : undefined,
+        };
+        liveManifestFetched = true;
+      }
+      if (j?.['miner-vllm-toploc']?.latest && j?.['miner-vllm-toploc']?.image) {
+        minerVllmToploc = {
+          latest: String(j['miner-vllm-toploc'].latest),
+          image: String(j['miner-vllm-toploc'].image),
+          minimum: String(j['miner-vllm-toploc'].minimum || '0.1.172'),
+          minimumReason: j['miner-vllm-toploc'].minimum_reason
+            ? String(j['miner-vllm-toploc'].minimum_reason)
+            : undefined,
+        };
+      }
+      if (j?.cli?.latest && j?.cli?.image) {
+        cli = {
+          latest: String(j.cli.latest),
+          image: String(j.cli.image),
+          minimum: String(j.cli.minimum || '0.1.172'),
+          minimumReason: j.cli.minimum_reason ? String(j.cli.minimum_reason) : undefined,
+        };
+      }
+    }
+  } catch {}
+
+  const runbook: UpgradeRunbook = {
+    checkedAt: new Date().toISOString(),
+    manifestUrl: OFFICIAL_RELEASES_JSON_URL,
+    officialDocUrl: OFFICIAL_UPGRADE_DOC_URL,
+    liveManifestFetched,
+    components: { minerWorker, minerVllmToploc, cli },
+    keyRules: [
+      {
+        id: 'preserve_identity',
+        severity: 'CRITICAL',
+        title: 'Keep the exact same miner account, signing keys & directory',
+        detail:
+          'Back up your .env, mnemonic/signer/enclave keys, and state directory first. Drain active jobs before restarting — never enroll a second account or wipe your sponsorship.',
+      },
+      {
+        id: 'use_latest_worker',
+        severity: 'CRITICAL',
+        title: `Use current miner-worker v${minerWorker.latest} + backend v${minerVllmToploc.latest} (NOT old v0.1.745)`,
+        detail:
+          'Older v0.1.745 bundles can clear legacy benchmarkBurstCaps without auto-submitting acceptGpuProbeCap on-chain. Always pull the pinned digests from flop.network/releases.json.',
+        ref: '#4203',
+      },
+      {
+        id: 'stop_vllm_for_probe',
+        severity: 'CRITICAL',
+        title: 'Stop vLLM backend briefly during the 60s gpu-probe-v1 entry test',
+        detail:
+          'If the model backend is already loaded in VRAM, the worker skips entry measurement ("GPU probe shadow entry skipped because backend may already be loaded"). Run the 60s CUDA probe on clean VRAM, confirm acceptGpuProbeCap on-chain, then restart vLLM.',
+        ref: '#4198',
+      },
+      {
+        id: 'timing_and_known_issues',
+        severity: 'IMPORTANT',
+        title: 'Wait until after a MinerBlockReward period payout if you still have days left',
+        detail:
+          'Legacy retained caps remain valid until expiry (604,800-block lease under Runtime 1.14.58). Avoid mid-period restarts and check flop-labs/network#4216 (retained-cap transition) and #4275 (abandoned session renewal postponements) before upgrading.',
+        ref: '#4216',
+      },
+    ],
+    preFlightCli:
+      'curl -sSL https://raw.githubusercontent.com/necoweb3/flop-miner-doctor/main/cli/flop-miner-doctor.mjs -o flop-miner-doctor.mjs && node flop-miner-doctor.mjs --check-probe --miner <YOUR_MINER_SS58>',
+  };
+
+  _releasesCache = { fetchedAt: now, runbook };
+  return runbook;
+}
+
 export async function fetchNetworkSummary() {
   let api: ApiPromise | null = null;
   let provider: WsProvider | null = null;
   try {
-    const conn = await connectApi(10_000);
+    const [conn, upgradeRunbook] = await Promise.all([connectApi(10_000), fetchUpgradeRunbook()]);
     api = conn.api;
     provider = conn.provider;
     const [hdr, fm] = await Promise.all([
@@ -468,6 +614,7 @@ export async function fetchNetworkSummary() {
       blockRewards: br?.summary ?? null,
       gpuProbeCount: gpuProbeStats?.count ?? null,
       gpuProbeStats,
+      upgradeRunbook,
       checkedAt: new Date().toISOString(),
     };
   } finally {
@@ -911,7 +1058,7 @@ export async function diagnoseMiner(
   let provider: WsProvider | null = null;
 
   try {
-    const conn = await connectApi(13_000);
+    const [conn, upgradeRunbook] = await Promise.all([connectApi(13_000), fetchUpgradeRunbook()]);
     api = conn.api;
     provider = conn.provider;
 
@@ -1097,8 +1244,8 @@ export async function diagnoseMiner(
         value: `v${capJson.calibrationVersion} · ${estDaysRemaining}d left`,
         detail: `Expires at block #${expiresAt?.toLocaleString('en-US')} (${remainingBlocks?.toLocaleString('en-US')} blocks remaining).`,
         remediation: gpuProbe?.probed
-          ? 'Prepare for upcoming gpu-probe-v1 renewal before lease expiry.'
-          : 'Legacy synthetic calibration is retired under Runtime 1.14.58 — migrate to gpu-probe-v1 before lease expiry.',
+          ? `Prepare for upcoming gpu-probe-v1 renewal before lease expiry (latest worker v${upgradeRunbook.components.minerWorker.latest} · ${OFFICIAL_UPGRADE_DOC_URL}).`
+          : `Upgrade to miner-worker v${upgradeRunbook.components.minerWorker.latest} + backend v${upgradeRunbook.components.minerVllmToploc.latest} (keep same keys/dir, drain jobs, stop vLLM briefly for 60s probe). Official guide: ${OFFICIAL_UPGRADE_DOC_URL}`,
       });
     } else {
       checks.push({
@@ -1140,7 +1287,7 @@ export async function diagnoseMiner(
           detail: `No gpu-probe-v1 record yet (${gpuProbeCount?.toLocaleString('en-US') ?? '?'} miners migrated so far). Existing retained cap stays valid under Runtime 1.14.58 until block #${expiresAt?.toLocaleString('en-US')}.`,
           remediation:
             estDaysRemaining !== null && estDaysRemaining < 10
-              ? 'Plan upgrade to a gpu-probe-v1 compatible worker before your legacy calibration lease expires.'
+              ? `Upgrade to miner-worker v${upgradeRunbook.components.minerWorker.latest} + backend v${upgradeRunbook.components.minerVllmToploc.latest} (keep same keys/dir, stop vLLM briefly during 60s probe, wait until after current BlockReward payout). Guide: ${OFFICIAL_UPGRADE_DOC_URL}`
               : undefined,
         });
       } else {
@@ -1151,7 +1298,7 @@ export async function diagnoseMiner(
           value: 'NOT PROBED',
           detail:
             'No gpuProbeRecords entry found on-chain. Under Runtime 1.14.58+, new calibrations require a signed gpu-probe-v1 run.',
-          remediation: 'Run the updated miner image with gpu-probe-v1 enabled to establish on-chain measured GPU capacity.',
+          remediation: `Upgrade to miner-worker v${upgradeRunbook.components.minerWorker.latest} + backend v${upgradeRunbook.components.minerVllmToploc.latest} (NOT old v0.1.745), keep same keys, and stop vLLM briefly for the 60s probe. Official guide: ${OFFICIAL_UPGRADE_DOC_URL}`,
         });
       }
     }
@@ -1374,6 +1521,7 @@ export async function diagnoseMiner(
         },
         offerProbe,
       },
+      upgradeRunbook,
       checks,
     };
   } finally {

@@ -43,9 +43,11 @@ Check these fields first:
   - `ACTIVE_WAIT_EXPIRY`: channel deadline block has not passed yet.
 - Shareable web link: `https://flop-miner-doctor.vercel.app/?tab=agent&agent=<AGENT_SS58>`.
 
-## 3. Runtime 1.14.58 `gpu-probe-v1` Pre-Flight & Cap Estimation
+## 3. Runtime 1.14.58 `gpu-probe-v1` Pre-Flight, Upgrade Runbook & Cap Estimation
 
-- Interactive web calculator + live network TFLOP/s distribution: `https://flop-miner-doctor.vercel.app/?tab=probe`
+- Live official upgrade runbook & `releases.json` versions JSON: `GET https://flop-miner-doctor.vercel.app/api/upgrade`
+- Official FLOP upgrade guide: `https://ask.flop.finance/docs/run-miner#upgrade-an-existing-testnet-miner`
+- Interactive web calculator + upgrade runbook + live network TFLOP/s distribution: `https://flop-miner-doctor.vercel.app/?tab=probe`
 - Live network probe stats JSON: `GET https://flop-miner-doctor.vercel.app/api/network` (`gpuProbeStats`)
 - Local host pre-flight check (GPU, driver, CUDA, free VRAM headroom, lease countdown):
 

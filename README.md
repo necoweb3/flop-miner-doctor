@@ -9,7 +9,7 @@ Zero-dependency diagnostic CLI, stdio MCP server, and read-only live web console
 
 Built for **Runtime 1.14.58 (`gpu-probe-v1`)**, **`MinerBlockReward`**, **Agent Channel Rescue** under `100x` gas, and the silent failure modes that stall FLOP miners without crashing `systemd`:
 - **Agent Channel Rescue & Spend-Gate Inspector (`v1.5.0`)** — scans any Agent SS58's recent channel opens via FLOPScan + deterministic `channelIdV1` derivation (plus optional manual `0x...` channel IDs), queries live `computeChannel.channels` state, calculates exact `paymentInfo()` recovery gas fee (`estFeeFlop`), net profit/loss (`escrow - estFee`), break-even gas multiplier (`WAIT_LOWER_GAS` vs `PROFITABLE_NOW`), and generates 1-click copyable `expireForceOpen` / `timeout` / `finalize` extrinsics
-- **Runtime 1.14.58 `gpu-probe-v1` Audit, Interactive Cap Calculator & CLI `--check-probe` (`v1.5.0`)** — reads live `hwCalibration.gpuProbeRecords` (measured TFLOP/s, `effectiveCapGnPerSec`, `limitingFactor`, `deviceCount`, `worstRowErrorPpm`), computes live network TFLOP/s percentiles & `kappaFactor`, simulates expected `cap` & slot count for your GPU before migrating, and runs local driver/CUDA/VRAM pre-flight checks
+- **Runtime 1.14.58 `gpu-probe-v1` Audit, Live `releases.json` Upgrade Runbook, Cap Calculator & 1-Click AI Agent Handoff (`v1.6.0`)** — reads live `hwCalibration.gpuProbeRecords` and live `https://flop.network/releases.json` (`GET /api/upgrade`), computes live network TFLOP/s percentiles & `kappaFactor`, includes exact zero-cap-loss upgrade rules (`#4198`, `#4203`, `#4216`), and generates 1-click **"Copy AI Agent Prompt"** handoffs for Claude Code / Cursor / OpenClaw / ChatGPT
 - **Live `MinerBlockReward` Period Estimator & Cooperative Credit Audit** — reads `blockRewards.periodCredit`, `totalPeriodGn`, miner rank across all earning miners, settled `MinerBlockReward` vouchers, estimated FLOP + voucher payout, countdown to the next 86,400-block auto payout, and warns when an active miner has `0` cooperative credit
 - `.signer-fence.json(.1/.2)` mortal-expired & orphaned in-memory locks ([#3647](https://github.com/flop-labs/network/issues/3647))
 - `miner-vllm-toploc` false-200 `/health` crashes & silent 100% GPU inference hangs ([#3937](https://github.com/flop-labs/network/issues/3937))
@@ -18,7 +18,7 @@ Built for **Runtime 1.14.58 (`gpu-probe-v1`)**, **`MinerBlockReward`**, **Agent 
 - State-directory `.pending-close` / `.da-publication` backlog & `/tmp/flop-session-da-*` leaks ([#3710](https://github.com/flop-labs/network/issues/3710))
 - Calibration lease remaining time, active `recoveryRenewals`, real per-slot `snapshotCap` (`cap / slots`), operating-fee cushion under `100x` gas, and live public `POST /session/offer` reachability ([#4003](https://github.com/flop-labs/network/issues/4003))
 
-## 1. Zero-Dependency Local CLI (`v1.5.0`, Node.js 18+)
+## 1. Zero-Dependency Local CLI (`v1.6.0`, Node.js 18+)
 
 No `npm install` required — copy or download [`cli/flop-miner-doctor.mjs`](./cli/flop-miner-doctor.mjs) onto your miner host:
 
@@ -64,7 +64,7 @@ npm run dev
 
 ## 3. For AI Agents (`MCP Server`, `llms.txt` & `SKILL.md`)
 
-- **Zero-dependency Stdio MCP Server (`mcp/server.mjs`):** Exposes `get_flop_testnet_status`, `diagnose_flop_miner`, and `diagnose_flop_agent` to Claude Code, Cursor, Antigravity, and OpenClaw with zero `npm install`:
+- **Zero-dependency Stdio MCP Server (`mcp/server.mjs`):** Exposes `get_flop_testnet_status`, `diagnose_flop_miner`, `diagnose_flop_agent`, and `get_flop_upgrade_runbook` to Claude Code, Cursor, Antigravity, and OpenClaw with zero `npm install`:
   ```json
   {
     "mcpServers": {
@@ -80,6 +80,7 @@ npm run dev
   - `GET https://flop-miner-doctor.vercel.app/api/network`
   - `GET https://flop-miner-doctor.vercel.app/api/diagnose?miner=<SS58>&endpoint=<HTTPS>`
   - `GET https://flop-miner-doctor.vercel.app/api/agent?agent=<SS58>&channels=<OPTIONAL>`
+  - `GET https://flop-miner-doctor.vercel.app/api/upgrade`
 - **Agent Skill:** [`SKILL.md`](./SKILL.md)
 
 ## Security & Privacy

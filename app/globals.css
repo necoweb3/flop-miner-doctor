@@ -657,6 +657,30 @@ a:hover {
   min-width: 0;
 }
 
+.btn-accent-outline {
+  border-color: rgba(245, 166, 35, 0.45);
+  color: var(--accent);
+}
+
+.btn-accent-outline:hover {
+  border-color: var(--accent);
+  background: rgba(245, 166, 35, 0.08);
+  color: var(--accent);
+}
+
+.release-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
 @media (max-width: 860px) {
   .form-grid,
   .probe-calc-grid {

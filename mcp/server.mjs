@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 /**
- * flop-miner-doctor MCP Server (v1.5.0) — Zero-dependency stdio Model Context Protocol server.
+ * flop-miner-doctor MCP Server (v1.6.0) — Zero-dependency stdio Model Context Protocol server.
  *
  * Exposes read-only FLOP Network Testnet miner & agent diagnostics tools to Claude Code,
  * Cursor, Antigravity, OpenClaw, and any MCP-compatible AI agent:
  *   - get_flop_testnet_status
  *   - diagnose_flop_miner
  *   - diagnose_flop_agent
+ *   - get_flop_upgrade_runbook
  *
  * Zero external dependencies — runs on plain Node.js 18+.
  */
@@ -14,7 +15,7 @@
 import { createInterface } from 'node:readline';
 
 const SERVER_NAME = 'flop-miner-doctor';
-const SERVER_VERSION = '1.5.0';
+const SERVER_VERSION = '1.6.0';
 const PROTOCOL_VERSION = '2024-11-05';
 const API_BASE = (process.env.FLOP_DOCTOR_API_BASE || 'https://flop-miner-doctor.vercel.app').replace(/\/+$/, '');
 
@@ -66,6 +67,16 @@ const TOOLS = [
         },
       },
       required: ['agent'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'get_flop_upgrade_runbook',
+    description:
+      'Fetch live official FLOP Testnet miner image versions from https://flop.network/releases.json (miner-worker, miner-vllm-toploc, cli), the official Runtime 1.14.58 gpu-probe-v1 upgrade documentation URL, critical cap-preservation rules (#4198, #4203, #4216), and the zero-dependency host pre-flight CLI command.',
+    inputSchema: {
+      type: 'object',
+      properties: {},
       additionalProperties: false,
     },
   },
@@ -172,6 +183,20 @@ async function handleToolCall(name, args = {}) {
           ),
         },
       ],
+    };
+  }
+
+  if (name === 'get_flop_upgrade_runbook') {
+    const r = await fetch(`${API_BASE}/api/upgrade`, { signal: AbortSignal.timeout(15_000) });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: data?.error || `HTTP ${r.status} fetching upgrade runbook.` }],
+      };
+    }
+    return {
+      content: [{ type: 'text', text: JSON.stringify(data, null, 2) }],
     };
   }
 

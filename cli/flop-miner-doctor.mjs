@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * flop-miner-doctor v1.5.0 — Zero-dependency diagnostic & safe remediation CLI
+ * flop-miner-doctor v1.6.0 — Zero-dependency diagnostic & safe remediation CLI
  * for FLOP Network Testnet miners.
  *
  * Read-only by default. Optional opt-in flags:
@@ -17,7 +17,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const VERSION = '1.5.0';
+const VERSION = '1.6.0';
 const DEFAULT_API_BASE = 'https://flop-miner-doctor.vercel.app';
 const DEFAULT_RPCS = [
   'https://flop-testnet-rpc.publicnode.com',
@@ -726,6 +726,9 @@ async function runDiagnostics(opts) {
         const d = await res.json().catch(() => null);
         const br = d?.miner?.blockRewards;
         const gp = d?.miner?.gpuProbe;
+        const rb = d?.upgradeRunbook;
+        const latestWorker = rb?.components?.minerWorker?.latest || '0.1.865';
+        const docUrl = rb?.officialDocUrl || 'https://ask.flop.finance/docs/run-miner#upgrade-an-existing-testnet-miner';
         if (gp) {
           gpuProbe = gp;
           const leaseDays = Number(d?.miner?.calibration?.estDaysRemaining ?? 99);
@@ -743,7 +746,9 @@ async function runDiagnostics(opts) {
             gp.probed
               ? `Signed gpu-probe-v${gp.protocolVersion} (${gp.mode}) accepted at #${gp.acceptedAtBlock}, worstRowError=${gp.worstRowErrorPpm} ppm.`
               : `Pre-1.14.58 retained cap expires in ~${leaseDays}d (Runtime 1.14.58 lease is 604,800 blocks / 8.8d); migrate to gpu-probe-v1 before expiration.`,
-            !gp.probed ? `Plan gpu-probe-v1 migration before block #${d?.miner?.calibration?.expiresAt ? Number(d.miner.calibration.expiresAt).toLocaleString('en-US') : '?'}; estimate new cap at ${apiBase}/?tab=probe` : ''
+            !gp.probed
+              ? `Before block #${d?.miner?.calibration?.expiresAt ? Number(d.miner.calibration.expiresAt).toLocaleString('en-US') : '?'}: upgrade to miner-worker v${latestWorker} (keep same keys/dir, stop vLLM briefly during 60s probe). Guide: ${docUrl} | Calc: ${apiBase}/?tab=probe`
+              : ''
           );
         }
         if (br) {
