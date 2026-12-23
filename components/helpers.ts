@@ -1,0 +1,117 @@
+import type {
+  AgentDiagnosticReport,
+  CheckStatus,
+  GpuProbeNetworkStats,
+  MinerDiagnosticReport,
+  NetworkBlockRewardsSummary,
+  UpgradeRunbook,
+} from '@/lib/flop-rpc';
+
+export const REPO_URL = 'https://github.com/necoweb3/flop-miner-doctor';
+export const FLOP_ISSUES_URL = 'https://github.com/flop-labs/network/issues/';
+export const APP_VERSION = 'v2.0';
+
+export type ActiveTab = 'miner' | 'agent' | 'probe' | 'cli';
+
+export interface NetworkSummary {
+  headBlock: number;
+  specVersion: number;
+  feeMultiplier: number;
+  blockRewards?: NetworkBlockRewardsSummary | null;
+  gpuProbeCount?: number | null;
+  gpuProbeStats?: GpuProbeNetworkStats | null;
+  upgradeRunbook?: UpgradeRunbook | null;
+}
+
+export function formatCompactGn(gn: number): string {
+  if (gn >= 1e12) return `${(gn / 1e12).toFixed(2)}T`;
+  if (gn >= 1e9) return `${(gn / 1e9).toFixed(2)}B`;
+  if (gn >= 1e6) return `${(gn / 1e6).toFixed(2)}M`;
+  if (gn >= 1e3) return `${(gn / 1e3).toFixed(1)}K`;
+  return gn.toLocaleString('en-US');
+}
+
+export function pillClass(status: CheckStatus | MinerDiagnosticReport['verdict']): string {
+  if (status === 'PASS' || status === 'HEALTHY') return 'pill pill-ok';
+  if (status === 'WARN' || status === 'DEGRADED') return 'pill pill-warn';
+  return 'pill pill-fail';
+}
+
+export function shortHex(hex: string): string {
+  if (hex.length <= 18) return hex;
+  return `${hex.slice(0, 10)}…${hex.slice(-6)}`;
+}
+
+export function buildMinerAiPrompt(r: MinerDiagnosticReport): string {
+  const issues = r.checks
+    .filter((c) => c.status !== 'PASS')
+    .map(
+      (c) =>
+        `- [${c.status}] ${c.title}: ${c.value} — ${c.detail}${c.remediation ? ` | Fix: ${c.remediation}` : ''}`
+    );
+  const zombies = r.miner.reservations.slots
+    .filter((s) => s.isExpired)
+    .map((s) => `  - computeChannel.timeout("${s.channelId}") (escrow ${s.escrowFlop} FLOP)`);
+  const rb = r.upgradeRunbook;
+  return [
+    `Help me audit and safely fix my FLOP Network Testnet miner (${r.miner.address}).`,
+    `Live snapshot from flop-miner-doctor (block #${r.network.headBlock}, runtime ${r.network.specVersion}, gas ${r.network.feeMultiplier}x, verdict=${r.verdict}):`,
+    `- Calibration: ${
+      r.miner.gpuProbe?.probed
+        ? `gpu-probe-v${r.miner.gpuProbe.protocolVersion} (${r.miner.gpuProbe.measuredTflops} TFLOP/s, cap ${r.miner.gpuProbe.effectiveCapGnPerSec} G_n/s)`
+        : `Legacy Retained Cap (${r.miner.calibration.capGflopsPerSec ?? 0} GFLOP/s, ${r.miner.calibration.estDaysRemaining ?? '?'}d left, expires #${r.miner.calibration.expiresAt ?? '?'})`
+    }`,
+    `- Ops Balance: ${r.miner.freeBalanceFlop} FLOP | Reservations: ${r.miner.reservations.activeLive} live / ${r.miner.reservations.expiredZombies} expired`,
+    r.miner.blockRewards
+      ? `- MinerBlockReward Period #${r.miner.blockRewards.periodIndex}: ${r.miner.blockRewards.creditedGn.toLocaleString('en-US')} coop G_n (rank #${r.miner.blockRewards.rank ?? 'unranked'}/${r.miner.blockRewards.activeEarningMiners}, est ~${r.miner.blockRewards.estPayoutFlop.toFixed(2)} FLOP)`
+      : '',
+    issues.length > 0 ? `\nFindings requiring attention:\n${issues.join('\n')}` : '\nAll on-chain checks passed.',
+    zombies.length > 0 ? `\nExpired zombie slots to timeout:\n${zombies.join('\n')}` : '',
+    `\nOfficial upgrade guide: ${rb.officialDocUrl}`,
+    `Live releases.json (${rb.manifestUrl}): miner-worker v${rb.components.minerWorker.latest}, miner-vllm-toploc v${rb.components.minerVllmToploc.latest}`,
+    `\nSafe next steps on my host (read-only first, never touch private keys or create a new account):`,
+    `1) curl -sSL https://raw.githubusercontent.com/necoweb3/flop-miner-doctor/main/cli/flop-miner-doctor.mjs -o flop-miner-doctor.mjs`,
+    `2) node flop-miner-doctor.mjs --check-probe --miner ${r.miner.address}`,
+    `3) If any local worker/vLLM/fence issues are found, preview with --fix --dry-run before asking me to apply --fix.`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+export function buildAgentAiPrompt(a: AgentDiagnosticReport): string {
+  const chLines = a.agent.channels.map(
+    (c) =>
+      `- ${c.channelId} (${c.state}, escrow ${c.escrowFlop} FLOP, verdict=${c.profitVerdict}, estFee=${c.estFeeFlop ?? 'n/a'} FLOP, breakEven=${c.breakEvenMultiplier ? `${c.breakEvenMultiplier}x` : 'n/a'}${c.extrinsicHint ? `, call=${c.extrinsicHint}` : ''})`
+  );
+  const findings = a.checks
+    .filter((c) => c.status !== 'PASS')
+    .map((c) => `- [${c.status}] ${c.title}: ${c.value} — ${c.remediation || c.detail}`);
+  return [
+    `Help me inspect and safely rescue my FLOP Network Testnet agent wallet (${a.agent.address}) without losing FLOP to recovery gas.`,
+    `Live snapshot from flop-miner-doctor (block #${a.network.headBlock}, runtime ${a.network.specVersion}, gas ${a.network.feeMultiplier}x, verdict=${a.verdict}):`,
+    `- Free Balance: ${a.agent.freeBalanceFlop} FLOP | Agent Vouchers: ${a.agent.agentVouchers}`,
+    `- Open Gas Now: ~${a.network.estOpenFeeFlop} FLOP | Timeout Gas Now: ~${a.network.estTimeoutFeeFlop} FLOP`,
+    `- Locked Escrow: ${a.agent.totalLockedEscrowFlop} FLOP (recoverable now: ${a.agent.recoverableEscrowFlop} FLOP, profitable now: ${a.agent.profitableNowCount})`,
+    findings.length > 0 ? `\nFindings:\n${findings.join('\n')}` : '',
+    chLines.length > 0 ? `\nNon-closed channels:\n${chLines.join('\n')}` : '\nNo locked/expired channels found in recent history.',
+    `\nRules to follow:`,
+    `1) Only submit PROFITABLE_NOW channels (escrow > estFee + 0.05 FLOP). Never submit WAIT_LOWER_GAS channels at a net loss.`,
+    `2) For new sessions, always use >= 0.52 FLOP escrow (0.52 * 0.85 = 0.442 > 0.425 FLOP minerPaid faucet spend gate) and never create a second agent wallet.`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+export function buildUpgradeAiPrompt(rb: UpgradeRunbook): string {
+  return [
+    `Help me safely upgrade my FLOP Network Testnet miner to Runtime 1.14.58 (gpu-probe-v1) without losing my calibration cap or account.`,
+    `Official guide: ${rb.officialDocUrl}`,
+    `Live releases.json (${rb.manifestUrl}):`,
+    `- miner-worker: v${rb.components.minerWorker.latest} (${rb.components.minerWorker.image})`,
+    `- miner-vllm-toploc: v${rb.components.minerVllmToploc.latest} (${rb.components.minerVllmToploc.image})`,
+    `\nCritical rules to verify BEFORE touching anything:`,
+    ...rb.keyRules.map((rule, i) => `${i + 1}) [${rule.severity}] ${rule.title} — ${rule.detail}`),
+    `\nStart by running the zero-dependency pre-flight check on my server (read-only):`,
+    rb.preFlightCli,
+  ].join('\n');
+}

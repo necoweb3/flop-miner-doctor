@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { Inter, Space_Mono } from 'next/font/google';
+import { Inter, JetBrains_Mono } from 'next/font/google';
 import './globals.css';
 
 const inter = Inter({
@@ -9,17 +9,17 @@ const inter = Inter({
   display: 'swap',
 });
 
-const spaceMono = Space_Mono({
+const jetbrainsMono = JetBrains_Mono({
   subsets: ['latin'],
-  weight: ['400', '700'],
-  variable: '--font-space-mono',
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-mono',
   display: 'swap',
 });
 
 export const metadata: Metadata = {
-  title: 'flop-miner-doctor — FLOP Testnet Miner Diagnostics, Agent Channel Rescue & gpu-probe-v1',
+  title: 'flop-miner-doctor — FLOP Testnet Diagnostics, Agent Rescue & GPU Probe',
   description:
-    'Live Runtime 1.14.58 gpu-probe-v1 capacity audit & calculator, Agent Channel Rescue & spend-gate inspector with live paymentInfo() fee profitability, MinerBlockReward estimator, and zero-dependency CLI & MCP server for FLOP Testnet.',
+    'Modern read-only diagnostic console for FLOP Network Testnet miners and agents: live gpu-probe-v1 cap calculator, zero-cap-loss upgrade runbook, MinerBlockReward estimator, Agent Channel Rescue, and zero-dependency CLI & MCP server.',
 };
 
 export default function RootLayout({
@@ -28,7 +28,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${inter.variable} ${spaceMono.variable}`}>
+    <html lang="en" className={`${inter.variable} ${jetbrainsMono.variable}`}>
       <body>{children}</body>
     </html>
   );
