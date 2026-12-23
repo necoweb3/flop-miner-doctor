@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * flop-miner-doctor v1.6.0 — Zero-dependency diagnostic & safe remediation CLI
+ * flop-miner-doctor v2.1.1 — Zero-dependency diagnostic & safe remediation CLI
  * for FLOP Network Testnet miners.
  *
  * Read-only by default. Optional opt-in flags:
@@ -17,7 +17,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const VERSION = '1.6.0';
+const VERSION = '2.1.1';
 const DEFAULT_API_BASE = 'https://flop-miner-doctor.vercel.app';
 const DEFAULT_RPCS = [
   'https://flop-testnet-rpc.publicnode.com',
@@ -654,25 +654,41 @@ async function runDiagnostics(opts) {
           };
         });
       const minFreeMiB = Math.min(...gpus.map((g) => g.freeMiB));
+      const minTotalMiB = Math.min(...gpus.map((g) => g.totalMiB));
       const minCc = Math.min(...gpus.map((g) => g.computeCap));
       const summaryLabel = `${gpus.length}x ${gpus[0].name} · Driver ${gpus[0].driver}${cudaVersion ? ` · CUDA ${cudaVersion}` : ''} · CC ${minCc.toFixed(1)} · ${minFreeMiB}/${gpus[0].totalMiB} MiB free`;
-      const lowVram = minFreeMiB < 2048;
-      const oldArch = minCc > 0 && minCc < 7.0;
-      probePreflight = { gpuCount: gpus.length, gpus, cudaVersion, lowVram, oldArch };
+      const lowVramFree = minFreeMiB < 2048;
+      const belowTotalVramFloor = minTotalMiB > 0 && minTotalMiB < 16000;
+      const oldArch = minCc > 0 && minCc < 8.0;
+      const ineligible = oldArch || belowTotalVramFloor;
+      probePreflight = {
+        gpuCount: gpus.length,
+        gpus,
+        cudaVersion,
+        lowVram: lowVramFree,
+        belowTotalVramFloor,
+        oldArch,
+        eligibleForAutoProbe: !ineligible,
+      };
+      const failReasons = [];
+      if (oldArch) failReasons.push(`CC ${minCc.toFixed(1)} < 8.0 (Ampere 30xx+ required)`);
+      if (belowTotalVramFloor) failReasons.push(`total VRAM ${minTotalMiB} MiB < 16,000 MiB`);
       add(
         'probe_nvidia_smi',
-        oldArch ? 'FAIL' : (lowVram ? 'WARN' : 'PASS'),
+        ineligible ? 'FAIL' : (lowVramFree ? 'WARN' : 'PASS'),
         'gpu-probe-v1 GPU & Driver Pre-Flight',
-        'runtime-1014058',
+        'upgrade-0.2.6',
         summaryLabel,
-        oldArch
-          ? `Compute capability ${minCc.toFixed(1)} is below 7.0 (Volta/Turing+ recommended for FP16/BF16 GEMM probe accuracy).`
-          : lowVram
-            ? `Only ${minFreeMiB} MiB VRAM is currently free (likely held by running vLLM backend). Stage 5 GEMM probe needs clean VRAM headroom.`
-            : `Hardware, NVIDIA driver (${gpus[0].driver}), and free VRAM (${minFreeMiB} MiB) look ready for Runtime 1.14.58 gpu-probe-v1.`,
-        lowVram
-          ? `Temporarily stop your vLLM backend (${opts.backendService || 'flop-backend.service'}) during gpu-probe-v1 calibration, then restart after cap acceptance.`
-          : ''
+        ineligible
+          ? `Ineligible for official automatic gpu-probe-v1 (upgrade-worker.sh 0.2.6 hard floor: CC >= 8.0 & >= 16,000 MiB total VRAM): ${failReasons.join('; ')}.`
+          : lowVramFree
+            ? `Hardware meets official floor (CC >= 8.0 & >= 16,000 MiB), but only ${minFreeMiB} MiB VRAM is currently free (likely held by running vLLM backend).`
+            : `Hardware (CC ${minCc.toFixed(1)}, ${minTotalMiB} MiB VRAM), driver (${gpus[0].driver}), and free VRAM (${minFreeMiB} MiB) meet official Runtime 1.14.58 gpu-probe-v1 requirements.`,
+        ineligible
+          ? 'Do NOT run upgrade-worker.sh 0.2.6 on this GPU — it will reject at preflight. Keep your active retained-cap miner running undisturbed and follow flop-labs/network for sub-16GB renewal guidance.'
+          : lowVramFree
+            ? `Temporarily stop your vLLM backend (${opts.backendService || 'flop-backend.service'}) during gpu-probe-v1 calibration, then restart after cap acceptance.`
+            : ''
       );
     }
 

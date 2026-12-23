@@ -552,6 +552,13 @@ export async function fetchUpgradeRunbook(): Promise<UpgradeRunbook> {
     components: { minerWorker, minerVllmToploc, cli },
     keyRules: [
       {
+        id: 'hardware_floor_16gb_cc8',
+        severity: 'CRITICAL',
+        title: 'Verify official GPU floor first: Compute Capability >= 8.0 & >= 16,000 MiB VRAM',
+        detail:
+          'Official upgrade-worker.sh (0.2.6, lines 97-103) hard-requires 1-8 whole NVIDIA GPUs with CC >= 8.0 (Ampere 30xx+) and >= 16,000 MiB total VRAM (MIG off). Sub-16 GB cards (6/8/12 GB) and Turing (CC 7.5) will fail preflight — do NOT stop an active retained-cap miner to attempt it.',
+      },
+      {
         id: 'preserve_identity',
         severity: 'CRITICAL',
         title: 'Keep the exact same miner account, signing keys & directory',
@@ -1287,7 +1294,7 @@ export async function diagnoseMiner(
           detail: `No gpu-probe-v1 record yet (${gpuProbeCount?.toLocaleString('en-US') ?? '?'} miners migrated so far). Existing retained cap stays valid under Runtime 1.14.58 until block #${expiresAt?.toLocaleString('en-US')}.`,
           remediation:
             estDaysRemaining !== null && estDaysRemaining < 10
-              ? `Upgrade to miner-worker v${upgradeRunbook.components.minerWorker.latest} + backend v${upgradeRunbook.components.minerVllmToploc.latest} (keep same keys/dir, stop vLLM briefly during 60s probe, wait until after current BlockReward payout). Guide: ${OFFICIAL_UPGRADE_DOC_URL}`
+              ? `If your GPU meets the official floor (NVIDIA CC >= 8.0 & >= 16,000 MiB VRAM), upgrade to miner-worker v${upgradeRunbook.components.minerWorker.latest} + backend v${upgradeRunbook.components.minerVllmToploc.latest} (keep same keys/dir, stop vLLM briefly for 60s probe, wait until after current BlockReward payout). Sub-16 GB / Turing GPUs: do NOT stop your active lease. Guide: ${OFFICIAL_UPGRADE_DOC_URL}`
               : undefined,
         });
       } else {
