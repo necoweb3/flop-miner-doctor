@@ -16,7 +16,7 @@ node flop-miner-doctor.mjs --check-probe --miner <YOUR_MINER_SS58>`,
   },
   fix: {
     label: 'Auto-Heal (--fix)',
-    desc: 'Safely repairs expired .signer-fence locks, wedged vLLM, hung DA PIDs, and stale /tmp.',
+    desc: 'Safely repairs expired .signer-fence locks, >64 .offer-inventory.json (#4381), wedged vLLM, hung DA PIDs, and stale /tmp.',
     code: `# Preview safe local-only actions first
 node flop-miner-doctor.mjs \\
   --state-dir /opt/flop-miner/.flop-miner-state \\

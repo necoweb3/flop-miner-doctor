@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * flop-miner-doctor v2.2.0 — Zero-dependency diagnostic & safe remediation CLI
+ * flop-miner-doctor v2.3.0 — Zero-dependency diagnostic & safe remediation CLI
  * for FLOP Network Testnet miners.
  *
  * Read-only by default. Optional opt-in flags:
@@ -17,7 +17,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameS
 import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const VERSION = '2.2.0';
+const VERSION = '2.3.0';
 const DEFAULT_API_BASE = 'https://flop-miner-doctor.vercel.app';
 const DEFAULT_RPCS = [
   'https://flop-testnet-rpc.publicnode.com',
@@ -63,8 +63,12 @@ function parseArgs(argv) {
     else if (k === '--backend-env') args.backendEnvFile = next();
     else if (k === '--auth-token-file') args.authTokenFile = next();
     else if (k === '--endpoint') args.endpoint = next();
-    else if (k === '--service') args.service = next();
-    else if (k === '--backend-service') args.backendService = next();
+    else if (k === '--service' || k === '--worker-service') args.service = next();
+    else if (k === '--backend-service' || k === '--vllm-service') args.backendService = next();
+    else if (k === '--funnel-port') {
+      const p = next();
+      if (p && !args.hasWorkerUrl) args.workerUrl = `http://127.0.0.1:${p}`;
+    }
     else if (k === '--rpc') args.rpc = next();
     else if (k === '--miner') args.miner = next();
     else if (k === '--api-base') args.apiBase = next();
@@ -230,9 +234,14 @@ async function runDiagnostics(opts) {
     );
   }
 
-  // 2) Signer-Fence Deadlock Check (#3647)
-  const token = opts.authTokenFile && existsSync(opts.authTokenFile)
-    ? readFileSync(opts.authTokenFile, 'utf8').trim()
+  // 2) Signer-Fence Deadlock Check (#3647 / #4375)
+  let resolvedAuthFile = opts.authTokenFile;
+  if (!resolvedAuthFile && opts.stateDir) {
+    const siblingTok = join(dirname(opts.stateDir.replace(/[\\/]+$/, '')), '.session-auth-token');
+    if (existsSync(siblingTok)) resolvedAuthFile = siblingTok;
+  }
+  const token = resolvedAuthFile && existsSync(resolvedAuthFile)
+    ? readFileSync(resolvedAuthFile, 'utf8').trim()
     : '';
   let liveFence = null;
   if (token && opts.workerUrl) {
@@ -268,6 +277,7 @@ async function runDiagnostics(opts) {
         }
       } else {
         let expiredCount = 0;
+        let activeCount = 0;
         const details = [];
         for (const f of fenceFiles) {
           const full = join(opts.stateDir, f);
@@ -285,22 +295,33 @@ async function runDiagnostics(opts) {
                 mkdirSync(histDir, { recursive: true });
                 renameSync(full, dest);
               });
-              needsWorkerRestart = true;
+            } else {
+              activeCount++;
             }
             details.push(`${f} (death=${death || 'unsigned'}, age=${ageSec ?? '?'}s${expired ? ', EXPIRED' : ''})`);
           } catch {
+            activeCount++;
             details.push(`${f} (unreadable JSON)`);
           }
         }
+        // Only restart worker after clearing expired fences if NO sibling fence is still in mortal flight (avoids aborting live sessions mid-era!)
+        if (expiredCount > 0 && activeCount === 0 && liveFence?.fenced !== false) {
+          needsWorkerRestart = true;
+        }
+        const recOut = liveFence?.lastAutoReconcile?.outcome
+          ? ` · autoReconcile=${liveFence.lastAutoReconcile.outcome}`
+          : '';
         add(
           'signer_fence',
           expiredCount > 0 ? 'FAIL' : 'WARN',
           'Signer-Fence Lock Audit',
           '#3647',
-          `${fenceFiles.length} fence(s), ${expiredCount} expired`,
+          `${fenceFiles.length} fence(s), ${expiredCount} expired${recOut}`,
           details.join('; '),
           expiredCount > 0
-            ? `Run with --fix to archive expired fence(s) and restart ${opts.service || 'miner-worker'}.`
+            ? (activeCount === 0
+              ? `Run with --fix to archive expired fence(s) and restart ${opts.service || 'miner-worker'}.`
+              : `Run with --fix to archive ${expiredCount} expired fence(s); worker restart deferred until ${activeCount} in-flight fence(s) finalize.`)
             : 'Active fence is still within mortal death block; wait for finality before clearing.'
         );
       }
@@ -430,10 +451,34 @@ async function runDiagnostics(opts) {
   }
 
   // 3) Local Worker Readiness & v0.1.712 Silent Z.ready() Check (#3990)
+  //    When running under --fix with a valid .session-auth-token, prefer GET /session/info first so 5-minute systemd timers never mint on-demand entries into .offer-inventory.json (#4381)!
   const runLocalWorker = Boolean(opts.workerUrl) && (!opts.checkProbe || opts.hasWorkerUrl || Boolean(opts.stateDir) || Boolean(opts.service));
   if (runLocalWorker) {
     const base = opts.workerUrl.replace(/\/$/, '');
-    try {
+    let checkedViaInfo = false;
+    if (opts.fix && token) {
+      try {
+        const rInfo = await fetch(`${base}/session/info`, {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: AbortSignal.timeout(6000),
+        });
+        if (rInfo.ok) {
+          const jInfo = await rInfo.json().catch(() => null);
+          if (jInfo?.is_ready === true) {
+            checkedViaInfo = true;
+            add(
+              'local_offer',
+              'PASS',
+              'Local Worker Readiness (/session/info)',
+              '#3990',
+              `READY · cap ${jInfo?.calibration?.capGflopsPerSec ?? '?'} G_n/s`,
+              `Verified via zero-mutation GET /session/info (preserves .offer-inventory.json UB=64 headroom, #4381).`
+            );
+          }
+        }
+      } catch {}
+    }
+    if (!checkedViaInfo) try {
       const rOff = await fetch(`${base}/session/offer`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },

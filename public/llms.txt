@@ -1,4 +1,4 @@
-# flop-miner-doctor (v2.2.0)
+# flop-miner-doctor (v2.3.0)
 
 > Read-only diagnostic web console, JSON API, stdio MCP server, and zero-dependency Node.js 18+ CLI for FLOP Network Testnet **miners** and **agents**.
 
@@ -24,7 +24,7 @@ Returns structured JSON:
 - `miner.calibration`: active status, version, assuranceTier, total `capGflopsPerSec`, expiry block, estimated days left, `recoveryPending`
 - `miner.reservations`: total slots, live count, expired zombie count, real per-slot `effectivePerSlotCap` (`cap / slots`), and per-channel deadlines
 - `miner.offerProbe`: live `POST /session/offer` HTTP status, latency, `minEscrowFlop`, `maxTurns`, `maxDuration`, `expiryDelta`
-- `checks[]`: structured `PASS | WARN | FAIL` findings with `issueRef` (`#3647`, `#3710`, `#3813`, `#3937`, `#3990`, `#4003`) and exact remediation steps.
+- `checks[]`: structured `PASS | WARN | FAIL` findings with `issueRef` (`#3647`, `#3710`, `#3813`, `#3937`, `#3990`, `#4003`, `#4381`, `#4384`) and exact remediation steps.
 
 ### 3. Agent Channel Rescue & Spend-Gate Diagnostics
 `GET https://flop-miner-doctor.vercel.app/api/agent?agent=<SS58>&channels=<OPTIONAL_COMMA_SEPARATED_0X_IDS>`

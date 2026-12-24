@@ -6,7 +6,7 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
 
 export async function GET(req: NextRequest) {
-  const miner = req.nextUrl.searchParams.get('miner') ?? '';
+  const miner = req.nextUrl.searchParams.get('miner') ?? req.nextUrl.searchParams.get('address') ?? '';
   const endpoint = req.nextUrl.searchParams.get('endpoint') ?? '';
 
   if (!miner.trim()) {

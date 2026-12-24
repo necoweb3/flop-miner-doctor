@@ -6,7 +6,7 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
 
 export async function GET(req: NextRequest) {
-  const agent = req.nextUrl.searchParams.get('agent') ?? '';
+  const agent = req.nextUrl.searchParams.get('agent') ?? req.nextUrl.searchParams.get('address') ?? '';
   const channels = req.nextUrl.searchParams.get('channels') ?? '';
 
   if (!agent.trim()) {

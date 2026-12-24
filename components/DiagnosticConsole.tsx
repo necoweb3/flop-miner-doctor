@@ -16,9 +16,10 @@ export function DiagnosticConsole() {
   const searchParams = useSearchParams();
 
   const initialTabParam = searchParams.get('tab');
-  const initialMiner = searchParams.get('miner') ?? '';
+  const sharedAddr = searchParams.get('address') ?? '';
+  const initialMiner = searchParams.get('miner') ?? (initialTabParam !== 'agent' ? sharedAddr : '');
   const initialEndpoint = searchParams.get('endpoint') ?? '';
-  const initialAgent = searchParams.get('agent') ?? '';
+  const initialAgent = searchParams.get('agent') ?? (initialTabParam === 'agent' ? sharedAddr : '');
   const initialChannels = searchParams.get('channels') ?? '';
 
   const resolvedInitialTab: ActiveTab =

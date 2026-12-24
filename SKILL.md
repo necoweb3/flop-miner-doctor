@@ -20,6 +20,7 @@ Check these fields first:
 - `miner.gpuProbe`: Runtime `1.14.58` `gpu-probe-v1` measured GPU TFLOP/s, `effectiveCapGnPerSec`, `limitingFactor`, `deviceCount`, and `worstRowErrorPpm` (distinguishes probed miners from legacy retained-cap leases).
 - `miner.blockRewards`: live current-period cooperative `creditedGn`, miner `rank` out of `activeEarningMiners`, `%` pool share, estimated `FLOP` + `MinerBlockReward` voucher payout, settled `miner.blockRewardVouchers`, and countdown to `nextPayoutBlock`.
 - `miner.calibration.recoveryPending`: if `true`, standing offers are paused until 8 Ghost renewal jobs finish.
+- `miner.reservations.effectivePerSlotCap`: live on-chain `minerCapacityReservationRate` (`G_n/s` per channel); verify `effectivePerSlotCap * maxDuration` is high enough so multi-turn closes do not hit `SettlementExceedsCalibrationCap` (`#4384`).
 - `miner.reservations.expiredZombies`: if `> 0`, list each expired `channelId` in `miner.reservations.slots` so the operator can submit `computeChannel.timeout(channelId)`.
 - `miner.offerProbe`: distinguish healthy `HTTP 503 no free capacity` from silent `v0.1.712` `not ready` deadlocks (`#3990`).
 - Shareable web link for reports: `https://flop-miner-doctor.vercel.app/?tab=miner&miner=<MINER_SS58>&endpoint=<HTTPS_ENDPOINT>`.

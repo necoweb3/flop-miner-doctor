@@ -1076,7 +1076,7 @@ export async function diagnoseMiner(
       ? Number(api.consts.hwCalibration.maxProbeRowErrorPpm.toString())
       : null;
 
-    const [hdr, fmRaw, accRaw, capOpt, recOpt, resRaw, infVOpt, blkVOpt, probeOpt, gpuProbeStats] = await Promise.all([
+    const [hdr, fmRaw, accRaw, capOpt, recOpt, resRaw, infVOpt, blkVOpt, probeOpt, gpuProbeStats, rateOpt] = await Promise.all([
       api.rpc.chain.getHeader(),
       api.query.transactionPayment.nextFeeMultiplier(),
       api.query.system.account(address),
@@ -1089,6 +1089,9 @@ export async function diagnoseMiner(
         ? api.query.hwCalibration.gpuProbeRecords(address).catch(() => null)
         : Promise.resolve(null),
       fetchGpuProbeStats(api),
+      api.query?.computeChannel?.minerCapacityReservationRate
+        ? api.query.computeChannel.minerCapacityReservationRate(address).catch(() => null)
+        : Promise.resolve(null),
     ]);
     const gpuProbeCount = gpuProbeStats?.count ?? null;
 
@@ -1213,7 +1216,12 @@ export async function diagnoseMiner(
     slotDetails.sort((a, b) => Number(b.isExpired) - Number(a.isExpired) || a.blocksDelta - b.blocksDelta);
     const expiredZombies = slotDetails.filter((s) => s.isExpired).length;
     const activeLive = slotDetails.length - expiredZombies;
-    const sampledSnapCap = slotDetails.find((s) => s.snapshotCap && s.snapshotCap > 0)?.snapshotCap ?? null;
+    const configuredSlotRate =
+      rateOpt && (rateOpt as any)?.isSome ? Number((rateOpt as any).unwrap().toString()) : null;
+    const sampledSnapCap =
+      configuredSlotRate && configuredSlotRate > 0
+        ? configuredSlotRate
+        : slotDetails.find((s) => s.snapshotCap && s.snapshotCap > 0)?.snapshotCap ?? null;
 
     // Build structured actionable diagnostic checks
     const checks: DiagnosticCheck[] = [];
@@ -1310,22 +1318,29 @@ export async function diagnoseMiner(
       }
     }
 
-    // 2. Burst Cap & Per-Slot Effective Rate
+    // 2. Burst Cap & Per-Slot Effective Rate + Per-Channel Settlement Allowance (#3722 / #4384)
     const totalCap = capJson?.capGflopsPerSec != null ? Number(capJson.capGflopsPerSec) : null;
     if (totalCap !== null) {
-      const impliedSlots = sampledSnapCap && sampledSnapCap > 0 ? Math.round(totalCap / sampledSnapCap) : null;
+      const impliedSlots = sampledSnapCap && sampledSnapCap > 0 ? Math.max(1, Math.floor(totalCap / sampledSnapCap)) : null;
+      const offerWindowBlks = offerProbe?.maxDuration && offerProbe.maxDuration > 0 ? offerProbe.maxDuration : 3600;
+      const channelCeilingGn = sampledSnapCap !== null ? sampledSnapCap * offerWindowBlks : null;
+      const lowChannelCeiling = channelCeilingGn !== null && channelCeilingGn < 25_000;
       checks.push({
         id: 'burst_cap',
-        status: totalCap < 100 ? 'WARN' : 'PASS',
-        title: 'Calibrated Burst Cap & Per-Slot Rate',
+        status: totalCap < 100 || lowChannelCeiling ? 'WARN' : 'PASS',
+        title: 'Calibrated Burst Cap & Per-Channel Allowance',
+        issueRef: lowChannelCeiling ? '#4384' : undefined,
         value:
           sampledSnapCap !== null
-            ? `${totalCap.toLocaleString('en-US')} total · ${sampledSnapCap.toLocaleString('en-US')} / slot`
+            ? `${totalCap.toLocaleString('en-US')} total · ${sampledSnapCap.toLocaleString('en-US')} G_n/s slot`
             : `${totalCap.toLocaleString('en-US')} GFLOP/s total`,
         detail:
           sampledSnapCap !== null
-            ? `Active channelCalibrationSnapshots divide total burst cap across ~${impliedSlots} slots (D-0542).`
-            : 'Total hardware calibration cap recorded on-chain (open a channel to sample per-slot snapshotCap).',
+            ? `Reservation rate ${sampledSnapCap.toLocaleString('en-US')} G_n/s (~${impliedSlots} slots) × ${offerWindowBlks.toLocaleString('en-US')} blks allows up to ${channelCeilingGn?.toLocaleString('en-US')} G_n per channel on-chain (SettlementExceedsCalibrationCap limit).`
+            : 'Total hardware calibration cap recorded on-chain (set capacity-reservation rate or open a channel to inspect per-slot rate).',
+        remediation: lowChannelCeiling
+          ? `Per-channel ceiling (${channelCeilingGn?.toLocaleString('en-US')} G_n) is too tight for multi-turn sessions and can cause repeated SettlementExceedsCalibrationCap reverts (#4384). Lower MINER_MAX_CONCURRENT_SESSIONS (e.g. 4) and set SESSION_OFFER_MAX_DURATION_BLOCKS=3600.`
+          : undefined,
       });
     }
 
