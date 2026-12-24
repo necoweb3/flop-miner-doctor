@@ -1,4 +1,4 @@
-# flop-miner-doctor (v1.6.0)
+# flop-miner-doctor (v2.2.0)
 
 > Read-only diagnostic web console, JSON API, stdio MCP server, and zero-dependency Node.js 18+ CLI for FLOP Network Testnet **miners** and **agents**.
 
@@ -76,4 +76,4 @@ node flop-miner-doctor.mjs --service flop-miner.service --backend-service flop-b
 ## Security Guarantees
 - 100% read-only web API; never requests, stores, or transmits mnemonics or signing keys.
 - Public endpoint probe enforces HTTPS-only URLs and blocks private/loopback/raw-IP hosts.
-- CLI `--fix` only performs safe local-host actions (archives mortal-expired `.signer-fence` files, prunes stale `>35m` `.da-publication` and `>2h` `/tmp/flop-session-da-*`, reaps hung `>260s`/orphan `da-validator` PIDs, restarts wedged false-200 vLLM backends).
+- CLI `--fix` only performs safe local-host actions (archives & resets `>64` `.offer-inventory.json` `checkpointInvalid` locks `#4381`, archives mortal-expired `.signer-fence` files, prunes stale `>35m` `.da-publication` and `>2h` `/tmp/flop-session-da-*`, reaps hung `>260s`/orphan `da-validator` PIDs, restarts wedged false-200 vLLM backends).

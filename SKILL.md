@@ -78,6 +78,7 @@ node flop-miner-doctor.mjs \
 1. Always preview first with `--fix --dry-run`.
 2. Ask the operator before applying `--fix` unless they explicitly requested auto-repair.
 3. `--fix` never reads private keys or submits chain transactions; it only:
+   - Archives & resets `.offer-inventory.json` when `commitments.length > 64` causes permanent `checkpointInvalid` / `HTTP 503` (`#4381`, preserving `recoverAfter`) and restarts the worker.
    - Archives mortal-expired `.signer-fence.json(.1/.2)` locks (`head > death + 2`, `#3647`) and restarts the worker.
    - Archives stale `>35m` `.da-publication` files and prunes `>2h` `/tmp/flop-session-da-*` dirs (`#3710`).
    - Reaps hung `>260s` one-shot `da-validator submit/retrieve` and orphan `da-validator worker` PIDs (`#3813`).

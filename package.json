@@ -1,6 +1,6 @@
 {
   "name": "flop-miner-doctor",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": false,
   "description": "Zero-dependency diagnostic CLI, stdio MCP server, and live web console for FLOP Network Testnet miners & agents",
   "license": "MIT",

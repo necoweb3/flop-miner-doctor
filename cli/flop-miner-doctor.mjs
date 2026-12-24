@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * flop-miner-doctor v2.1.1 — Zero-dependency diagnostic & safe remediation CLI
+ * flop-miner-doctor v2.2.0 — Zero-dependency diagnostic & safe remediation CLI
  * for FLOP Network Testnet miners.
  *
  * Read-only by default. Optional opt-in flags:
@@ -13,11 +13,11 @@
  * Zero external dependencies — runs on plain Node.js 18+.
  */
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const VERSION = '2.1.1';
+const VERSION = '2.2.0';
 const DEFAULT_API_BASE = 'https://flop-miner-doctor.vercel.app';
 const DEFAULT_RPCS = [
   'https://flop-testnet-rpc.publicnode.com',
@@ -361,6 +361,71 @@ async function runDiagnostics(opts) {
           : 'State directory backlog is within healthy bounds.',
         backlogBad ? 'Run with --fix to archive stale >35m .da-publication files and prune >2h /tmp/flop-session-da-* dirs.' : ''
       );
+
+      // 8) Standing-Offer Inventory >64 (checkpointInvalid HTTP 503 Deadlock, #4381)
+      const offerInvFiles = dirFiles.filter((f) => f.endsWith('.offer-inventory.json'));
+      if (offerInvFiles.length > 0) {
+        const archiveDir = `${opts.stateDir.replace(/\/+$/, '')}-archive`;
+        let brokenInvCount = 0;
+        let maxCommitments = 0;
+        const invNotes = [];
+        for (const f of offerInvFiles) {
+          const full = join(opts.stateDir, f);
+          try {
+            const j = JSON.parse(readFileSync(full, 'utf8'));
+            const len = Array.isArray(j?.commitments) ? j.commitments.length : -1;
+            if (len > maxCommitments) maxCommitments = len;
+            const bad = len < 0 || len > 64;
+            if (bad) {
+              brokenInvCount++;
+              const recoverAfter = j?.recoverAfter && /^\d{1,20}$/.test(String(j.recoverAfter))
+                ? String(j.recoverAfter)
+                : '0';
+              applyOrPlan('reset_offer_inventory', `Archive >64/invalid ${f} (len=${len}) -> ${archiveDir} and reset commitments: [] (preserving recoverAfter=${recoverAfter})`, () => {
+                mkdirSync(archiveDir, { recursive: true });
+                try { copyFileSync(full, join(archiveDir, `${f}.${Date.now()}.bak`)); } catch {}
+                writeFileSync(
+                  full,
+                  JSON.stringify({ commitments: [], retryAt: 0, failures: 0, recoverAfter, lastAcceptanceAt: 0 }),
+                  { mode: 0o600 }
+                );
+              });
+              needsWorkerRestart = true;
+              invNotes.push(`${f} (commitments=${len} > 64, checkpointInvalid)`);
+            } else {
+              invNotes.push(`${f} (${len}/64 commitments)`);
+            }
+          } catch {
+            brokenInvCount++;
+            applyOrPlan('reset_offer_inventory', `Archive unreadable JSON ${f} -> ${archiveDir} and reset commitments: []`, () => {
+              mkdirSync(archiveDir, { recursive: true });
+              try { copyFileSync(full, join(archiveDir, `${f}.${Date.now()}.corrupt.bak`)); } catch {}
+              writeFileSync(
+                full,
+                JSON.stringify({ commitments: [], retryAt: 0, failures: 0, recoverAfter: '0', lastAcceptanceAt: 0 }),
+                { mode: 0o600 }
+              );
+            });
+            needsWorkerRestart = true;
+            invNotes.push(`${f} (unreadable JSON)`);
+          }
+        }
+        add(
+          'offer_inventory',
+          brokenInvCount > 0 ? 'FAIL' : (maxCommitments >= 54 ? 'WARN' : 'PASS'),
+          'Standing-Offer Inventory Cap (UB=64)',
+          '#4381',
+          brokenInvCount > 0 ? `CORRUPT / >64 (${maxCommitments} entries)` : `${maxCommitments}/64 commitments`,
+          brokenInvCount > 0
+            ? `Offer inventory exceeded UB=64 (${invNotes.join('; ')}), causing permanent checkpointInvalid & HTTP 503 even across restarts.`
+            : (maxCommitments >= 54
+              ? `Offer inventory approaching UB=64 ceiling (${maxCommitments}/64); sustained on-demand bursts can trigger #4381.`
+              : `Offer inventory within UB=64 limit (${maxCommitments}/64).`),
+          brokenInvCount > 0
+            ? `Run with --fix to archive ${offerInvFiles.join(', ')}, reset commitments: [] (preserving recoverAfter), and restart ${opts.service || 'miner-worker'}.`
+            : ''
+        );
+      }
     }
   }
 
