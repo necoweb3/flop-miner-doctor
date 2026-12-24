@@ -992,7 +992,7 @@ async function probePublicOffer(endpoint: string, headBlock: number): Promise<Of
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: '{}',
-      signal: AbortSignal.timeout(7000),
+      signal: AbortSignal.timeout(12000),
     });
     const latencyMs = Date.now() - t0;
     const txt = await res.text().catch(() => '');

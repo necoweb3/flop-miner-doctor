@@ -541,7 +541,7 @@ async function runDiagnostics(opts) {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: '{}',
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(12000),
       });
       const ms = Date.now() - t0;
       const txt = await r.text().catch(() => '');
