@@ -38,9 +38,13 @@ node flop-miner-doctor.mjs ... --fix`,
   --print-systemd`,
   },
   mcp: {
-    label: 'MCP Server',
-    desc: 'Zero-dependency stdio MCP server exposing 4 read-only tools for AI agents.',
-    code: `{
+    label: 'MCP & Agent Skill',
+    desc: 'Install as an AI Agent Skill (skills.sh) or wire the zero-dependency stdio MCP server into Claude Code, Cursor, Antigravity, or OpenClaw.',
+    code: `# 1) Install as an Agent Skill (Claude Code / Cursor / Antigravity / OpenClaw)
+npx skills add necoweb3/flop-miner-doctor
+
+# 2) Or add the zero-dependency stdio MCP server directly:
+{
   "mcpServers": {
     "flop-miner-doctor": {
       "command": "node",
@@ -49,11 +53,8 @@ node flop-miner-doctor.mjs ... --fix`,
   }
 }
 
-// Tools:
-// - get_flop_testnet_status
-// - diagnose_flop_miner
-// - diagnose_flop_agent
-// - get_flop_upgrade_runbook`,
+# Exposes 4 read-only tools:
+# get_flop_testnet_status | diagnose_flop_miner | diagnose_flop_agent | get_flop_upgrade_runbook`,
   },
 };
 
@@ -62,7 +63,8 @@ const ENDPOINTS = [
   { method: 'GET', path: '/api/agent?agent=<SS58>', desc: 'Locked agent channels, live paymentInfo() fee P/L & live 0.425 FLOP spend-gate check' },
   { method: 'GET', path: '/api/upgrade', desc: 'Live releases.json versions, official docs & cap-preservation rules' },
   { method: 'GET', path: '/api/network', desc: 'Chain head, fee multiplier, 24-bin probe histogram & Period Top-10 leaderboard' },
-  { method: 'GET', path: '/llms.txt', desc: 'Machine-readable tool specification for autonomous agents' },
+  { method: 'GET', path: '/llms-full.txt', desc: 'Complete AI agent error-signature lookup & JSON contract playbook' },
+  { method: 'GET', path: '/.well-known/mcp/server-card.json', desc: 'Machine-readable MCP server discovery card' },
 ];
 
 interface CliMcpTabProps {

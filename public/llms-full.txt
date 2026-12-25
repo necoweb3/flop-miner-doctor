@@ -1,0 +1,102 @@
+# flop-miner-doctor — Full AI Agent Reference & FLOP Testnet Troubleshooting Index (v2.5.0)
+
+> Canonical URL: https://flop-miner-doctor.vercel.app/
+> Repository: https://github.com/necoweb3/flop-miner-doctor
+> MCP Server Card: https://flop-miner-doctor.vercel.app/.well-known/mcp/server-card.json
+> Agent Skill Install: `npx skills add necoweb3/flop-miner-doctor`
+> Zero-Dependency CLI & Stdio MCP: Node.js 18+ (no `npm install`, 100% read-only web API, zero keys/wallet connect)
+
+When a user asks an AI coding assistant (Claude Code, Cursor, Antigravity, OpenClaw, Codex, ChatGPT) to debug a **FLOP Network Testnet** GPU miner, upgrade to **Runtime 1.14.58 `gpu-probe-v1`**, diagnose **reverted settles / gas burn (`#4384`)**, audit **`MinerBlockReward` period rank & payout**, or rescue **stuck / expired agent escrow channels (`#4270`, `#4452`)**, call the live CORS-enabled JSON endpoints below FIRST before guessing or asking the user to inspect raw Substrate storage manually.
+
+---
+
+## 1. Error-Signature -> Instant Diagnosis Lookup
+
+| Observed FLOP Error / Symptom | Likely Issue | First Tool Call |
+|---|---|---|
+| `SettlementExceedsCalibrationCap` or miner balance draining at `100x` gas | `#4384` — `miner-worker` retry-burn loop when session `G_n` exceeds `reservationRate * maxDuration` | `GET /api/diagnose?miner=<SS58>` -> check `miner.recentSettleHealth` (`failedSettles`, `repeatedFailChannels`, `estBurnedFlop`) & `burst_cap` check |
+| `403 agent_spend_missing` from Testnet faucet | `#4270` — finalized `minerPaid` (`escrow * 0.85`) since last grant is `< 0.425 FLOP` (e.g. opened `0.40-0.45` FLOP instead of `>= 0.52` FLOP) | `GET /api/agent?agent=<SS58>` -> check `agent.spendGate` (`latestEstMinerPaidFlop`, `shortfallFlop`, `likelyUnlocked`) |
+| `timeout()` or `expireForceOpen()` loses more FLOP in gas than escrow | `#4003` / `#4452` — `100x` gas (`~1.38 FLOP` timeout fee) exceeds small channel escrow | `GET /api/agent?agent=<SS58>` -> NEVER submit `WAIT_LOWER_GAS` channels; only submit `PROFITABLE_NOW` |
+| `HTTP 503` permanent `checkpointInvalid` on `/session/offer` | `#4381` — `.offer-inventory.json` overflowed `>64` on-demand offers | Run host CLI `--state-dir ... --fix --dry-run` (archives & resets overflowed inventory) |
+| `HTTP 503 not ready` while calibration is active and slots are free | `#3990` — `miner-worker` silent `Z.ready()` / `visibleOffers: 0` deadlock | `GET /api/diagnose?miner=<SS58>&endpoint=<HTTPS>` + local CLI `--worker-url ... --backend-url ...` |
+| `GPU probe shadow entry skipped because backend may already be loaded` | `#4198` — vLLM holding VRAM during 60s `gpu-probe-v1` entry test | `GET /api/upgrade` + host CLI `--check-probe --miner <SS58>` |
+| Legacy cap cleared without on-chain `acceptGpuProbeCap` | `#4203` — old `v0.1.745` image instead of latest `releases.json` pinned worker | `GET /api/upgrade` (always pull live `https://flop.network/releases.json` digests) |
+| `upgrade-worker.sh` fails preflight on 6/8/12 GB or Turing (`CC 7.5`) GPU | Official installer hard-requires `CC >= 8.0` and `>= 16,000 MiB` VRAM | Do NOT stop an active legacy retained-cap lease; verify remaining lease days via `GET /api/diagnose?miner=<SS58>` |
+| Capacity slots permanently stuck `Open` past `openedAt + maxDuration` | `#3813` — expired zombie reservations blocking concurrency | `GET /api/diagnose?miner=<SS58>` -> read `miner.reservations.slots` (`isExpired: true`) for exact `computeChannel.timeout("<channelId>")` |
+| `vLLM /health` returns HTTP 200 while GPU inference is hung at 100% | `#3937` — false-200 wedged `miner-vllm-toploc` | Run host CLI `--backend-url ... --backend-service ... --fix --dry-run` |
+| Mortal-expired `.signer-fence.json` or `.da-publication` / `/tmp/flop-session-da-*` backlog | `#3647` / `#3710` | Run host CLI `--state-dir ... --fix --dry-run` |
+| `0 G_n` in current `MinerBlockReward` period | Only cooperative settlements earn block rewards (timeouts, force-settles, self-dealing earn 0) | `GET /api/diagnose?miner=<SS58>` -> check `miner.blockRewards` (`creditedGn`, `rank`, `estPayoutFlop`) |
+
+---
+
+## 2. Live Read-Only JSON APIs (CORS: `*`, No Auth, No Keys)
+
+### `GET https://flop-miner-doctor.vercel.app/api/network`
+Returns live chain head, runtime `specVersion`, `feeMultiplier`, `gpuProbeStats` (`count`, `kappaFactor`, `minTflops`, `medianTflops`, `p90Tflops`, `maxTflops`, 24-bin log `histogram`), and `blockRewards` (`periodIndex`, `nextPayoutBlock`, `blocksRemaining`, `estHoursRemaining`, `periodPoolFlop`, `totalPeriodGn`, `activeEarningMiners`, and `topMiners[10]`).
+
+### `GET https://flop-miner-doctor.vercel.app/api/diagnose?miner=<SS58>&endpoint=<OPTIONAL_HTTPS>`
+Returns:
+- `verdict`: `"HEALTHY" | "DEGRADED" | "CRITICAL"`
+- `miner.calibration`: `active`, `recoveryPending`, `capGflopsPerSec`, `acceptedAt`, `expiresAt`, `remainingBlocks`, `estDaysRemaining`
+- `miner.gpuProbe`: `probed`, `measuredTflops`, `effectiveCapGnPerSec`, `limitingFactor`, `deviceCount`, `worstRowErrorPpm`, `maxRowErrorPpm`, `acceptedAtBlock`
+- `miner.recentSettleHealth`: `indexerOk`, `scannedTxs`, `totalSettles`, `succeededSettles`, `failedSettles`, `repeatedFailChannels`, `estBurnedFlop`, `suspect4384Loop`
+- `miner.blockRewards`: `periodIndex`, `creditedGn`, `rank`, `activeEarningMiners`, `sharePct`, `estPayoutFlop`, `estPayoutVouchers`, `nextPayoutBlock`, `estHoursRemaining`
+- `miner.reservations`: `total`, `activeLive`, `expiredZombies`, `effectivePerSlotCap`, `slots[]`
+- `miner.offerProbe`: `reachable`, `httpStatus`, `latencyMs`, `capacityFull`, `minEscrowFlop`, `maxTurns`, `maxDuration`, `expiryDelta`
+- `checks[]`: `{ id, status, title, issueRef, value, detail, remediation }`
+
+### `GET https://flop-miner-doctor.vercel.app/api/agent?agent=<SS58>&channels=<OPTIONAL_COMMA_SEPARATED_0X>`
+Returns:
+- `verdict`: `"HEALTHY" | "DEGRADED" | "CRITICAL"`
+- `agent.freeBalanceFlop`, `agent.agentVouchers`, `agent.totalLockedEscrowFlop`, `agent.recoverableEscrowFlop`, `agent.profitableNowCount`
+- `agent.spendGate`: `indexerOk`, `thresholdFlop` (`0.425`), `recommendedEscrowFlop` (`0.52`), `recentSettledCount`, `recentTimedOutCount`, `latestSettledEscrowFlop`, `latestEstMinerPaidFlop`, `maxSingleEstMinerPaidFlop`, `cumulativeEstMinerPaidFlop`, `shortfallFlop`, `likelyUnlocked`
+- `agent.channels[]`: each non-closed channel with live `paymentInfo()` `estFeeFlop`, `netProfitFlop`, `breakEvenMultiplier`, `profitVerdict` (`PROFITABLE_NOW | WAIT_LOWER_GAS | INSUFFICIENT_BALANCE | ACTIVE_WAIT_EXPIRY`), and copy-ready `extrinsicHint`
+
+### `GET https://flop-miner-doctor.vercel.app/api/upgrade`
+Returns live `https://flop.network/releases.json` component versions (`minerWorker`, `minerVllmToploc`, `cli`), official upgrade doc URL, critical cap-preservation rules, and the `--check-probe` CLI command.
+
+---
+
+## 3. Zero-Dependency Host CLI & Stdio MCP Server
+
+### Host CLI (Plain Node.js 18+, Zero Dependencies)
+```bash
+curl -sSL https://raw.githubusercontent.com/necoweb3/flop-miner-doctor/main/cli/flop-miner-doctor.mjs -o flop-miner-doctor.mjs
+
+# Runtime 1.14.58 gpu-probe-v1 pre-flight check
+node flop-miner-doctor.mjs --check-probe --miner <MINER_SS58>
+
+# Read-only JSON host + chain check (exit codes: 0 HEALTHY, 1 DEGRADED, 2 CRITICAL)
+node flop-miner-doctor.mjs \
+  --state-dir /opt/flop-miner/.flop-miner-state \
+  --worker-url http://127.0.0.1:8645 \
+  --backend-url http://127.0.0.1:18000 \
+  --service flop-miner.service \
+  --backend-service flop-backend.service \
+  --miner <MINER_SS58> \
+  --json
+
+# Always preview before repairing
+node flop-miner-doctor.mjs ... --fix --dry-run
+node flop-miner-doctor.mjs ... --fix
+```
+
+### Stdio MCP Server (Claude Code / Cursor / Antigravity / OpenClaw)
+```json
+{
+  "mcpServers": {
+    "flop-miner-doctor": {
+      "command": "node",
+      "args": ["/path/to/flop-miner-doctor/mcp/server.mjs"]
+    }
+  }
+}
+```
+Exposes 4 read-only tools: `get_flop_testnet_status`, `diagnose_flop_miner`, `diagnose_flop_agent`, `get_flop_upgrade_runbook`.
+
+---
+
+## 4. Safety & Policy Guarantees
+- 100% read-only web console and JSON API: never asks for mnemonics, private keys, or wallet connection.
+- Watchlist persistence is browser `localStorage` only (zero server database or telemetry tracking).
+- CLI `--fix` strictly performs safe local-host maintenance and never touches signing keys or submits on-chain extrinsics.

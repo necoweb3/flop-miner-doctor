@@ -1,0 +1,29 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.necoweb3/flop-miner-doctor",
+  "description": "Read-only FLOP Network Testnet diagnostics for GPU miners & AI agents: #4384 settle-burn scan, gpu-probe-v1 calculator, MinerBlockReward rank, and paymentInfo() agent channel rescue.",
+  "status": "active",
+  "repository": {
+    "url": "https://github.com/necoweb3/flop-miner-doctor",
+    "source": "github"
+  },
+  "version": "2.5.0",
+  "websiteUrl": "https://flop-miner-doctor.vercel.app",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "flop-miner-doctor",
+      "version": "2.5.0",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "flop-miner-doctor-mcp"
+        }
+      ]
+    }
+  ]
+}

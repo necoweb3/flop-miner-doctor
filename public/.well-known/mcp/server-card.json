@@ -1,0 +1,62 @@
+{
+  "schemaVersion": "2025-06-18",
+  "serverInfo": {
+    "name": "flop-miner-doctor",
+    "title": "FLOP Testnet Miner & Agent Diagnostics",
+    "version": "2.5.0",
+    "description": "Zero-dependency, 100% read-only MCP server and diagnostic JSON API for FLOP Network Testnet GPU miners and AI agents (gpu-probe-v1, #4384 settle-burn detection, MinerBlockReward rank/payout, and paymentInfo() agent channel rescue)."
+  },
+  "websiteUrl": "https://flop-miner-doctor.vercel.app",
+  "repository": "https://github.com/necoweb3/flop-miner-doctor",
+  "documentation": {
+    "llmsTxt": "https://flop-miner-doctor.vercel.app/llms.txt",
+    "llmsFullTxt": "https://flop-miner-doctor.vercel.app/llms-full.txt",
+    "skillMd": "https://raw.githubusercontent.com/necoweb3/flop-miner-doctor/main/skills/flop-miner-doctor/SKILL.md"
+  },
+  "authentication": {
+    "required": false,
+    "readOnly": true,
+    "note": "Never requests private keys, mnemonics, or wallet signing."
+  },
+  "transports": [
+    {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "flop-miner-doctor-mcp"]
+    },
+    {
+      "type": "stdio",
+      "command": "node",
+      "args": ["mcp/server.mjs"],
+      "note": "Zero-dependency Node.js 18+ local invocation from cloned repo"
+    }
+  ],
+  "httpFallbackApi": {
+    "baseUrl": "https://flop-miner-doctor.vercel.app",
+    "cors": "*",
+    "endpoints": [
+      "GET /api/network",
+      "GET /api/diagnose?miner=<SS58>&endpoint=<OPTIONAL_HTTPS>",
+      "GET /api/agent?agent=<SS58>&channels=<OPTIONAL_0X_IDS>",
+      "GET /api/upgrade"
+    ]
+  },
+  "tools": [
+    {
+      "name": "get_flop_testnet_status",
+      "description": "Live FLOP Testnet chain head, runtime spec, fee multiplier, gpu-probe-v1 TFLOP/s distribution, kappaFactor, and MinerBlockReward Period Top-10 leaderboard."
+    },
+    {
+      "name": "diagnose_flop_miner",
+      "description": "Live on-chain + HTTPS /session/offer miner diagnosis: calibration lease, gpu-probe-v1 record, #4384 failed-settle FLOP burn detector, MinerBlockReward rank & payout, zombie slots, and operating balance."
+    },
+    {
+      "name": "diagnose_flop_agent",
+      "description": "Live Agent Channel Rescue & 0.425 FLOP minerPaid spend-gate check with Substrate paymentInfo() recovery fee profitability and copy-ready timeout/expireForceOpen/finalize extrinsics."
+    },
+    {
+      "name": "get_flop_upgrade_runbook",
+      "description": "Live flop.network/releases.json pinned versions, Runtime 1.14.58 gpu-probe-v1 zero-cap-loss rules (#4198, #4203, #4216), and host pre-flight CLI command."
+    }
+  ]
+}

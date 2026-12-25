@@ -3,9 +3,12 @@
 **Live Web Console:** https://flop-miner-doctor.vercel.app/  
 **Agent Channel Rescue:** https://flop-miner-doctor.vercel.app/?tab=agent  
 **`gpu-probe-v1` Calculator:** https://flop-miner-doctor.vercel.app/?tab=probe  
-**Source, CLI & MCP:** https://github.com/necoweb3/flop-miner-doctor
+**AI Agent Index (`llms-full.txt`):** https://flop-miner-doctor.vercel.app/llms-full.txt  
+**MCP Server Card:** https://flop-miner-doctor.vercel.app/.well-known/mcp/server-card.json
 
-Zero-dependency diagnostic CLI, stdio MCP server, and read-only live web console for **FLOP Network Testnet** **miners** and **agents**.
+[![flop-miner-doctor v2.5.0 live console preview](.github/preview.png)](https://flop-miner-doctor.vercel.app/)
+
+Zero-dependency diagnostic CLI, stdio MCP server, Agent Skill (`npx skills add necoweb3/flop-miner-doctor`), and 100% read-only live web console for **FLOP Network Testnet** **miners** and **agents**.
 
 Built for **Runtime 1.14.58 (`gpu-probe-v1`)**, **`MinerBlockReward`**, **Agent Channel Rescue** under `100x` gas, and the silent failure modes that stall FLOP miners without crashing `systemd`:
 - **Live `#4384` Failed-Settle Burn Detector, Agent Spend-Gate Meter, Watchlist & Side-by-Side Compare (`v2.5.0`)** — scans recent miner FLOPScan settles to catch `#4384` `SettlementExceedsCalibrationCap` gas-burn loops, computes live `0.425 FLOP minerPaid` spend-gate shortfall from recent settled agent channels (`#4270`), adds browser-only Watchlist + parallel "Scan All Saved" fleet table, Period Top-10 live leaderboard, and head-to-head Miner Compare
@@ -65,9 +68,13 @@ npm install
 npm run dev
 ```
 
-## 3. For AI Agents (`MCP Server`, `llms.txt` & `SKILL.md`)
+## 3. For AI Agents (Skill, MCP Server, `llms-full.txt` & JSON API)
 
-- **Zero-dependency Stdio MCP Server (`mcp/server.mjs`):** Exposes `get_flop_testnet_status`, `diagnose_flop_miner`, `diagnose_flop_agent`, and `get_flop_upgrade_runbook` to Claude Code, Cursor, Antigravity, and OpenClaw with zero `npm install`:
+- **Install as an Agent Skill (Claude Code / Cursor / Antigravity / OpenClaw / Codex):**
+  ```bash
+  npx skills add necoweb3/flop-miner-doctor
+  ```
+- **Zero-dependency Stdio MCP Server (`mcp/server.mjs`):** Exposes `get_flop_testnet_status`, `diagnose_flop_miner`, `diagnose_flop_agent`, and `get_flop_upgrade_runbook` with zero `npm install`:
   ```json
   {
     "mcpServers": {
@@ -78,7 +85,11 @@ npm run dev
     }
   }
   ```
-- **Machine-readable spec:** https://flop-miner-doctor.vercel.app/llms.txt
+- **Machine-readable AI discovery endpoints:**
+  - Compact index: https://flop-miner-doctor.vercel.app/llms.txt
+  - Full error-signature playbook: https://flop-miner-doctor.vercel.app/llms-full.txt
+  - MCP Server Card: https://flop-miner-doctor.vercel.app/.well-known/mcp/server-card.json
+  - Official MCP Registry manifest: [`server.json`](./server.json) & [`smithery.yaml`](./smithery.yaml)
 - **Direct JSON APIs:**
   - `GET https://flop-miner-doctor.vercel.app/api/network`
   - `GET https://flop-miner-doctor.vercel.app/api/diagnose?miner=<SS58>&endpoint=<HTTPS>`

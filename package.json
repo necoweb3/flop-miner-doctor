@@ -4,6 +4,40 @@
   "private": false,
   "description": "Zero-dependency diagnostic CLI, stdio MCP server, and live web console for FLOP Network Testnet miners & agents",
   "license": "MIT",
+  "author": "necoweb3",
+  "homepage": "https://flop-miner-doctor.vercel.app",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/necoweb3/flop-miner-doctor.git"
+  },
+  "bugs": {
+    "url": "https://github.com/necoweb3/flop-miner-doctor/issues"
+  },
+  "keywords": [
+    "flop",
+    "flop-network",
+    "flop-testnet",
+    "gpu-miner",
+    "diagnostics",
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "substrate",
+    "ai-agent"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "files": [
+    "cli/flop-miner-doctor.mjs",
+    "mcp/server.mjs",
+    "skills/",
+    "SKILL.md",
+    "README.md",
+    "LICENSE",
+    "server.json",
+    "smithery.yaml"
+  ],
   "bin": {
     "flop-miner-doctor": "./cli/flop-miner-doctor.mjs",
     "flop-miner-doctor-mcp": "./mcp/server.mjs"

@@ -18,9 +18,24 @@ const jetbrainsMono = JetBrains_Mono({
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://flop-miner-doctor.vercel.app'),
+  alternates: {
+    canonical: 'https://flop-miner-doctor.vercel.app',
+  },
   title: 'flop-miner-doctor — FLOP Testnet Diagnostics, Agent Rescue & GPU Probe',
   description:
     'Read-only diagnostic console for FLOP Network Testnet miners and agents: #4384 failed-settle burn detector, live 0.425 FLOP spend-gate meter, Period Top-10 leaderboard, side-by-side miner compare, gpu-probe-v1 calculator, and zero-dependency CLI & MCP server.',
+  keywords: [
+    'FLOP Network',
+    'FLOP Testnet',
+    'flop-miner-doctor',
+    'gpu-probe-v1',
+    'MinerBlockReward',
+    'SettlementExceedsCalibrationCap',
+    'agent_spend_missing',
+    'Agent Channel Rescue',
+    'MCP server',
+    'Substrate diagnostics',
+  ],
   openGraph: {
     type: 'website',
     siteName: 'flop-miner-doctor',
@@ -37,6 +52,26 @@ export const metadata: Metadata = {
   },
 };
 
+const JSON_LD = {
+  '@context': 'https://schema.org',
+  '@type': 'SoftwareApplication',
+  name: 'flop-miner-doctor',
+  applicationCategory: 'DeveloperApplication',
+  operatingSystem: 'Web, Linux, macOS, Windows (Node.js 18+)',
+  softwareVersion: '2.5.0',
+  license: 'https://opensource.org/licenses/MIT',
+  isAccessibleForFree: true,
+  url: 'https://flop-miner-doctor.vercel.app',
+  codeRepository: 'https://github.com/necoweb3/flop-miner-doctor',
+  description:
+    'Read-only diagnostic web console, CORS-enabled JSON API, zero-dependency Node.js 18+ CLI, and stdio MCP server for FLOP Network Testnet miners and AI agents.',
+  offers: {
+    '@type': 'Offer',
+    price: '0',
+    priceCurrency: 'USD',
+  },
+};
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -44,7 +79,13 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className={`${inter.variable} ${jetbrainsMono.variable}`}>
-      <body>{children}</body>
+      <body>
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(JSON_LD) }}
+        />
+        {children}
+      </body>
     </html>
   );
 }
