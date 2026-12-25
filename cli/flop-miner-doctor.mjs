@@ -17,7 +17,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameS
 import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const VERSION = '2.3.0';
+const VERSION = '2.4.0';
 const DEFAULT_API_BASE = 'https://flop-miner-doctor.vercel.app';
 const DEFAULT_RPCS = [
   'https://flop-testnet-rpc.publicnode.com',
@@ -65,7 +65,7 @@ function parseArgs(argv) {
     else if (k === '--endpoint') args.endpoint = next();
     else if (k === '--service' || k === '--worker-service') args.service = next();
     else if (k === '--backend-service' || k === '--vllm-service') args.backendService = next();
-    else if (k === '--funnel-port') {
+    else if (k === '--funnel-port' || k === '--port') {
       const p = next();
       if (p && !args.hasWorkerUrl) args.workerUrl = `http://127.0.0.1:${p}`;
     }

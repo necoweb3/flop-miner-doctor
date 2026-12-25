@@ -10,6 +10,10 @@ import type {
 export const REPO_URL = 'https://github.com/necoweb3/flop-miner-doctor';
 export const FLOP_ISSUES_URL = 'https://github.com/flop-labs/network/issues/';
 
+export const SAMPLE_PROBED_MINER = '5G9WLrBNZynrwUbk8ogd11kYdRnyDQ8YPfyJh5M1Vud1bDzj';
+export const SAMPLE_LEGACY_MINER = '5FQu8YdWnqcSCxFL4r6xRC4NsjK8DAj8nqV2nbhWrvGnQcDh';
+export const SAMPLE_AGENT = '5DxtD3YvTFRWgSev2YvBo9QvSvSTb3svTnHs1uQLRz6KqT2q';
+
 export type ActiveTab = 'miner' | 'agent' | 'probe' | 'cli';
 
 export interface NetworkSummary {
@@ -30,6 +34,27 @@ export function formatCompactGn(gn: number): string {
   return gn.toLocaleString('en-US');
 }
 
+export function formatFlop(val: number, maxDecimals = 2): string {
+  return val.toLocaleString('en-US', {
+    minimumFractionDigits: Math.min(2, maxDecimals),
+    maximumFractionDigits: maxDecimals,
+  });
+}
+
+export function formatVoucherDisplay(raw: string, decimals = 2): string {
+  const num = Number(raw);
+  if (!Number.isFinite(num)) return '0.00';
+  return num.toLocaleString('en-US', {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  });
+}
+
+/** Replace ASCII G_n notation with crisp typographic Gₙ for UI copy (never used in copyable CLI/JSON). */
+export function prettifyUnits(text: string): string {
+  return text.replace(/\bG_n\b/g, 'Gₙ');
+}
+
 export function statusColorClass(status: CheckStatus | MinerDiagnosticReport['verdict']): string {
   if (status === 'PASS' || status === 'HEALTHY') return 'tag tag-ok';
   if (status === 'WARN' || status === 'DEGRADED') return 'tag tag-warn';
@@ -40,6 +65,12 @@ export function statusDotClass(status: CheckStatus | MinerDiagnosticReport['verd
   if (status === 'PASS' || status === 'HEALTHY') return 'status-dot';
   if (status === 'WARN' || status === 'DEGRADED') return 'status-dot status-dot-warn';
   return 'status-dot status-dot-fail';
+}
+
+export function verdictRailClass(verdict: MinerDiagnosticReport['verdict']): string {
+  if (verdict === 'HEALTHY') return 'verdict-rail verdict-rail-ok';
+  if (verdict === 'DEGRADED') return 'verdict-rail verdict-rail-warn';
+  return 'verdict-rail verdict-rail-fail';
 }
 
 export function shortHex(hex: string): string {

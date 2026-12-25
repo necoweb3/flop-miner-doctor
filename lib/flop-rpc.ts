@@ -140,6 +140,14 @@ export interface MinerGpuProbeRecord {
   acceptedAtBlock: number | null;
 }
 
+export interface GpuProbeHistogramBin {
+  min: number;
+  max: number;
+  count: number;
+  pctStart: number;
+  pctEnd: number;
+}
+
 export interface GpuProbeNetworkStats {
   count: number;
   kappaFactor: number;
@@ -147,6 +155,7 @@ export interface GpuProbeNetworkStats {
   medianTflops: number;
   p90Tflops: number;
   maxTflops: number;
+  histogram: GpuProbeHistogramBin[];
 }
 
 export interface AgentRescueChannel {
@@ -340,13 +349,39 @@ async function fetchGpuProbeStats(api: ApiPromise): Promise<GpuProbeNetworkStats
       .sort((a, b) => a - b);
 
     const n = tflops.length;
+    const minTflops = n > 0 ? Number(tflops[0].toFixed(2)) : 0;
+    const maxTflops = n > 0 ? Number(tflops[n - 1].toFixed(2)) : 0;
+    const binCount = 24;
+    const histogram: GpuProbeHistogramBin[] = [];
+    if (n > 0) {
+      const logMin = Math.log10(Math.max(1, minTflops));
+      const logMax = Math.log10(Math.max(Math.max(1, minTflops) + 1, maxTflops));
+      const logSpan = Math.max(0.01, logMax - logMin);
+      for (let i = 0; i < binCount; i++) {
+        const bMin = Math.pow(10, logMin + (i / binCount) * logSpan);
+        const bMax = Math.pow(10, logMin + ((i + 1) / binCount) * logSpan);
+        histogram.push({
+          min: Number(bMin.toFixed(2)),
+          max: Number(bMax.toFixed(2)),
+          count: 0,
+          pctStart: Number(((i / binCount) * 100).toFixed(2)),
+          pctEnd: Number((((i + 1) / binCount) * 100).toFixed(2)),
+        });
+      }
+      for (const v of tflops) {
+        const ratio = (Math.log10(Math.max(1, v)) - logMin) / logSpan;
+        const idx = Math.min(binCount - 1, Math.max(0, Math.floor(ratio * binCount)));
+        histogram[idx].count += 1;
+      }
+    }
     const stats: GpuProbeNetworkStats = {
       count: n,
       kappaFactor,
-      minTflops: n > 0 ? Number(tflops[0].toFixed(2)) : 0,
+      minTflops,
       medianTflops: n > 0 ? Number(tflops[Math.floor(n / 2)].toFixed(2)) : 0,
       p90Tflops: n > 0 ? Number(tflops[Math.min(n - 1, Math.floor(n * 0.9))].toFixed(2)) : 0,
-      maxTflops: n > 0 ? Number(tflops[n - 1].toFixed(2)) : 0,
+      maxTflops,
+      histogram,
     };
     gpuProbeStatsCache = { fetchedAt: Date.now(), stats };
     return stats;
@@ -1371,13 +1406,17 @@ export async function diagnoseMiner(
 
     // 4. Operating Fee Balance under Current Gas Multiplier
     const estTxCost = Number((feeMultiplier * 0.012).toFixed(2));
+    const fmtBal = freeBalanceFlop.toLocaleString('en-US', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 3,
+    });
     if (freeBalanceFlop < 15) {
       checks.push({
         id: 'ops_balance',
         status: 'FAIL',
         title: 'Miner Operating-Fee Balance',
         issueRef: '#4089',
-        value: `${freeBalanceFlop.toFixed(3)} FLOP (gas ${feeMultiplier}x)`,
+        value: `${fmtBal} FLOP (gas ${feeMultiplier}x)`,
         detail: `At ${feeMultiplier}x (~${estTxCost} FLOP/tx), balance is critically low and will fail registerSessionEvidence / settle.`,
         remediation: 'Top up miner operating balance immediately to prevent settlement failures.',
       });
@@ -1387,7 +1426,7 @@ export async function diagnoseMiner(
         status: 'WARN',
         title: 'Miner Operating-Fee Balance',
         issueRef: '#4089',
-        value: `${freeBalanceFlop.toFixed(3)} FLOP (gas ${feeMultiplier}x)`,
+        value: `${fmtBal} FLOP (gas ${feeMultiplier}x)`,
         detail: `Low operating cushion under sustained ${feeMultiplier}x fees (~${estTxCost} FLOP per extrinsic).`,
         remediation: 'Keep >= 60 FLOP operating reserve during 80x-100x congestion spikes.',
       });
@@ -1396,7 +1435,7 @@ export async function diagnoseMiner(
         id: 'ops_balance',
         status: 'PASS',
         title: 'Miner Operating-Fee Balance',
-        value: `${freeBalanceFlop.toFixed(3)} FLOP (gas ${feeMultiplier}x)`,
+        value: `${fmtBal} FLOP (gas ${feeMultiplier}x)`,
         detail: `Healthy operating fee reserve (~${Math.floor(freeBalanceFlop / Math.max(0.05, estTxCost)).toLocaleString('en-US')} extrinsics at current fee multiplier).`,
       });
     }

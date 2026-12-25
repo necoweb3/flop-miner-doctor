@@ -1,23 +1,27 @@
 'use client';
 
 import { useMemo } from 'react';
-import { ArrowUpRight, Check, Copy } from 'lucide-react';
+import { ArrowUpRight, Check, Copy, Sparkles } from 'lucide-react';
 import type { NetworkSummary } from './helpers';
 import { FLOP_ISSUES_URL, buildUpgradeAiPrompt } from './helpers';
+import { LinkedText } from './LinkedText';
 
 const GPU_PRESETS = [
-  { label: 'GTX 1660S', tflops: '3' },
+  { label: 'Apple M1/M2', tflops: '2' },
   { label: 'RTX 3090', tflops: '71' },
   { label: 'RTX 4090', tflops: '165' },
   { label: 'RTX 5090', tflops: '210' },
-  { label: 'H100', tflops: '345' },
+  { label: 'H100 SXM', tflops: '345' },
+  { label: '8× B200', tflops: '4500' },
 ];
 
 function logPct(val: number, min: number, max: number): number {
   const safeMin = Math.max(1, min);
   const safeMax = Math.max(safeMin + 1, max);
   const clamped = Math.min(safeMax, Math.max(safeMin, val));
-  const p = (Math.log10(clamped) - Math.log10(safeMin)) / (Math.log10(safeMax) - Math.log10(safeMin));
+  const p =
+    (Math.log10(clamped) - Math.log10(safeMin)) /
+    (Math.log10(safeMax) - Math.log10(safeMin));
   return Math.min(99, Math.max(1, Number((p * 100).toFixed(1))));
 }
 
@@ -25,7 +29,10 @@ function pctToLogVal(pct: number, min: number, max: number): number {
   const safeMin = Math.max(1, min);
   const safeMax = Math.max(safeMin + 1, max);
   const ratio = Math.min(1, Math.max(0, pct / 1000));
-  const val = Math.pow(10, Math.log10(safeMin) + ratio * (Math.log10(safeMax) - Math.log10(safeMin)));
+  const val = Math.pow(
+    10,
+    Math.log10(safeMin) + ratio * (Math.log10(safeMax) - Math.log10(safeMin))
+  );
   return val < 20 ? Number(val.toFixed(1)) : Math.round(val);
 }
 
@@ -56,8 +63,10 @@ export function ProbeTab({
     const vsMedian = median > 0 && tflops > 0 ? Number((tflops / median).toFixed(2)) : null;
     const slots17b = Math.floor(effectiveCap / 11);
     const slots14b = Math.floor(effectiveCap / 14000);
-    const minV = stats?.minTflops ?? 2;
-    const maxV = stats?.maxTflops ?? 4500;
+    const minV = stats?.minTflops ?? 1.6;
+    const maxV = stats?.maxTflops ?? 8500;
+    const bins = stats?.histogram ?? [];
+    const maxBinCount = bins.reduce((m, b) => Math.max(m, b.count), 1);
     return {
       kappa,
       tflops,
@@ -68,16 +77,21 @@ export function ProbeTab({
       slots14b,
       minV,
       maxV,
+      bins,
+      maxBinCount,
       pinPct: logPct(Math.max(1, tflops), minV, maxV),
-      medPct: logPct(stats?.medianTflops ?? 140, minV, maxV),
-      p90Pct: logPct(stats?.p90Tflops ?? 550, minV, maxV),
+      medPct: logPct(stats?.medianTflops ?? 155, minV, maxV),
+      p90Pct: logPct(stats?.p90Tflops ?? 542, minV, maxV),
     };
   }, [stats, tflopsInput]);
 
   const rb = network?.upgradeRunbook ?? null;
-  const preFlightCmd =
+  const preFlightCopy =
     rb?.preFlightCli ||
     'curl -sSL https://raw.githubusercontent.com/necoweb3/flop-miner-doctor/main/cli/flop-miner-doctor.mjs -o flop-miner-doctor.mjs && node flop-miner-doctor.mjs --check-probe --miner <YOUR_SS58>';
+  const preFlightDisplay = `curl -sSL https://raw.githubusercontent.com/necoweb3/flop-miner-doctor/main/cli/flop-miner-doctor.mjs \\
+  -o flop-miner-doctor.mjs \\
+  && node flop-miner-doctor.mjs --check-probe --miner <YOUR_MINER_SS58>`;
 
   return (
     <>
@@ -85,19 +99,22 @@ export function ProbeTab({
         <div>
           <h1 className="page-title">GPU Probe &amp; Upgrade</h1>
           <p className="page-desc">
-            Estimate Runtime 1.14.58 capacity (<span className="mono">TFLOP/s × {calc.kappa}</span>)
-            and review live release pins before migrating.
+            Simulate Runtime 1.14.58 physical capacity (
+            <span className="mono">TFLOP/s × {calc.kappa}</span>) against the live probed fleet and
+            verify release pins before upgrading.
           </p>
         </div>
         {stats && (
-          <span className="tag tag-ok tag-pill mono">
+          <div className="fleet-pill mono">
             <span className="status-dot" />
-            {stats.count.toLocaleString('en-US')} miners probed
-          </span>
+            <span>{stats.count.toLocaleString('en-US')} miners probed</span>
+            <span className="sep">·</span>
+            <span>604,800-blk lease</span>
+          </div>
         )}
       </div>
 
-      {/* Calculator Panel */}
+      {/* Interactive Calculator + Live 24-Bin SVG Fleet Histogram */}
       <section className="panel" aria-label="gpu-probe-v1 calculator">
         <div className="panel-body">
           <div className="probe-top">
@@ -134,91 +151,169 @@ export function ProbeTab({
             </div>
           </div>
 
+          {/* Live Fleet Density Histogram (Log Scale) with Proportionally Anchored Median & P90 Labels */}
           <div className="dist-block">
             <div className="dist-head">
-              <span>Position on live network distribution (log scale)</span>
-              <span className="mono" style={{ color: 'var(--white)' }}>
-                {calc.tflops} TFLOP/s
+              <span>Live on-chain fleet density ({stats ? `${stats.count.toLocaleString('en-US')} miners` : 'loading…'}, log scale)</span>
+              <span className="mono" style={{ color: 'var(--white)', fontWeight: 600 }}>
+                {calc.tflops.toLocaleString('en-US')} TFLOP/s
               </span>
             </div>
 
-            <div className="dist-track" aria-hidden="true">
-              <div
-                className="dist-iqr"
-                style={{ left: `${calc.medPct}%`, width: `${Math.max(2, calc.p90Pct - calc.medPct)}%` }}
+            <div className="hist-stage">
+              <svg
+                className="hist-svg"
+                viewBox="0 0 240 64"
+                preserveAspectRatio="none"
+                role="img"
+                aria-label="Live distribution of probed GPU TFLOP/s across FLOP Testnet miners"
+              >
+                {/* Highlighted Median..P90 IQR band */}
+                <rect
+                  x={(calc.medPct / 100) * 240}
+                  y={0}
+                  width={Math.max(2, ((calc.p90Pct - calc.medPct) / 100) * 240)}
+                  height={64}
+                  fill="rgba(16, 185, 129, 0.08)"
+                />
+                {/* 24 live density bars */}
+                {calc.bins.length > 0
+                  ? calc.bins.map((b, i) => {
+                      const h = b.count > 0 ? Math.max(4, (b.count / calc.maxBinCount) * 54) : 2;
+                      const inIqr = b.pctStart >= calc.medPct - 2 && b.pctEnd <= calc.p90Pct + 4;
+                      return (
+                        <rect
+                          key={i}
+                          x={i * 10 + 1}
+                          y={64 - h}
+                          width={8}
+                          height={h}
+                          rx={1.5}
+                          fill={
+                            b.count === 0
+                              ? '#18181f'
+                              : inIqr
+                                ? 'rgba(52, 211, 153, 0.55)'
+                                : '#32323d'
+                          }
+                        >
+                          <title>
+                            {b.min}–{b.max} TFLOP/s: {b.count} miners
+                          </title>
+                        </rect>
+                      );
+                    })
+                  : Array.from({ length: 24 }).map((_, i) => (
+                      <rect key={i} x={i * 10 + 1} y={56} width={8} height={8} rx={1.5} fill="#1f1f26" />
+                    ))}
+                {/* Median & P90 vertical reference hairlines */}
+                <line
+                  x1={(calc.medPct / 100) * 240}
+                  y1={0}
+                  x2={(calc.medPct / 100) * 240}
+                  y2={64}
+                  stroke="#52525b"
+                  strokeWidth="1"
+                  strokeDasharray="2 2"
+                />
+                <line
+                  x1={(calc.p90Pct / 100) * 240}
+                  y1={0}
+                  x2={(calc.p90Pct / 100) * 240}
+                  y2={64}
+                  stroke="#52525b"
+                  strokeWidth="1"
+                  strokeDasharray="2 2"
+                />
+                {/* User's selected TFLOP/s crosshair */}
+                <line
+                  x1={(calc.pinPct / 100) * 240}
+                  y1={0}
+                  x2={(calc.pinPct / 100) * 240}
+                  y2={64}
+                  stroke="#ffffff"
+                  strokeWidth="1.6"
+                />
+              </svg>
+
+              <input
+                type="range"
+                aria-label="GPU TFLOP/s (log scale)"
+                min="0"
+                max="1000"
+                step="1"
+                className="dist-slider"
+                value={Math.round(calc.pinPct * 10)}
+                onChange={(e) =>
+                  onTflopsChange(String(pctToLogVal(Number(e.target.value), calc.minV, calc.maxV)))
+                }
               />
-              <div className="dist-tick" style={{ left: `${calc.medPct}%` }} title="Median" />
-              <div className="dist-tick" style={{ left: `${calc.p90Pct}%` }} title="P90" />
-              <div className="dist-pin" style={{ left: `${calc.pinPct}%` }} />
+
+              {/* Proportionally Anchored Axis Labels — Aligned Directly Under Their Real Ticks */}
+              <div className="dist-axis mono">
+                <span className="axis-min">Min {stats ? stats.minTflops : '—'}</span>
+                {stats && (
+                  <span
+                    className="axis-pin"
+                    style={{ left: `${Math.min(72, Math.max(18, calc.medPct))}%` }}
+                  >
+                    Median {stats.medianTflops}
+                  </span>
+                )}
+                {stats && (
+                  <span
+                    className="axis-pin"
+                    style={{ left: `${Math.min(86, Math.max(calc.medPct + 16, calc.p90Pct))}%` }}
+                  >
+                    P90 {stats.p90Tflops}
+                  </span>
+                )}
+                <span className="axis-max">
+                  Max {stats ? `${stats.maxTflops.toLocaleString('en-US')}` : '—'}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* 3-Column Calculator Outputs (Cleanly Separated from Static Network Fleet Stats) */}
+          <div className="calc-results">
+            <div className="calc-stat">
+              <span className="metric-label">Est. Effective Cap</span>
+              <span className="metric-val mono">
+                {calc.effectiveCap.toLocaleString('en-US')}
+                <span className="metric-unit"> Gₙ/s</span>
+              </span>
+              <span className="metric-sub mono">
+                {calc.bondLimited ? 'Bond ceiling (1,000,000 cap)' : 'Measured physical cap'}
+              </span>
             </div>
 
-            <input
-              type="range"
-              aria-label="GPU TFLOP/s (log scale)"
-              min="0"
-              max="1000"
-              step="1"
-              className="dist-slider"
-              value={Math.round(calc.pinPct * 10)}
-              onChange={(e) =>
-                onTflopsChange(String(pctToLogVal(Number(e.target.value), calc.minV, calc.maxV)))
-              }
-            />
+            <div className="calc-stat">
+              <span className="metric-label">Relative to Fleet Median</span>
+              <span className={`metric-val mono ${calc.vsMedian !== null && calc.vsMedian >= 1 ? 'val-ok' : ''}`}>
+                {calc.vsMedian !== null ? `${calc.vsMedian}×` : '—'}
+              </span>
+              <span className="metric-sub mono">
+                {stats ? `Median ${stats.medianTflops} TFLOP/s` : 'Loading…'}
+              </span>
+            </div>
 
-            <div className="dist-legend mono">
-              <span>Min {stats ? `${stats.minTflops}` : '—'}</span>
-              <span>Median {stats ? `${stats.medianTflops}` : '—'}</span>
-              <span>P90 {stats ? `${stats.p90Tflops}` : '—'}</span>
-              <span>Max {stats ? `${stats.maxTflops} TFLOP/s` : '—'}</span>
+            <div className="calc-stat">
+              <span className="metric-label">Concurrency Headroom</span>
+              <span className="metric-val mono">
+                {calc.slots14b > 0
+                  ? `~${calc.slots14b.toLocaleString('en-US')} × 14B`
+                  : `${calc.slots17b.toLocaleString('en-US')} × 1.7B`}
+              </span>
+              <span className="metric-sub mono">
+                {calc.slots17b.toLocaleString('en-US')} × 1.7B slots
+              </span>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Flat 4-Column Result Strip */}
-      <div className="metric-strip">
-        <div className="metric-cell">
-          <span className="metric-label">Est. Effective Cap</span>
-          <span className="metric-val mono">
-            {calc.effectiveCap.toLocaleString('en-US')} G_n/s
-          </span>
-          <span className="metric-sub mono">
-            {calc.bondLimited ? 'Bond ceiling (1M)' : 'Measured physical cap'}
-          </span>
-        </div>
-
-        <div className="metric-cell">
-          <span className="metric-label">vs. Network Median</span>
-          <span className="metric-val mono">
-            {calc.vsMedian !== null ? `${calc.vsMedian}×` : '—'}
-          </span>
-          <span className="metric-sub mono">
-            {stats ? `Median ${stats.medianTflops} TFLOP/s` : 'Loading…'}
-          </span>
-        </div>
-
-        <div className="metric-cell">
-          <span className="metric-label">Migrated Fleet</span>
-          <span className="metric-val mono">
-            {stats ? stats.count.toLocaleString('en-US') : '—'}
-          </span>
-          <span className="metric-sub mono">604,800-block lease (~8.8d)</span>
-        </div>
-
-        <div className="metric-cell">
-          <span className="metric-label">Concurrency Headroom</span>
-          <span className="metric-val mono">
-            {calc.slots14b > 0
-              ? `~${calc.slots14b} × 14B`
-              : `${calc.slots17b.toLocaleString('en-US')} × 1.7B`}
-          </span>
-          <span className="metric-sub mono">
-            {calc.slots17b.toLocaleString('en-US')} × 1.7B slots
-          </span>
-        </div>
-      </div>
-
-      {/* Flat Hairline Upgrade Checklist (ZERO Card-Inception) */}
+      {/* Severity-Differentiated Upgrade Runbook */}
       {rb && (
         <section className="panel" aria-label="Safe upgrade checklist">
           <div className="panel-head">
@@ -231,53 +326,56 @@ export function ProbeTab({
             </div>
 
             <div className="btn-group">
-              <a
-                href={rb.manifestUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="btn mono"
-              >
+              <a href={rb.manifestUrl} target="_blank" rel="noreferrer" className="btn mono">
                 <span>releases.json</span>
                 <ArrowUpRight size={13} />
               </a>
-              <a
-                href={rb.officialDocUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="btn"
-              >
+              <a href={rb.officialDocUrl} target="_blank" rel="noreferrer" className="btn">
                 <span>Official Docs</span>
                 <ArrowUpRight size={13} />
               </a>
               <button
                 type="button"
-                className="btn btn-primary"
+                className="btn btn-subtle"
                 onClick={() => onCopy('upgrade-ai', buildUpgradeAiPrompt(rb))}
               >
-                {copiedId === 'upgrade-ai' ? 'Copied Prompt' : 'Copy for AI'}
+                {copiedId === 'upgrade-ai' ? <Check size={13} /> : <Sparkles size={13} />}
+                <span>{copiedId === 'upgrade-ai' ? 'Copied Prompt' : 'Copy for AI'}</span>
               </button>
             </div>
           </div>
 
           <div className="row-list">
             {rb.keyRules.map((rule, idx) => (
-              <div key={rule.id} className="step-row">
+              <div
+                key={rule.id}
+                className={`step-row ${rule.severity === 'CRITICAL' ? 'step-row-critical' : ''}`}
+              >
                 <span className="step-idx mono">0{idx + 1}</span>
                 <div className="row-main">
-                  <div className="row-title-line">
-                    <span className="row-title">{rule.title}</span>
-                    {rule.ref && (
-                      <a
-                        href={`${FLOP_ISSUES_URL}${rule.ref.replace(/^#/, '')}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="row-ref mono"
-                      >
-                        {rule.ref}
-                      </a>
-                    )}
+                  <div className="row-head-line">
+                    <div className="row-title-line">
+                      <span className="row-title">{rule.title}</span>
+                      {rule.ref && (
+                        <a
+                          href={`${FLOP_ISSUES_URL}${rule.ref.replace(/^#/, '')}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="row-ref mono"
+                        >
+                          {rule.ref}
+                        </a>
+                      )}
+                    </div>
+                    <span
+                      className={`sev-pill mono ${rule.severity === 'CRITICAL' ? 'sev-critical' : 'sev-important'}`}
+                    >
+                      {rule.severity}
+                    </span>
                   </div>
-                  <div className="row-desc">{rule.detail}</div>
+                  <div className="row-desc">
+                    <LinkedText text={rule.detail} />
+                  </div>
                 </div>
               </div>
             ))}
@@ -285,20 +383,20 @@ export function ProbeTab({
         </section>
       )}
 
-      {/* Clean Host Pre-Flight Terminal */}
+      {/* Non-Clipping Multi-Line Wrapped Pre-Flight Terminal */}
       <div className="code-box">
         <div className="code-head">
           <span className="mono">Pre-flight check on miner host (driver, CUDA, VRAM, lease)</span>
           <button
             type="button"
             className="btn btn-xs"
-            onClick={() => onCopy('probe-cli', preFlightCmd)}
+            onClick={() => onCopy('probe-cli', preFlightCopy)}
           >
             {copiedId === 'probe-cli' ? <Check size={12} /> : <Copy size={12} />}
             <span>{copiedId === 'probe-cli' ? 'Copied' : 'Copy'}</span>
           </button>
         </div>
-        <pre className="code-pre mono">{preFlightCmd}</pre>
+        <pre className="code-pre code-pre-wrap mono">{preFlightDisplay}</pre>
       </div>
     </>
   );

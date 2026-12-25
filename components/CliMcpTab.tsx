@@ -10,7 +10,8 @@ const SNIPPETS: Record<SnippetKey, { label: string; desc: string; code: string }
   preflight: {
     label: 'GPU Pre-Flight',
     desc: 'Checks NVIDIA driver, CUDA, free VRAM, live kappa, and calibration lease.',
-    code: `curl -sSL https://raw.githubusercontent.com/necoweb3/flop-miner-doctor/main/cli/flop-miner-doctor.mjs -o flop-miner-doctor.mjs
+    code: `curl -sSL https://raw.githubusercontent.com/necoweb3/flop-miner-doctor/main/cli/flop-miner-doctor.mjs \\
+  -o flop-miner-doctor.mjs
 
 node flop-miner-doctor.mjs --check-probe --miner <YOUR_MINER_SS58>`,
   },
@@ -57,10 +58,10 @@ node flop-miner-doctor.mjs ... --fix`,
 };
 
 const ENDPOINTS = [
-  { method: 'GET', path: '/api/diagnose?miner=<SS58>', desc: 'Miner calibration, gpu-probe-v1, block rewards & zombie slots' },
-  { method: 'GET', path: '/api/agent?agent=<SS58>', desc: 'Locked agent channels, live recovery fee P/L & break-even gas' },
+  { method: 'GET', path: '/api/diagnose?miner=<SS58>', desc: 'Miner calibration, gpu-probe-v1, block rewards & zombie slots (?address= alias supported)' },
+  { method: 'GET', path: '/api/agent?agent=<SS58>', desc: 'Locked agent channels, live paymentInfo() fee P/L & break-even gas' },
   { method: 'GET', path: '/api/upgrade', desc: 'Live releases.json versions, official docs & cap-preservation rules' },
-  { method: 'GET', path: '/api/network', desc: 'Chain head, runtime spec, fee multiplier & probe percentiles' },
+  { method: 'GET', path: '/api/network', desc: 'Chain head, runtime spec, fee multiplier & 24-bin probe histogram' },
   { method: 'GET', path: '/llms.txt', desc: 'Machine-readable tool specification for autonomous agents' },
 ];
 
@@ -79,7 +80,8 @@ export function CliMcpTab({ copiedId, onCopy }: CliMcpTabProps) {
         <div>
           <h1 className="page-title">CLI &amp; MCP Server</h1>
           <p className="page-desc">
-            Zero-dependency Node.js 18+ host CLI, stdio MCP server, and read-only JSON endpoints.
+            Zero-dependency Node.js 18+ host CLI, stdio MCP server, and CORS-enabled read-only JSON
+            endpoints.
           </p>
         </div>
         <a href={REPO_URL} target="_blank" rel="noreferrer" className="btn">
@@ -113,13 +115,13 @@ export function CliMcpTab({ copiedId, onCopy }: CliMcpTabProps) {
             <span>{copiedId === `cli-${mode}` ? 'Copied' : 'Copy'}</span>
           </button>
         </div>
-        <pre className="code-pre mono">{active.code}</pre>
+        <pre className="code-pre code-pre-wrap mono">{active.code}</pre>
       </div>
 
       <section className="panel" aria-label="Read-only API endpoints">
         <div className="panel-head">
           <h2 className="panel-title">Read-Only HTTP Endpoints</h2>
-          <span className="panel-meta mono">CORS enabled · no auth</span>
+          <span className="panel-meta mono">CORS * enabled · no auth</span>
         </div>
         <div className="table-wrap">
           <table className="data-table">
@@ -133,8 +135,8 @@ export function CliMcpTab({ copiedId, onCopy }: CliMcpTabProps) {
             <tbody>
               {ENDPOINTS.map((e) => (
                 <tr key={e.path}>
-                  <td className="mono" style={{ color: 'var(--text-3)' }}>
-                    {e.method}
+                  <td>
+                    <span className="method-pill mono">{e.method}</span>
                   </td>
                   <td className="mono" style={{ color: 'var(--white)' }}>
                     {e.path}

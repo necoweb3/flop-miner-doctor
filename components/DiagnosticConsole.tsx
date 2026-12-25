@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ArrowUpRight } from 'lucide-react';
+import { ArrowUpRight, ShieldCheck } from 'lucide-react';
 import type { AgentDiagnosticReport, MinerDiagnosticReport } from '@/lib/flop-rpc';
 import { LogoMark } from './LogoMark';
 import { MinerTab } from './MinerTab';
@@ -84,6 +84,8 @@ export function DiagnosticConsole() {
         setError('Enter a FLOP Testnet miner SS58 address.');
         return;
       }
+      setMinerInput(cleanAddr);
+      setEndpointInput(cleanEp);
       setLoading(true);
       setError(null);
       try {
@@ -127,6 +129,8 @@ export function DiagnosticConsole() {
         setError('Enter a FLOP Testnet agent SS58 address.');
         return;
       }
+      setAgentInput(cleanAddr);
+      setChannelsInput(cleanChs);
       setLoading(true);
       setError(null);
       try {
@@ -180,6 +184,7 @@ export function DiagnosticConsole() {
   }, []);
 
   const br = network?.blockRewards ?? null;
+  const highGas = network ? network.feeMultiplier >= 50 : false;
 
   return (
     <>
@@ -187,32 +192,31 @@ export function DiagnosticConsole() {
         <div className="header-row">
           <div className="header-inner">
             <a href="/" className="brand">
-              <LogoMark />
-              <span>flop-miner-doctor</span>
-              <span className="brand-slash">/</span>
-              <span className="brand-env">testnet</span>
+              <span className="brand-badge">
+                <LogoMark />
+              </span>
+              <span className="brand-name">flop-miner-doctor</span>
+              <span className="brand-tag mono">v2.4</span>
             </a>
 
             <div className="header-meta">
               {network ? (
-                <div className="telemetry-inline mono" title="Live FLOP Testnet RPC">
-                  <span className="status-dot" aria-hidden="true" />
-                  <span>#{network.headBlock.toLocaleString('en-US')}</span>
-                  <span className="sep">/</span>
-                  <span>spec {network.specVersion}</span>
-                  <span className="sep">/</span>
-                  <span>{network.feeMultiplier.toFixed(1)}x</span>
+                <div className="telemetry-bar mono" title="Live FLOP Testnet RPC telemetry">
+                  <span className="telemetry-chip">
+                    <span className="status-dot pulse-dot" aria-hidden="true" />
+                    <span>#{network.headBlock.toLocaleString('en-US')}</span>
+                  </span>
+                  <span className={`telemetry-chip ${highGas ? 'telemetry-chip-warn' : ''}`}>
+                    <span>{network.feeMultiplier.toFixed(1)}× gas</span>
+                  </span>
                   {br?.enabled && (
-                    <>
-                      <span className="sep">/</span>
-                      <span>
-                        P{br.periodIndex} · {br.estHoursRemaining}h
-                      </span>
-                    </>
+                    <span className="telemetry-chip telemetry-chip-hide-sm">
+                      <span>P{br.periodIndex} · {br.estHoursRemaining}h</span>
+                    </span>
                   )}
                 </div>
               ) : (
-                <span className="telemetry-inline mono">connecting…</span>
+                <span className="telemetry-chip mono">connecting…</span>
               )}
 
               <a href={REPO_URL} target="_blank" rel="noreferrer" className="nav-ext">
@@ -226,45 +230,31 @@ export function DiagnosticConsole() {
         <nav className="subnav-row" aria-label="Primary navigation">
           <div className="subnav-inner">
             <div className="tab-list" role="tablist">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'miner'}
-                className={`tab-btn ${activeTab === 'miner' ? 'tab-btn-active' : ''}`}
-                onClick={() => switchTab('miner')}
-              >
-                Miner
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'agent'}
-                className={`tab-btn ${activeTab === 'agent' ? 'tab-btn-active' : ''}`}
-                onClick={() => switchTab('agent')}
-              >
-                Agent Rescue
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'probe'}
-                className={`tab-btn ${activeTab === 'probe' ? 'tab-btn-active' : ''}`}
-                onClick={() => switchTab('probe')}
-              >
-                GPU Probe
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'cli'}
-                className={`tab-btn ${activeTab === 'cli' ? 'tab-btn-active' : ''}`}
-                onClick={() => switchTab('cli')}
-              >
-                CLI &amp; MCP
-              </button>
+              {(
+                [
+                  ['miner', 'Miner Diagnostics'],
+                  ['agent', 'Agent Rescue'],
+                  ['probe', 'GPU Probe'],
+                  ['cli', 'CLI & MCP'],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === key}
+                  className={`tab-btn ${activeTab === key ? 'tab-btn-active' : ''}`}
+                  onClick={() => switchTab(key)}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
 
-            <span className="subnav-note">Read-only · No wallet or keys</span>
+            <span className="subnav-note">
+              <ShieldCheck size={13} aria-hidden="true" />
+              <span>Read-only · Zero wallet connect</span>
+            </span>
           </div>
         </nav>
       </header>
@@ -277,6 +267,8 @@ export function DiagnosticConsole() {
             onMinerChange={setMinerInput}
             onEndpointChange={setEndpointInput}
             onSubmit={() => runScan(minerInput, endpointInput, true)}
+            onQuickScan={(addr) => runScan(addr, '', true)}
+            network={network}
             loading={loading}
             error={error}
             report={report}
@@ -292,6 +284,8 @@ export function DiagnosticConsole() {
             onAgentChange={setAgentInput}
             onChannelsChange={setChannelsInput}
             onSubmit={() => runAgentScan(agentInput, channelsInput, true)}
+            onQuickScan={(addr) => runAgentScan(addr, '', true)}
+            network={network}
             loading={loading}
             error={error}
             report={agentReport}
@@ -313,7 +307,11 @@ export function DiagnosticConsole() {
         {activeTab === 'cli' && <CliMcpTab copiedId={copiedId} onCopy={copyText} />}
 
         <footer className="footer">
-          <span>flop-miner-doctor · MIT</span>
+          <div className="footer-left">
+            <span className="mono">flop-miner-doctor v2.4.0</span>
+            <span className="sep">·</span>
+            <span>MIT License · Unofficial FLOP Testnet utility</span>
+          </div>
           <div className="footer-links mono">
             <a href="/llms.txt" target="_blank" rel="noreferrer">
               llms.txt

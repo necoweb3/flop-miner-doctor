@@ -1,4 +1,4 @@
-# flop-miner-doctor (v2.3.0)
+# flop-miner-doctor (v2.4.0)
 
 > Read-only diagnostic web console, JSON API, stdio MCP server, and zero-dependency Node.js 18+ CLI for FLOP Network Testnet **miners** and **agents**.
 
