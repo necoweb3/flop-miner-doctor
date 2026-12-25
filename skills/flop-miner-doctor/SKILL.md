@@ -44,6 +44,7 @@ Check these fields first:
   - `WAIT_LOWER_GAS`: recovery fee currently exceeds escrow (`#4452`); wait until `feeMultiplier < breakEvenMultiplier`!
   - `INSUFFICIENT_BALANCE`: agent wallet lacks free FLOP to cover `estFeeFlop`.
   - `ACTIVE_WAIT_EXPIRY`: channel deadline block has not passed yet.
+- Live vetted healthy miners ready for agent sessions right now: `GET https://flop-miner-doctor.vercel.app/api/miners` (`healthTag: OPTIMAL | READY | CAUTION`, `minEscrowFlop`, `perSlotRateGn`, `periodGn`, `freeSlots`).
 - Shareable web link: `https://flop-miner-doctor.vercel.app/?tab=agent&agent=<AGENT_SS58>`.
 
 ## 3. Runtime 1.14.58 `gpu-probe-v1` Pre-Flight, Upgrade Runbook & Network Top-10

@@ -286,7 +286,7 @@ export function DiagnosticConsole() {
                 <LogoMark />
               </span>
               <span className="brand-name">flop-miner-doctor</span>
-              <span className="brand-tag mono">v2.5</span>
+              <span className="brand-tag mono">v2.6</span>
             </a>
 
             <div className="header-meta">
@@ -408,6 +408,10 @@ export function DiagnosticConsole() {
             onChannelsChange={setChannelsInput}
             onSubmit={() => runAgentScan(agentInput, channelsInput, true)}
             onQuickScan={(addr) => runAgentScan(addr, '', true)}
+            onInspectMiner={(addr) => {
+              setActiveTab('miner');
+              runScan(addr, '', true);
+            }}
             network={network}
             loading={loading}
             error={error}
@@ -439,7 +443,7 @@ export function DiagnosticConsole() {
 
         <footer className="footer">
           <div className="footer-left">
-            <span className="mono">flop-miner-doctor v2.5.0</span>
+            <span className="mono">flop-miner-doctor v2.6.0</span>
             <span className="sep">·</span>
             <span>MIT License · Unofficial FLOP Testnet utility</span>
           </div>

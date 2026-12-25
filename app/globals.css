@@ -564,6 +564,35 @@ input:focus-visible {
   background: linear-gradient(90deg, #f87171 0%, #ef4444 100%);
 }
 
+/* Agent Session Gas & Spend-Gate Simulator */
+.agent-calc-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: end;
+}
+
+.agent-calc-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.agent-calc-row .input {
+  width: 112px;
+  flex-shrink: 0;
+}
+
+.calc-results-4 {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
 /* Landing Live Network Overview Cards */
 .overview-grid {
   display: grid;
@@ -1489,11 +1518,13 @@ input:focus-visible {
 /* Responsive Breakpoints */
 @media (max-width: 860px) {
   .query-bar,
-  .probe-top {
+  .probe-top,
+  .agent-calc-grid {
     grid-template-columns: 1fr;
   }
   .overview-grid,
-  .metric-strip {
+  .metric-strip,
+  .calc-results-4 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .metric-cell:nth-child(2) {
@@ -1537,7 +1568,8 @@ input:focus-visible {
     font-size: 12px;
   }
   .overview-grid,
-  .metric-strip {
+  .metric-strip,
+  .calc-results-4 {
     grid-template-columns: 1fr;
   }
   .metric-cell {

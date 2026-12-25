@@ -53,14 +53,15 @@ npx skills add necoweb3/flop-miner-doctor
   }
 }
 
-# Exposes 4 read-only tools:
-# get_flop_testnet_status | diagnose_flop_miner | diagnose_flop_agent | get_flop_upgrade_runbook`,
+# Exposes 5 read-only tools:
+# get_flop_testnet_status | diagnose_flop_miner | diagnose_flop_agent | get_healthy_flop_miners | get_flop_upgrade_runbook`,
   },
 };
 
 const ENDPOINTS = [
   { method: 'GET', path: '/api/diagnose?miner=<SS58>', desc: 'Miner calibration, gpu-probe-v1, #4384 settle-burn detector, block rewards & zombie slots' },
   { method: 'GET', path: '/api/agent?agent=<SS58>', desc: 'Locked agent channels, live paymentInfo() fee P/L & live 0.425 FLOP spend-gate check' },
+  { method: 'GET', path: '/api/miners', desc: 'Live vetted healthy miners ready for agents (model, minEscrow, per-slot cap, Period Gₙ)' },
   { method: 'GET', path: '/api/upgrade', desc: 'Live releases.json versions, official docs & cap-preservation rules' },
   { method: 'GET', path: '/api/network', desc: 'Chain head, fee multiplier, 24-bin probe histogram & Period Top-10 leaderboard' },
   { method: 'GET', path: '/llms-full.txt', desc: 'Complete AI agent error-signature lookup & JSON contract playbook' },

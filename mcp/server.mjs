@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 /**
- * flop-miner-doctor MCP Server (v2.5.0) — Zero-dependency stdio Model Context Protocol server.
+ * flop-miner-doctor MCP Server (v2.6.0) — Zero-dependency stdio Model Context Protocol server.
  *
  * Exposes read-only FLOP Network Testnet miner & agent diagnostics tools to Claude Code,
  * Cursor, Antigravity, OpenClaw, and any MCP-compatible AI agent:
  *   - get_flop_testnet_status
  *   - diagnose_flop_miner
  *   - diagnose_flop_agent
+ *   - get_healthy_flop_miners
  *   - get_flop_upgrade_runbook
  *
  * Zero external dependencies — runs on plain Node.js 18+.
@@ -15,7 +16,7 @@
 import { createInterface } from 'node:readline';
 
 const SERVER_NAME = 'flop-miner-doctor';
-const SERVER_VERSION = '2.5.0';
+const SERVER_VERSION = '2.6.0';
 const PROTOCOL_VERSION = '2024-11-05';
 const API_BASE = (process.env.FLOP_DOCTOR_API_BASE || 'https://flop-miner-doctor.vercel.app').replace(/\/+$/, '');
 
@@ -67,6 +68,25 @@ const TOOLS = [
         },
       },
       required: ['agent'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'get_healthy_flop_miners',
+    description:
+      'Fetch live on-chain vetted healthy FLOP Network Testnet miners ready for agent sessions right now. Combines live directory offers (model, minEscrowFlop, freeSlots, latency) with live on-chain caps, per-slot G_n/s rates, operating balances, and Period cooperative G_n rank to avoid #4384 low-ceiling traps.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        maxEscrowFlop: {
+          type: 'number',
+          description: 'Optional upper limit on miner minEscrowFlop (e.g. 2.5 for faucet-funded agents).',
+        },
+        modelContains: {
+          type: 'string',
+          description: 'Optional case-insensitive model substring filter (e.g. "14b", "8b", "32b").',
+        },
+      },
       additionalProperties: false,
     },
   },
@@ -183,6 +203,28 @@ async function handleToolCall(name, args = {}) {
           ),
         },
       ],
+    };
+  }
+
+  if (name === 'get_healthy_flop_miners') {
+    const r = await fetch(`${API_BASE}/api/miners`, { signal: AbortSignal.timeout(25_000) });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: data?.error || `HTTP ${r.status} fetching healthy miners.` }],
+      };
+    }
+    let miners = Array.isArray(data.miners) ? data.miners : [];
+    if (typeof args.maxEscrowFlop === 'number' && Number.isFinite(args.maxEscrowFlop)) {
+      miners = miners.filter((m) => m.minEscrowFlop !== null && m.minEscrowFlop <= args.maxEscrowFlop);
+    }
+    if (typeof args.modelContains === 'string' && args.modelContains.trim()) {
+      const q = args.modelContains.trim().toLowerCase();
+      miners = miners.filter((m) => String(m.model || '').toLowerCase().includes(q));
+    }
+    return {
+      content: [{ type: 'text', text: JSON.stringify({ ...data, miners }, null, 2) }],
     };
   }
 

@@ -109,6 +109,37 @@ export interface TopPeriodMiner {
   estPayoutFlop: number;
 }
 
+export interface HealthyMinerEntry {
+  address: string;
+  name: string | null;
+  model: string | null;
+  minEscrowFlop: number | null;
+  maxTurns: number | null;
+  maxDurationBlocks: number | null;
+  capGflopsPerSec: number;
+  perSlotRateGn: number;
+  channelCeilingGn: number;
+  liveSlots: number;
+  freeSlots: number | null;
+  latencyMs: number | null;
+  periodGn: number;
+  periodRank: number | null;
+  freeBalanceFlop: number;
+  score: number;
+  healthTag: 'OPTIMAL' | 'READY' | 'CAUTION';
+}
+
+export interface HealthyMinersResponse {
+  checkedAt: string;
+  headBlock: number;
+  specVersion: number;
+  feeMultiplier: number;
+  estOpenFeeFlop: number;
+  estTimeoutFeeFlop: number;
+  totalDirectoryReady: number;
+  miners: HealthyMinerEntry[];
+}
+
 export interface NetworkBlockRewardsSummary {
   enabled: boolean;
   periodIndex: number;
@@ -477,6 +508,9 @@ const PERIOD_CACHE_TTL_MS = 45_000;
 
 let gpuProbeStatsCache: { fetchedAt: number; stats: GpuProbeNetworkStats } | null = null;
 const GPU_PROBE_COUNT_TTL_MS = 60_000;
+
+let healthyMinersCache: { fetchedAt: number; data: HealthyMinersResponse } | null = null;
+const HEALTHY_MINERS_TTL_MS = 45_000;
 
 async function fetchGpuProbeStats(api: ApiPromise): Promise<GpuProbeNetworkStats | null> {
   if (!api.query?.hwCalibration?.gpuProbeRecords?.entries) return null;
@@ -1889,6 +1923,223 @@ export async function diagnoseMiner(
       upgradeRunbook,
       checks,
     };
+  } finally {
+    if (api) await api.disconnect().catch(() => {});
+    else if (provider) await provider.disconnect().catch(() => {});
+  }
+}
+
+export async function fetchHealthyMiners(): Promise<HealthyMinersResponse> {
+  if (healthyMinersCache && Date.now() - healthyMinersCache.fetchedAt < HEALTHY_MINERS_TTL_MS) {
+    return healthyMinersCache.data;
+  }
+
+  let api: ApiPromise | null = null;
+  let provider: WsProvider | null = null;
+
+  try {
+    const [conn, dirRes] = await Promise.all([
+      connectApi(10_000),
+      fetch('https://flopmesh.com/api/miners', {
+        signal: AbortSignal.timeout(5_000),
+        headers: { accept: 'application/json' },
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null),
+    ]);
+    api = conn.api;
+    provider = conn.provider;
+
+    const [hdr, fmRaw] = await Promise.all([
+      api.rpc.chain.getHeader(),
+      api.query.transactionPayment.nextFeeMultiplier(),
+    ]);
+    const headBlock = hdr.number.toNumber();
+    const specVersion = api.runtimeVersion.specVersion.toNumber();
+    const feeMultiplier = Number((Number(BigInt(fmRaw.toString())) / 1e18).toFixed(2));
+    const estOpenFeeFlop = Number((feeMultiplier * 0.012).toFixed(3));
+    const estTimeoutFeeFlop = Number((feeMultiplier * 0.0138).toFixed(3));
+
+    const brCtx = await withTimeout(fetchBlockRewardsContext(api, headBlock), 8_000, null);
+    const snap = periodCache;
+
+    type DirCandidate = {
+      address: string;
+      name: string | null;
+      model: string | null;
+      minEscrowFlop: number | null;
+      maxTurns: number | null;
+      maxDurationBlocks: number | null;
+      freeSlots: number | null;
+      latencyMs: number | null;
+      dirCap: number;
+    };
+
+    const rawDirList = Array.isArray((dirRes as any)?.data) ? ((dirRes as any).data as any[]) : [];
+    const totalDirectoryReady = Number((dirRes as any)?.readyCount ?? rawDirList.length);
+
+    const parsedDir: DirCandidate[] = [];
+    const seenAddrs = new Set<string>();
+    for (const item of rawDirList) {
+      const addr = typeof item?.miner === 'string' ? item.miner.trim() : '';
+      if (!addr || seenAddrs.has(addr)) continue;
+      if (item.ready === false || item.gasPaused === true) continue;
+      seenAddrs.add(addr);
+      const minEsc = item.minEscrowFlop != null ? Number(item.minEscrowFlop) : null;
+      const maxDurSec = item.maxDurationSeconds != null ? Number(item.maxDurationSeconds) : null;
+      parsedDir.push({
+        address: addr,
+        name: typeof item.name === 'string' ? item.name : null,
+        model: typeof item.model === 'string' ? item.model : null,
+        minEscrowFlop: Number.isFinite(minEsc) ? minEsc : null,
+        maxTurns: item.maxTurns != null ? Number(item.maxTurns) : null,
+        maxDurationBlocks:
+          maxDurSec && Number.isFinite(maxDurSec) ? Math.round(maxDurSec / REAL_BLOCK_SECONDS) : null,
+        freeSlots:
+          item.capacity_free_slots != null && Number.isFinite(Number(item.capacity_free_slots))
+            ? Number(item.capacity_free_slots)
+            : null,
+        latencyMs:
+          item.latencyMs != null && Number.isFinite(Number(item.latencyMs))
+            ? Number(item.latencyMs)
+            : null,
+        dirCap: Number(item.cap_gflops ?? 0),
+      });
+    }
+
+    let selected: DirCandidate[] = [];
+    if (parsedDir.length > 0) {
+      const affordable = parsedDir
+        .filter((d) => d.minEscrowFlop !== null && d.minEscrowFlop <= 5.5)
+        .sort(
+          (a, b) =>
+            Number((b.freeSlots ?? 0) > 0) - Number((a.freeSlots ?? 0) > 0) ||
+            b.dirCap - a.dirCap ||
+            (a.latencyMs ?? 9999) - (b.latencyMs ?? 9999)
+        );
+      const flagship = parsedDir
+        .filter((d) => d.minEscrowFlop === null || d.minEscrowFlop > 5.5)
+        .sort(
+          (a, b) =>
+            Number((b.freeSlots ?? 0) > 0) - Number((a.freeSlots ?? 0) > 0) ||
+            b.dirCap - a.dirCap
+        );
+      selected = [...affordable.slice(0, 18), ...flagship.slice(0, 6)];
+    } else if (snap && snap.rows.length > 0) {
+      selected = snap.rows.slice(0, 20).map((r) => ({
+        address: r.miner,
+        name: null,
+        model: null,
+        minEscrowFlop: null,
+        maxTurns: null,
+        maxDurationBlocks: null,
+        freeSlots: null,
+        latencyMs: null,
+        dirCap: 0,
+      }));
+    }
+
+    const enriched = await Promise.all(
+      selected.map(async (cand): Promise<HealthyMinerEntry | null> => {
+        try {
+          const [accRaw, capOpt, rateOpt, resRaw] = await Promise.all([
+            api!.query.system.account(cand.address),
+            api!.query.hwCalibration.benchmarkBurstCaps(cand.address),
+            api!.query?.computeChannel?.minerCapacityReservationRate
+              ? api!.query.computeChannel.minerCapacityReservationRate(cand.address).catch(() => null)
+              : Promise.resolve(null),
+            api!.query.computeChannel.minerCapacityReservations(cand.address),
+          ]);
+          const accJson = accRaw.toJSON() as { data?: { free?: string | number } };
+          const freeBalanceFlop = Number(
+            formatPlancksFlop(String(accJson?.data?.free ?? '0')).toFixed(2)
+          );
+          const capJson = (capOpt as any)?.isSome ? (capOpt as any).unwrap().toJSON() : null;
+          const capGflopsPerSec =
+            capJson?.capGflopsPerSec != null ? Number(capJson.capGflopsPerSec) : cand.dirCap;
+          const resList = Array.isArray(resRaw.toJSON()) ? (resRaw.toJSON() as any[]) : [];
+          const liveSlots = resList.length;
+          const perSlotRateGn =
+            rateOpt && (rateOpt as any)?.isSome
+              ? Number((rateOpt as any).unwrap().toString())
+              : capGflopsPerSec > 0
+                ? Math.floor(capGflopsPerSec / Math.max(4, liveSlots || 4))
+                : 0;
+          const durBlocks = cand.maxDurationBlocks ?? 1400;
+          const channelCeilingGn = perSlotRateGn * durBlocks;
+          const pInfo = snap?.rankByMiner.get(cand.address);
+          const periodGn = pInfo?.gn ?? 0;
+          const periodRank = pInfo?.rank ?? null;
+
+          let score = 0;
+          if (periodGn > 0) score += 25;
+          if (periodGn >= 50_000_000) score += 10;
+          if (channelCeilingGn >= 500_000) score += 25;
+          else if (channelCeilingGn >= 100_000) score += 15;
+          if (freeBalanceFlop >= 60) score += 15;
+          else if (freeBalanceFlop >= 25) score += 7;
+          if (cand.minEscrowFlop !== null && cand.minEscrowFlop <= 2.5) score += 10;
+          else if (cand.minEscrowFlop !== null && cand.minEscrowFlop <= 5.5) score += 6;
+          if (cand.freeSlots !== null && cand.freeSlots > 0) score += 10;
+          if (cand.model && /14b|32b|35b|27b|30b|deepseek/i.test(cand.model)) score += 5;
+
+          const healthTag: HealthyMinerEntry['healthTag'] =
+            freeBalanceFlop < 25 || channelCeilingGn < 25_000
+              ? 'CAUTION'
+              : freeBalanceFlop >= 60 &&
+                  channelCeilingGn >= 500_000 &&
+                  periodGn > 0 &&
+                  (cand.freeSlots === null || cand.freeSlots >= 1)
+                ? 'OPTIMAL'
+                : 'READY';
+
+          return {
+            address: cand.address,
+            name: cand.name,
+            model: cand.model,
+            minEscrowFlop: cand.minEscrowFlop,
+            maxTurns: cand.maxTurns,
+            maxDurationBlocks: cand.maxDurationBlocks,
+            capGflopsPerSec,
+            perSlotRateGn,
+            channelCeilingGn,
+            liveSlots,
+            freeSlots: cand.freeSlots,
+            latencyMs: cand.latencyMs,
+            periodGn,
+            periodRank,
+            freeBalanceFlop,
+            score,
+            healthTag,
+          };
+        } catch {
+          return null;
+        }
+      })
+    );
+
+    const tagOrder = { OPTIMAL: 0, READY: 1, CAUTION: 2 };
+    const miners = enriched
+      .filter((x): x is HealthyMinerEntry => x !== null && x.capGflopsPerSec > 0)
+      .sort(
+        (a, b) =>
+          tagOrder[a.healthTag] - tagOrder[b.healthTag] ||
+          b.score - a.score ||
+          b.periodGn - a.periodGn
+      );
+
+    const data: HealthyMinersResponse = {
+      checkedAt: new Date().toISOString(),
+      headBlock,
+      specVersion,
+      feeMultiplier,
+      estOpenFeeFlop,
+      estTimeoutFeeFlop,
+      totalDirectoryReady: totalDirectoryReady || brCtx?.summary.activeEarningMiners || miners.length,
+      miners,
+    };
+    healthyMinersCache = { fetchedAt: Date.now(), data };
+    return data;
   } finally {
     if (api) await api.disconnect().catch(() => {});
     else if (provider) await provider.disconnect().catch(() => {});

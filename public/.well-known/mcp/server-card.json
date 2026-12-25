@@ -3,7 +3,7 @@
   "serverInfo": {
     "name": "flop-miner-doctor",
     "title": "FLOP Testnet Miner & Agent Diagnostics",
-    "version": "2.5.0",
+    "version": "2.6.0",
     "description": "Zero-dependency, 100% read-only MCP server and diagnostic JSON API for FLOP Network Testnet GPU miners and AI agents (gpu-probe-v1, #4384 settle-burn detection, MinerBlockReward rank/payout, and paymentInfo() agent channel rescue)."
   },
   "websiteUrl": "https://flop-miner-doctor.vercel.app",
@@ -38,6 +38,7 @@
       "GET /api/network",
       "GET /api/diagnose?miner=<SS58>&endpoint=<OPTIONAL_HTTPS>",
       "GET /api/agent?agent=<SS58>&channels=<OPTIONAL_0X_IDS>",
+      "GET /api/miners",
       "GET /api/upgrade"
     ]
   },
@@ -53,6 +54,10 @@
     {
       "name": "diagnose_flop_agent",
       "description": "Live Agent Channel Rescue & 0.425 FLOP minerPaid spend-gate check with Substrate paymentInfo() recovery fee profitability and copy-ready timeout/expireForceOpen/finalize extrinsics."
+    },
+    {
+      "name": "get_healthy_flop_miners",
+      "description": "Live on-chain vetted healthy FLOP Testnet miners ready for agent sessions (model, minEscrowFlop, per-slot cap, operating balance, and Period G_n rank)."
     },
     {
       "name": "get_flop_upgrade_runbook",

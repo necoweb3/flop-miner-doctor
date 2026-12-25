@@ -1,4 +1,4 @@
-# flop-miner-doctor — Full AI Agent Reference & FLOP Testnet Troubleshooting Index (v2.5.0)
+# flop-miner-doctor — Full AI Agent Reference & FLOP Testnet Troubleshooting Index (v2.6.0)
 
 > Canonical URL: https://flop-miner-doctor.vercel.app/
 > Repository: https://github.com/necoweb3/flop-miner-doctor
@@ -52,6 +52,9 @@ Returns:
 - `agent.spendGate`: `indexerOk`, `thresholdFlop` (`0.425`), `recommendedEscrowFlop` (`0.52`), `recentSettledCount`, `recentTimedOutCount`, `latestSettledEscrowFlop`, `latestEstMinerPaidFlop`, `maxSingleEstMinerPaidFlop`, `cumulativeEstMinerPaidFlop`, `shortfallFlop`, `likelyUnlocked`
 - `agent.channels[]`: each non-closed channel with live `paymentInfo()` `estFeeFlop`, `netProfitFlop`, `breakEvenMultiplier`, `profitVerdict` (`PROFITABLE_NOW | WAIT_LOWER_GAS | INSUFFICIENT_BALANCE | ACTIVE_WAIT_EXPIRY`), and copy-ready `extrinsicHint`
 
+### `GET https://flop-miner-doctor.vercel.app/api/miners`
+Returns live on-chain vetted healthy miners ready for agent sessions right now (`model`, `minEscrowFlop`, `perSlotRateGn`, `channelCeilingGn`, `freeSlots`, `periodGn`, `periodRank`, `freeBalanceFlop`, `healthTag: "OPTIMAL" | "READY" | "CAUTION"`).
+
 ### `GET https://flop-miner-doctor.vercel.app/api/upgrade`
 Returns live `https://flop.network/releases.json` component versions (`minerWorker`, `minerVllmToploc`, `cli`), official upgrade doc URL, critical cap-preservation rules, and the `--check-probe` CLI command.
 
@@ -92,7 +95,7 @@ node flop-miner-doctor.mjs ... --fix
   }
 }
 ```
-Exposes 4 read-only tools: `get_flop_testnet_status`, `diagnose_flop_miner`, `diagnose_flop_agent`, `get_flop_upgrade_runbook`.
+Exposes 5 read-only tools: `get_flop_testnet_status`, `diagnose_flop_miner`, `diagnose_flop_agent`, `get_healthy_flop_miners`, `get_flop_upgrade_runbook`.
 
 ---
 
