@@ -1842,38 +1842,45 @@ export async function diagnoseMiner(
           remediation: expWarn ? 'Offer expiry is close to chain head; check local RPC sync.' : undefined,
         });
 
-        // 5.2. Offer Competitiveness & Agent Demand Check (prevents silent "online but 0 jobs")
+        // 5.2. Offer Competitiveness & Agent Demand Check (aware of miner-worker dynamic 100x fee-coverage scaling)
         const demandFlags: string[] = [];
         const minEscNum = offerProbe.minEscrowFlop !== null ? Number(offerProbe.minEscrowFlop) : null;
+        const alreadyEarningHeavy = (blockRewards?.creditedGn ?? 0) >= 5_000_000;
         if (minEscNum !== null && Number.isFinite(minEscNum) && minEscNum >= 8) {
-          demandFlags.push(`minEscrow ${minEscNum.toFixed(1)} FLOP filters out most 0.52–5 FLOP agents`);
+          demandFlags.push(
+            `signed minEscrow=${minEscNum.toFixed(1)} FLOP (note: at ${feeMultiplier}x gas, default baseMinerFees 0.05 × coverage 2 auto-scales minEscrow to ${(0.1 * feeMultiplier).toFixed(1)} FLOP even if SESSION_OFFER_MIN_ESCROW_FLOP is low)`
+          );
         }
         if (offerProbe.maxTurns !== null && offerProbe.maxTurns < 12) {
-          demandFlags.push(`maxTurns=${offerProbe.maxTurns} (<12 skipped by multi-turn agents)`);
+          demandFlags.push(`signed maxTurns=${offerProbe.maxTurns} (<12 skipped by some multi-turn agents)`);
         }
-        if (offerProbe.maxDuration !== null && offerProbe.maxDuration < 2400) {
-          demandFlags.push(`maxDuration=${offerProbe.maxDuration} blks (agents prefer 3600 blks)`);
+        if (offerProbe.maxDuration !== null && offerProbe.maxDuration < 600) {
+          demandFlags.push(`maxDuration=${offerProbe.maxDuration} blks is very short`);
         }
         if (offerProbe.latencyMs >= 2500) {
-          demandFlags.push(`slow offer latency (${offerProbe.latencyMs} ms)`);
+          demandFlags.push(`slow /session/offer latency (${offerProbe.latencyMs} ms)`);
         }
-        if (demandFlags.length > 0) {
+        if (demandFlags.length > 0 && !alreadyEarningHeavy) {
           checks.push({
             id: 'offer_demand',
             status: 'WARN',
             title: 'Offer Competitiveness & Agent Demand',
-            value: `${demandFlags.length} bottleneck${demandFlags.length > 1 ? 's' : ''} (${offerProbe.minEscrowFlop} FLOP · ${offerProbe.maxTurns ?? '?'} turns)`,
-            detail: `Your endpoint is reachable, but agents may skip it: ${demandFlags.join('; ')}.`,
+            value: `${demandFlags.length} note${demandFlags.length > 1 ? 's' : ''} (${offerProbe.minEscrowFlop} FLOP · ${offerProbe.maxTurns ?? '?'} turns)`,
+            detail: `Endpoint is reachable, with potential standing-offer friction: ${demandFlags.join('; ')}.`,
             remediation:
-              'For steady job flow, set SESSION_OFFER_MAX_TURNS=64, SESSION_OFFER_MAX_DURATION_BLOCKS=3600, keep SESSION_OFFER_MIN_ESCROW_FLOP competitive (e.g. 0.50–3.0 FLOP for small/mid models), and check reverse-proxy latency if >2.5s.',
+              'Only adjust if your miner is actually starved for jobs: check SESSION_OFFER_BASE_MINER_FEES_FLOP / SESSION_OFFER_FEE_COVERAGE_MULTIPLE (controls dynamic minEscrow at 100x gas), SESSION_OFFER_MAX_TURNS, and reverse-proxy latency.',
           });
         } else {
           checks.push({
             id: 'offer_demand',
             status: 'PASS',
             title: 'Offer Competitiveness & Agent Demand',
-            value: `Competitive · ${offerProbe.minEscrowFlop} FLOP · ${offerProbe.maxTurns ?? '?'} turns · ${offerProbe.maxDuration ?? '?'} blks`,
-            detail: `Offer parameters and latency (${offerProbe.latencyMs} ms) match what modern multi-turn FLOP Testnet agents look for.`,
+            value: alreadyEarningHeavy
+              ? `Active demand · ${offerProbe.minEscrowFlop} FLOP · ${offerProbe.maxTurns ?? '?'} turns`
+              : `Competitive · ${offerProbe.minEscrowFlop} FLOP · ${offerProbe.maxTurns ?? '?'} turns · ${offerProbe.maxDuration ?? '?'} blks`,
+            detail: alreadyEarningHeavy
+              ? `Miner is actively earning cooperative Period work (${(blockRewards?.creditedGn ?? 0).toLocaleString('en-US')} G_n); signed offer returns ${offerProbe.minEscrowFlop} FLOP (${offerProbe.latencyMs} ms).`
+              : `Offer parameters and latency (${offerProbe.latencyMs} ms) are well-aligned for FLOP Testnet agents.`,
           });
         }
       } else if (offerProbe.capacityFull) {
