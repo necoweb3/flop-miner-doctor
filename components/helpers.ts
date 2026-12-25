@@ -78,6 +78,11 @@ export function shortHex(hex: string): string {
   return `${hex.slice(0, 10)}…${hex.slice(-6)}`;
 }
 
+export function shortSs58(addr: string): string {
+  if (addr.length <= 14) return addr;
+  return `${addr.slice(0, 6)}…${addr.slice(-5)}`;
+}
+
 export function buildMinerAiPrompt(r: MinerDiagnosticReport): string {
   const issues = r.checks
     .filter((c) => c.status !== 'PASS')
@@ -100,6 +105,9 @@ export function buildMinerAiPrompt(r: MinerDiagnosticReport): string {
     `- Ops Balance: ${r.miner.freeBalanceFlop} FLOP | Reservations: ${r.miner.reservations.activeLive} live / ${r.miner.reservations.expiredZombies} expired`,
     r.miner.blockRewards
       ? `- MinerBlockReward Period #${r.miner.blockRewards.periodIndex}: ${r.miner.blockRewards.creditedGn.toLocaleString('en-US')} coop G_n (rank #${r.miner.blockRewards.rank ?? 'unranked'}/${r.miner.blockRewards.activeEarningMiners}, est ~${r.miner.blockRewards.estPayoutFlop.toFixed(2)} FLOP)`
+      : '',
+    r.miner.recentSettleHealth?.indexerOk
+      ? `- Recent Settle Health (#4384 scan): ${r.miner.recentSettleHealth.failedSettles} failed / ${r.miner.recentSettleHealth.totalSettles} settles (~${r.miner.recentSettleHealth.estBurnedFlop} FLOP burned, repeatedFailChannels=${r.miner.recentSettleHealth.repeatedFailChannels})`
       : '',
     issues.length > 0 ? `\nFindings requiring attention:\n${issues.join('\n')}` : '\nAll on-chain checks passed.',
     zombies.length > 0 ? `\nExpired zombie slots to timeout:\n${zombies.join('\n')}` : '',
@@ -128,6 +136,9 @@ export function buildAgentAiPrompt(a: AgentDiagnosticReport): string {
     `- Free Balance: ${a.agent.freeBalanceFlop} FLOP | Agent Vouchers: ${a.agent.agentVouchers}`,
     `- Open Gas Now: ~${a.network.estOpenFeeFlop} FLOP | Timeout Gas Now: ~${a.network.estTimeoutFeeFlop} FLOP`,
     `- Locked Escrow: ${a.agent.totalLockedEscrowFlop} FLOP (recoverable now: ${a.agent.recoverableEscrowFlop} FLOP, profitable now: ${a.agent.profitableNowCount})`,
+    a.agent.spendGate?.indexerOk
+      ? `- Faucet Spend-Gate (0.425 FLOP minerPaid): latest settled ~${(a.agent.spendGate.latestEstMinerPaidFlop ?? 0).toFixed(3)} FLOP (${a.agent.spendGate.likelyUnlocked ? 'LIKELY UNLOCKED' : `-${a.agent.spendGate.shortfallFlop.toFixed(3)} FLOP short`}; ${a.agent.spendGate.recentSettledCount} settled, ${a.agent.spendGate.recentTimedOutCount} timed out)`
+      : '',
     findings.length > 0 ? `\nFindings:\n${findings.join('\n')}` : '',
     chLines.length > 0 ? `\nNon-closed channels:\n${chLines.join('\n')}` : '\nNo locked/expired channels found in recent history.',
     `\nRules to follow:`,

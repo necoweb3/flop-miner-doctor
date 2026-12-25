@@ -58,10 +58,10 @@ node flop-miner-doctor.mjs ... --fix`,
 };
 
 const ENDPOINTS = [
-  { method: 'GET', path: '/api/diagnose?miner=<SS58>', desc: 'Miner calibration, gpu-probe-v1, block rewards & zombie slots (?address= alias supported)' },
-  { method: 'GET', path: '/api/agent?agent=<SS58>', desc: 'Locked agent channels, live paymentInfo() fee P/L & break-even gas' },
+  { method: 'GET', path: '/api/diagnose?miner=<SS58>', desc: 'Miner calibration, gpu-probe-v1, #4384 settle-burn detector, block rewards & zombie slots' },
+  { method: 'GET', path: '/api/agent?agent=<SS58>', desc: 'Locked agent channels, live paymentInfo() fee P/L & live 0.425 FLOP spend-gate check' },
   { method: 'GET', path: '/api/upgrade', desc: 'Live releases.json versions, official docs & cap-preservation rules' },
-  { method: 'GET', path: '/api/network', desc: 'Chain head, runtime spec, fee multiplier & 24-bin probe histogram' },
+  { method: 'GET', path: '/api/network', desc: 'Chain head, fee multiplier, 24-bin probe histogram & Period Top-10 leaderboard' },
   { method: 'GET', path: '/llms.txt', desc: 'Machine-readable tool specification for autonomous agents' },
 ];
 

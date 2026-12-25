@@ -1,8 +1,21 @@
 'use client';
 
-import { Check, Copy, Link2, Sparkles, Braces, Search } from 'lucide-react';
+import {
+  Braces,
+  Check,
+  Copy,
+  Flame,
+  GitCompareArrows,
+  Layers,
+  Link2,
+  Search,
+  Sparkles,
+  Star,
+  X,
+} from 'lucide-react';
 import type { MinerDiagnosticReport } from '@/lib/flop-rpc';
 import { LinkedText } from './LinkedText';
+import type { SavedAccount } from './useWatchlist';
 import {
   FLOP_ISSUES_URL,
   SAMPLE_LEGACY_MINER,
@@ -13,6 +26,7 @@ import {
   formatVoucherDisplay,
   prettifyUnits,
   shortHex,
+  shortSs58,
   statusColorClass,
   statusDotClass,
   verdictRailClass,
@@ -25,13 +39,32 @@ interface MinerTabProps {
   onMinerChange: (v: string) => void;
   onEndpointChange: (v: string) => void;
   onSubmit: () => void;
-  onQuickScan: (addr: string) => void;
+  onQuickScan: (addr: string, ep?: string) => void;
   network: NetworkSummary | null;
   loading: boolean;
   error: string | null;
   report: MinerDiagnosticReport | null;
   copiedId: string | null;
   onCopy: (id: string, text: string) => void;
+  savedMiners: SavedAccount[];
+  recentMiners: string[];
+  isSaved: boolean;
+  onToggleSave: () => void;
+  onRemoveSaved: (addr: string) => void;
+  fleetLoading: boolean;
+  fleetReports: MinerDiagnosticReport[];
+  fleetError: string | null;
+  onFleetScan: () => void;
+  onClearFleet: () => void;
+  compareOpen: boolean;
+  onToggleCompare: () => void;
+  compareInput: string;
+  onCompareInputChange: (v: string) => void;
+  compareLoading: boolean;
+  compareError: string | null;
+  compareReport: MinerDiagnosticReport | null;
+  onRunCompare: (addr: string) => void;
+  onClearCompare: () => void;
 }
 
 export function MinerTab({
@@ -47,6 +80,25 @@ export function MinerTab({
   report,
   copiedId,
   onCopy,
+  savedMiners,
+  recentMiners,
+  isSaved,
+  onToggleSave,
+  onRemoveSaved,
+  fleetLoading,
+  fleetReports,
+  fleetError,
+  onFleetScan,
+  onClearFleet,
+  compareOpen,
+  onToggleCompare,
+  compareInput,
+  onCompareInputChange,
+  compareLoading,
+  compareError,
+  compareReport,
+  onRunCompare,
+  onClearCompare,
 }: MinerTabProps) {
   const checkById = (id: string) => report?.checks.find((c) => c.id === id);
   const calStatus = checkById('calibration')?.status;
@@ -55,6 +107,7 @@ export function MinerTab({
   const slotStatus = checkById('zombie_slots')?.status;
 
   const br = report?.miner.blockRewards ?? null;
+  const settleHealth = report?.miner.recentSettleHealth ?? null;
   const epochElapsedPct = br
     ? Math.min(
         100,
@@ -67,14 +120,38 @@ export function MinerTab({
       )
     : 0;
 
+  const topMiners = network?.blockRewards?.topMiners ?? [];
+  const filteredRecents = recentMiners.filter(
+    (addr) => !savedMiners.some((s) => s.address === addr)
+  );
+
+  const comparePresets: Array<{ label: string; addr: string }> = [];
+  if (report) {
+    for (const s of savedMiners) {
+      if (s.address !== report.miner.address && comparePresets.length < 2) {
+        comparePresets.push({ label: `Saved ${shortSs58(s.address)}`, addr: s.address });
+      }
+    }
+    if (report.miner.address !== SAMPLE_PROBED_MINER) {
+      comparePresets.push({ label: 'Probed RTX A6000', addr: SAMPLE_PROBED_MINER });
+    }
+    if (report.miner.address !== SAMPLE_LEGACY_MINER) {
+      comparePresets.push({ label: 'Legacy 1660S', addr: SAMPLE_LEGACY_MINER });
+    }
+    if (topMiners[0] && topMiners[0].address !== report.miner.address) {
+      comparePresets.push({ label: '#1 Period Leader', addr: topMiners[0].address });
+    }
+  }
+
   return (
     <>
       <div className="page-head">
         <div>
           <h1 className="page-title">Miner Diagnostics</h1>
           <p className="page-desc">
-            Inspect calibration lease, <span className="mono">gpu-probe-v1</span> capacity,
-            cooperative block rewards, and zombie slots directly from FLOP Testnet RPC.
+            Inspect calibration lease, <span className="mono">gpu-probe-v1</span> capacity,{' '}
+            <span className="mono">#4384</span> settle burn, cooperative block rewards, and zombie
+            slots directly from FLOP Testnet RPC.
           </p>
         </div>
       </div>
@@ -147,6 +224,71 @@ export function MinerTab({
             Legacy Retained Cap ({SAMPLE_LEGACY_MINER.slice(0, 6)}…)
           </button>
         </div>
+
+        {(savedMiners.length > 0 || filteredRecents.length > 0) && (
+          <div className="watchlist-row">
+            {savedMiners.length > 0 && (
+              <div className="watchlist-group">
+                <span className="sample-label watchlist-label">
+                  <Star size={11} aria-hidden="true" />
+                  <span>Saved ({savedMiners.length}):</span>
+                </span>
+                {savedMiners.map((m) => (
+                  <span key={m.address} className="saved-pill mono">
+                    <button
+                      type="button"
+                      className="saved-pill-main"
+                      disabled={loading}
+                      onClick={() => onQuickScan(m.address, m.endpoint ?? '')}
+                      title={m.address}
+                    >
+                      {m.lastVerdict && (
+                        <span className={statusDotClass(m.lastVerdict)} aria-hidden="true" />
+                      )}
+                      <span>{shortSs58(m.address)}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="saved-pill-del"
+                      aria-label={`Remove ${m.address} from watchlist`}
+                      onClick={() => onRemoveSaved(m.address)}
+                    >
+                      <X size={11} />
+                    </button>
+                  </span>
+                ))}
+                {savedMiners.length >= 2 && (
+                  <button
+                    type="button"
+                    className="btn btn-xs btn-subtle"
+                    disabled={fleetLoading}
+                    onClick={onFleetScan}
+                  >
+                    <Layers size={12} aria-hidden="true" />
+                    <span>{fleetLoading ? 'Scanning fleet…' : `Scan All (${savedMiners.length})`}</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {savedMiners.length === 0 && filteredRecents.length > 0 && (
+              <div className="watchlist-group">
+                <span className="sample-label">Recent:</span>
+                {filteredRecents.slice(0, 3).map((addr) => (
+                  <button
+                    key={addr}
+                    type="button"
+                    className="sample-chip mono"
+                    disabled={loading}
+                    onClick={() => onQuickScan(addr)}
+                  >
+                    {shortSs58(addr)}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </section>
 
       {error && (
@@ -155,62 +297,212 @@ export function MinerTab({
         </div>
       )}
 
-      {!report && !loading && !error && (
-        <section className="overview-grid" aria-label="Live FLOP Testnet pulse">
-          <div className="overview-card">
-            <span className="metric-label">Chain Head</span>
-            <span className="overview-val mono">
-              {network ? `#${network.headBlock.toLocaleString('en-US')}` : '…'}
-            </span>
-            <span className="metric-sub mono">
-              {network ? `Runtime spec ${network.specVersion}` : 'Connecting to RPC…'}
-            </span>
+      {fleetError && (
+        <div className="notice-err" role="alert">
+          {fleetError}
+        </div>
+      )}
+
+      {/* Saved Fleet Summary Table (when "Scan All" has been triggered) */}
+      {fleetReports.length > 0 && (
+        <section className="panel" aria-label="Saved fleet health overview">
+          <div className="panel-head">
+            <h2 className="panel-title">Saved Fleet Overview ({fleetReports.length})</h2>
+            <div className="btn-group">
+              <button
+                type="button"
+                className="btn btn-xs"
+                disabled={fleetLoading}
+                onClick={onFleetScan}
+              >
+                {fleetLoading ? 'Refreshing…' : 'Refresh All'}
+              </button>
+              <button type="button" className="btn btn-xs" onClick={onClearFleet}>
+                Clear
+              </button>
+            </div>
           </div>
-          <div className="overview-card">
-            <span className="metric-label">Fee Multiplier</span>
-            <span
-              className={`overview-val mono ${network && network.feeMultiplier >= 50 ? 'val-warn' : ''}`}
-            >
-              {network ? `${network.feeMultiplier.toFixed(1)}×` : '…'}
-            </span>
-            <span className="metric-sub mono">
-              {network ? `~${(network.feeMultiplier * 0.012).toFixed(2)} FLOP / tx` : 'Live congestion'}
-            </span>
-          </div>
-          <div className="overview-card">
-            <span className="metric-label">Probed Fleet</span>
-            <span className="overview-val mono">
-              {network?.gpuProbeStats
-                ? network.gpuProbeStats.count.toLocaleString('en-US')
-                : '…'}
-            </span>
-            <span className="metric-sub mono">
-              {network?.gpuProbeStats
-                ? `Median ${network.gpuProbeStats.medianTflops} TFLOP/s`
-                : 'gpu-probe-v1'}
-            </span>
-          </div>
-          <div className="overview-card">
-            <span className="metric-label">
-              {network?.blockRewards ? `Period #${network.blockRewards.periodIndex} Pool` : 'Block Rewards'}
-            </span>
-            <span className="overview-val mono">
-              {network?.blockRewards
-                ? `${formatCompactGn(network.blockRewards.periodPoolFlop)} FLOP`
-                : '…'}
-            </span>
-            <span className="metric-sub mono">
-              {network?.blockRewards
-                ? `${network.blockRewards.activeEarningMiners.toLocaleString('en-US')} earning · ~${network.blockRewards.estHoursRemaining}h left`
-                : '86,400-block epoch'}
-            </span>
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Miner</th>
+                  <th>Verdict</th>
+                  <th>Cap</th>
+                  <th>Period Gₙ</th>
+                  <th>Balance</th>
+                  <th>#4384 Fails</th>
+                  <th style={{ textAlign: 'right' }}>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {fleetReports.map((fr) => {
+                  const fSettle = fr.miner.recentSettleHealth;
+                  return (
+                    <tr key={fr.miner.address}>
+                      <td className="mono" title={fr.miner.address}>
+                        {shortSs58(fr.miner.address)}
+                      </td>
+                      <td>
+                        <span className={`${statusColorClass(fr.verdict)} mono`}>
+                          <span className={statusDotClass(fr.verdict)} />
+                          {fr.verdict}
+                        </span>
+                      </td>
+                      <td className="mono">
+                        {fr.miner.calibration.capGflopsPerSec?.toLocaleString('en-US') ?? '0'} Gₙ/s
+                      </td>
+                      <td className="mono">
+                        {fr.miner.blockRewards
+                          ? `${formatCompactGn(fr.miner.blockRewards.creditedGn)} (#${fr.miner.blockRewards.rank ?? '—'})`
+                          : '—'}
+                      </td>
+                      <td className="mono">{formatFlop(fr.miner.freeBalanceFlop, 1)} FLOP</td>
+                      <td
+                        className="mono"
+                        style={{
+                          color:
+                            fSettle && fSettle.failedSettles > 0
+                              ? 'var(--fail-text)'
+                              : 'var(--text-2)',
+                        }}
+                      >
+                        {fSettle?.indexerOk
+                          ? `${fSettle.failedSettles}/${fSettle.totalSettles}`
+                          : '—'}
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
+                        <button
+                          type="button"
+                          className="btn btn-xs"
+                          onClick={() => onQuickScan(fr.miner.address)}
+                        >
+                          Inspect
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         </section>
       )}
 
+      {!report && !loading && !error && (
+        <>
+          <section className="overview-grid" aria-label="Live FLOP Testnet pulse">
+            <div className="overview-card">
+              <span className="metric-label">Chain Head</span>
+              <span className="overview-val mono">
+                {network ? `#${network.headBlock.toLocaleString('en-US')}` : '…'}
+              </span>
+              <span className="metric-sub mono">
+                {network ? `Runtime spec ${network.specVersion}` : 'Connecting to RPC…'}
+              </span>
+            </div>
+            <div className="overview-card">
+              <span className="metric-label">Fee Multiplier</span>
+              <span
+                className={`overview-val mono ${network && network.feeMultiplier >= 50 ? 'val-warn' : ''}`}
+              >
+                {network ? `${network.feeMultiplier.toFixed(1)}×` : '…'}
+              </span>
+              <span className="metric-sub mono">
+                {network ? `~${(network.feeMultiplier * 0.012).toFixed(2)} FLOP / tx` : 'Live congestion'}
+              </span>
+            </div>
+            <div className="overview-card">
+              <span className="metric-label">Probed Fleet</span>
+              <span className="overview-val mono">
+                {network?.gpuProbeStats
+                  ? network.gpuProbeStats.count.toLocaleString('en-US')
+                  : '…'}
+              </span>
+              <span className="metric-sub mono">
+                {network?.gpuProbeStats
+                  ? `Median ${network.gpuProbeStats.medianTflops} TFLOP/s`
+                  : 'gpu-probe-v1'}
+              </span>
+            </div>
+            <div className="overview-card">
+              <span className="metric-label">
+                {network?.blockRewards ? `Period #${network.blockRewards.periodIndex} Pool` : 'Block Rewards'}
+              </span>
+              <span className="overview-val mono">
+                {network?.blockRewards
+                  ? `${formatCompactGn(network.blockRewards.periodPoolFlop)} FLOP`
+                  : '…'}
+              </span>
+              <span className="metric-sub mono">
+                {network?.blockRewards
+                  ? `${network.blockRewards.activeEarningMiners.toLocaleString('en-US')} earning · ~${network.blockRewards.estHoursRemaining}h left`
+                  : '86,400-block epoch'}
+              </span>
+            </div>
+          </section>
+
+          {/* Live Period Top-10 Leaderboard */}
+          {topMiners.length > 0 && network?.blockRewards && (
+            <section className="panel" aria-label="Live Period Top 10 Leaderboard">
+              <div className="panel-head">
+                <h2 className="panel-title">
+                  Period #{network.blockRewards.periodIndex} Top Miners
+                </h2>
+                <span className="panel-meta mono">
+                  Top 10 of {network.blockRewards.activeEarningMiners.toLocaleString('en-US')} earning ·{' '}
+                  {formatCompactGn(network.blockRewards.totalPeriodGn)} Gₙ pool
+                </span>
+              </div>
+              <div className="table-wrap">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th style={{ width: '56px' }}>Rank</th>
+                      <th>Miner Address</th>
+                      <th>Cooperative Work</th>
+                      <th>Pool Share</th>
+                      <th>Est. Payout</th>
+                      <th style={{ textAlign: 'right' }}>Inspect</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {topMiners.map((m) => (
+                      <tr key={m.address}>
+                        <td className="mono" style={{ color: m.rank <= 3 ? 'var(--white)' : 'var(--text-2)', fontWeight: m.rank <= 3 ? 600 : 400 }}>
+                          #{m.rank}
+                        </td>
+                        <td className="mono" title={m.address}>
+                          {shortSs58(m.address)}
+                        </td>
+                        <td className="mono">{formatCompactGn(m.creditedGn)} Gₙ</td>
+                        <td className="mono" style={{ color: 'var(--text-2)' }}>
+                          {m.sharePct.toFixed(2)}%
+                        </td>
+                        <td className="mono val-ok">~{formatFlop(m.estPayoutFlop, 0)} FLOP</td>
+                        <td style={{ textAlign: 'right' }}>
+                          <button
+                            type="button"
+                            className="btn btn-xs"
+                            disabled={loading}
+                            onClick={() => onQuickScan(m.address)}
+                          >
+                            Inspect
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+        </>
+      )}
+
       {report && (
         <>
-          {/* Verdict Banner with Semantic Left Accent Rail & Secondary Outlined Actions */}
+          {/* Verdict Banner with Semantic Left Accent Rail, Burn Alert, Watchlist & Compare */}
           <div className={`panel ${verdictRailClass(report.verdict)}`}>
             <div className="panel-head verdict-head">
               <div className="verdict-left">
@@ -231,9 +523,38 @@ export function MinerTab({
                   <span className="sep">·</span>
                   <span>#{report.network.headBlock.toLocaleString('en-US')}</span>
                 </div>
+                {settleHealth?.indexerOk && settleHealth.failedSettles > 0 && (
+                  <span
+                    className={`burn-pill mono ${settleHealth.suspect4384Loop ? 'burn-pill-fail' : 'burn-pill-warn'}`}
+                    title="Reverted computeChannel.settle* extrinsics detected in recent FLOPScan history"
+                  >
+                    <Flame size={12} aria-hidden="true" />
+                    <span>
+                      {settleHealth.failedSettles} failed settle{settleHealth.failedSettles > 1 ? 's' : ''} (~
+                      {settleHealth.estBurnedFlop} FLOP burned)
+                    </span>
+                  </span>
+                )}
               </div>
 
               <div className="btn-group">
+                <button
+                  type="button"
+                  className={`btn ${isSaved ? 'btn-saved' : ''}`}
+                  onClick={onToggleSave}
+                  title={isSaved ? 'Remove from local browser watchlist' : 'Save to local browser watchlist'}
+                >
+                  <Star size={13} fill={isSaved ? 'currentColor' : 'none'} />
+                  <span>{isSaved ? 'Saved' : 'Save'}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`btn ${compareOpen || compareReport ? 'btn-subtle' : ''}`}
+                  onClick={onToggleCompare}
+                >
+                  <GitCompareArrows size={13} />
+                  <span>Compare</span>
+                </button>
                 <button
                   type="button"
                   className="btn btn-subtle"
@@ -261,6 +582,236 @@ export function MinerTab({
               </div>
             </div>
           </div>
+
+          {/* Side-by-Side Head-to-Head Miner Compare Drawer */}
+          {compareOpen && (
+            <section className="panel" aria-label="Side-by-side miner comparison">
+              <div className="panel-head">
+                <h2 className="panel-title">Side-by-Side Miner Compare</h2>
+                <div className="btn-group">
+                  {compareReport && (
+                    <button
+                      type="button"
+                      className="btn btn-xs"
+                      onClick={() => onQuickScan(compareReport.miner.address)}
+                    >
+                      Inspect B
+                    </button>
+                  )}
+                  {compareReport && (
+                    <button type="button" className="btn btn-xs" onClick={onClearCompare}>
+                      Clear
+                    </button>
+                  )}
+                  <button type="button" className="btn btn-xs" onClick={onToggleCompare}>
+                    Close
+                  </button>
+                </div>
+              </div>
+
+              <div className="panel-body compare-controls">
+                <form
+                  className="compare-form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    onRunCompare(compareInput);
+                  }}
+                >
+                  <input
+                    type="text"
+                    className="input mono"
+                    value={compareInput}
+                    onChange={(e) => onCompareInputChange(e.target.value)}
+                    placeholder="Paste second miner SS58 address to compare…"
+                    autoComplete="off"
+                    spellCheck={false}
+                    aria-label="Second miner SS58 address"
+                  />
+                  <button
+                    type="submit"
+                    className="btn btn-subtle btn-h38"
+                    disabled={compareLoading}
+                  >
+                    <GitCompareArrows size={14} aria-hidden="true" />
+                    <span>{compareLoading ? 'Loading…' : 'Compare'}</span>
+                  </button>
+                </form>
+
+                {comparePresets.length > 0 && (
+                  <div className="sample-row">
+                    <span className="sample-label">Compare against:</span>
+                    {comparePresets.slice(0, 4).map((p) => (
+                      <button
+                        key={p.addr}
+                        type="button"
+                        className="sample-chip mono"
+                        disabled={compareLoading}
+                        onClick={() => onRunCompare(p.addr)}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {compareError && (
+                  <div className="notice-err" role="alert">
+                    {compareError}
+                  </div>
+                )}
+              </div>
+
+              {compareReport && (
+                <div className="table-wrap" style={{ borderTop: '1px solid var(--border)' }}>
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Metric</th>
+                        <th className="mono" title={report.miner.address}>
+                          Miner A · {shortSs58(report.miner.address)}
+                        </th>
+                        <th className="mono" title={compareReport.miner.address}>
+                          Miner B · {shortSs58(compareReport.miner.address)}
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td style={{ color: 'var(--text-2)' }}>Verdict</td>
+                        <td>
+                          <span className={`${statusColorClass(report.verdict)} mono`}>
+                            <span className={statusDotClass(report.verdict)} />
+                            {report.verdict}
+                          </span>
+                        </td>
+                        <td>
+                          <span className={`${statusColorClass(compareReport.verdict)} mono`}>
+                            <span className={statusDotClass(compareReport.verdict)} />
+                            {compareReport.verdict}
+                          </span>
+                        </td>
+                      </tr>
+                      <tr>
+                        <td style={{ color: 'var(--text-2)' }}>Calibration</td>
+                        <td className="mono">
+                          {report.miner.gpuProbe?.probed
+                            ? `gpu-probe-v${report.miner.gpuProbe.protocolVersion} (${report.miner.gpuProbe.measuredTflops} TFLOP/s)`
+                            : `Legacy v${report.miner.calibration.version ?? '?'} (${report.miner.calibration.estDaysRemaining ?? '?'}d left)`}
+                        </td>
+                        <td className="mono">
+                          {compareReport.miner.gpuProbe?.probed
+                            ? `gpu-probe-v${compareReport.miner.gpuProbe.protocolVersion} (${compareReport.miner.gpuProbe.measuredTflops} TFLOP/s)`
+                            : `Legacy v${compareReport.miner.calibration.version ?? '?'} (${compareReport.miner.calibration.estDaysRemaining ?? '?'}d left)`}
+                        </td>
+                      </tr>
+                      {(() => {
+                        const capA = report.miner.calibration.capGflopsPerSec ?? 0;
+                        const capB = compareReport.miner.calibration.capGflopsPerSec ?? 0;
+                        return (
+                          <tr>
+                            <td style={{ color: 'var(--text-2)' }}>Burst Cap / Per-Slot</td>
+                            <td className={`mono ${capA > capB ? 'val-ok' : ''}`}>
+                              {capA.toLocaleString('en-US')} Gₙ/s
+                              {report.miner.reservations.effectivePerSlotCap
+                                ? ` (${report.miner.reservations.effectivePerSlotCap}/slot)`
+                                : ''}
+                            </td>
+                            <td className={`mono ${capB > capA ? 'val-ok' : ''}`}>
+                              {capB.toLocaleString('en-US')} Gₙ/s
+                              {compareReport.miner.reservations.effectivePerSlotCap
+                                ? ` (${compareReport.miner.reservations.effectivePerSlotCap}/slot)`
+                                : ''}
+                            </td>
+                          </tr>
+                        );
+                      })()}
+                      {(() => {
+                        const gnA = report.miner.blockRewards?.creditedGn ?? 0;
+                        const gnB = compareReport.miner.blockRewards?.creditedGn ?? 0;
+                        return (
+                          <tr>
+                            <td style={{ color: 'var(--text-2)' }}>Period Gₙ (Rank)</td>
+                            <td className={`mono ${gnA > gnB ? 'val-ok' : ''}`}>
+                              {formatCompactGn(gnA)} Gₙ (
+                              {report.miner.blockRewards?.rank
+                                ? `#${report.miner.blockRewards.rank}`
+                                : 'unranked'}
+                              )
+                            </td>
+                            <td className={`mono ${gnB > gnA ? 'val-ok' : ''}`}>
+                              {formatCompactGn(gnB)} Gₙ (
+                              {compareReport.miner.blockRewards?.rank
+                                ? `#${compareReport.miner.blockRewards.rank}`
+                                : 'unranked'}
+                              )
+                            </td>
+                          </tr>
+                        );
+                      })()}
+                      {(() => {
+                        const payA = report.miner.blockRewards?.estPayoutFlop ?? 0;
+                        const payB = compareReport.miner.blockRewards?.estPayoutFlop ?? 0;
+                        return (
+                          <tr>
+                            <td style={{ color: 'var(--text-2)' }}>Est. Epoch Payout</td>
+                            <td className={`mono ${payA > payB ? 'val-ok' : ''}`}>
+                              ~{formatFlop(payA)} FLOP
+                            </td>
+                            <td className={`mono ${payB > payA ? 'val-ok' : ''}`}>
+                              ~{formatFlop(payB)} FLOP
+                            </td>
+                          </tr>
+                        );
+                      })()}
+                      <tr>
+                        <td style={{ color: 'var(--text-2)' }}>Operating Balance</td>
+                        <td className="mono">{formatFlop(report.miner.freeBalanceFlop)} FLOP</td>
+                        <td className="mono">
+                          {formatFlop(compareReport.miner.freeBalanceFlop)} FLOP
+                        </td>
+                      </tr>
+                      <tr>
+                        <td style={{ color: 'var(--text-2)' }}>Slots (Live / Expired)</td>
+                        <td className="mono">
+                          {report.miner.reservations.activeLive} live ·{' '}
+                          {report.miner.reservations.expiredZombies} exp
+                        </td>
+                        <td className="mono">
+                          {compareReport.miner.reservations.activeLive} live ·{' '}
+                          {compareReport.miner.reservations.expiredZombies} exp
+                        </td>
+                      </tr>
+                      <tr>
+                        <td style={{ color: 'var(--text-2)' }}>#4384 Failed Settles</td>
+                        <td
+                          className={`mono ${
+                            (report.miner.recentSettleHealth?.failedSettles ?? 0) > 0
+                              ? 'val-fail'
+                              : ''
+                          }`}
+                        >
+                          {report.miner.recentSettleHealth?.indexerOk
+                            ? `${report.miner.recentSettleHealth.failedSettles}/${report.miner.recentSettleHealth.totalSettles} (~${report.miner.recentSettleHealth.estBurnedFlop} FLOP)`
+                            : 'Indexer busy'}
+                        </td>
+                        <td
+                          className={`mono ${
+                            (compareReport.miner.recentSettleHealth?.failedSettles ?? 0) > 0
+                              ? 'val-fail'
+                              : ''
+                          }`}
+                        >
+                          {compareReport.miner.recentSettleHealth?.indexerOk
+                            ? `${compareReport.miner.recentSettleHealth.failedSettles}/${compareReport.miner.recentSettleHealth.totalSettles} (~${compareReport.miner.recentSettleHealth.estBurnedFlop} FLOP)`
+                            : 'Indexer busy'}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          )}
 
           {/* Primary 4-KPI Strip with Severity-Aware Indicators */}
           <div className="metric-strip">
@@ -348,7 +899,7 @@ export function MinerTab({
             </div>
           </div>
 
-          {/* Distinct Epoch Progress & Payout Card (Visually differentiated from top KPI grid) */}
+          {/* Distinct Epoch Progress & Payout Card */}
           {br && (
             <section className="epoch-card" aria-label="Miner Block Rewards">
               <div className="epoch-top">
@@ -405,7 +956,7 @@ export function MinerTab({
             </section>
           )}
 
-          {/* Scannable Checks List — Inline Value Chips Right Next to Titles + Linkified Remediation */}
+          {/* Scannable Checks List */}
           <section className="panel" aria-label="Diagnostic checks">
             <div className="panel-head">
               <h2 className="panel-title">Diagnostic Checks</h2>

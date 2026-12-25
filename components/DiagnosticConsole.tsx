@@ -9,11 +9,13 @@ import { MinerTab } from './MinerTab';
 import { AgentTab } from './AgentTab';
 import { ProbeTab } from './ProbeTab';
 import { CliMcpTab } from './CliMcpTab';
+import { useWatchlist } from './useWatchlist';
 import { REPO_URL, type ActiveTab, type NetworkSummary } from './helpers';
 
 export function DiagnosticConsole() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const watchlist = useWatchlist();
 
   const initialTabParam = searchParams.get('tab');
   const sharedAddr = searchParams.get('address') ?? '';
@@ -44,6 +46,18 @@ export function DiagnosticConsole() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  // Side-by-side Miner Compare state
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [compareInput, setCompareInput] = useState('');
+  const [compareLoading, setCompareLoading] = useState(false);
+  const [compareError, setCompareError] = useState<string | null>(null);
+  const [compareReport, setCompareReport] = useState<MinerDiagnosticReport | null>(null);
+
+  // Saved Fleet "Scan All" state
+  const [fleetLoading, setFleetLoading] = useState(false);
+  const [fleetReports, setFleetReports] = useState<MinerDiagnosticReport[]>([]);
+  const [fleetError, setFleetError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -102,7 +116,10 @@ export function DiagnosticConsole() {
         const res = await fetch(`/api/diagnose?${qs.toString()}`);
         const data = await res.json();
         if (!res.ok) throw new Error(data?.error || `Diagnostic failed (HTTP ${res.status}).`);
-        setReport(data as MinerDiagnosticReport);
+        const typed = data as MinerDiagnosticReport;
+        setReport(typed);
+        watchlist.recordMinerScan(typed.miner.address, typed.verdict);
+        setCompareReport((prev) => (prev?.miner.address === typed.miner.address ? null : prev));
         if (data?.network) {
           setNetwork((prev) => ({
             headBlock: data.network.headBlock,
@@ -121,8 +138,76 @@ export function DiagnosticConsole() {
         setLoading(false);
       }
     },
-    [router]
+    [router, watchlist]
   );
+
+  const runCompareScan = useCallback(
+    async (addr: string) => {
+      const clean = addr.trim();
+      if (!clean) {
+        setCompareError('Enter a second miner SS58 address to compare.');
+        return;
+      }
+      setCompareInput(clean);
+      setCompareOpen(true);
+      setCompareLoading(true);
+      setCompareError(null);
+      try {
+        const qs = new URLSearchParams({ miner: clean });
+        const res = await fetch(`/api/diagnose?${qs.toString()}`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data?.error || `Compare failed (HTTP ${res.status}).`);
+        const typed = data as MinerDiagnosticReport;
+        setCompareReport(typed);
+        watchlist.recordMinerScan(typed.miner.address, typed.verdict);
+      } catch (err: unknown) {
+        setCompareReport(null);
+        setCompareError(err instanceof Error ? err.message : 'Unable to fetch comparison miner.');
+      } finally {
+        setCompareLoading(false);
+      }
+    },
+    [watchlist]
+  );
+
+  const runFleetScan = useCallback(async () => {
+    const targets = watchlist.savedMiners.slice(0, 8);
+    if (targets.length === 0) return;
+    setFleetLoading(true);
+    setFleetError(null);
+    try {
+      const settled = await Promise.allSettled(
+        targets.map(async (item) => {
+          const qs = new URLSearchParams({ miner: item.address });
+          if (item.endpoint) qs.set('endpoint', item.endpoint);
+          const res = await fetch(`/api/diagnose?${qs.toString()}`);
+          const data = await res.json();
+          if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+          return data as MinerDiagnosticReport;
+        })
+      );
+      const okReports: MinerDiagnosticReport[] = [];
+      let failed = 0;
+      for (const r of settled) {
+        if (r.status === 'fulfilled') {
+          okReports.push(r.value);
+          watchlist.recordMinerScan(r.value.miner.address, r.value.verdict);
+        } else {
+          failed += 1;
+        }
+      }
+      setFleetReports(okReports);
+      if (failed > 0 && okReports.length === 0) {
+        setFleetError('All saved miner scans failed. Please try again.');
+      } else if (failed > 0) {
+        setFleetError(`${okReports.length} scanned, ${failed} failed to respond.`);
+      }
+    } catch (err: unknown) {
+      setFleetError(err instanceof Error ? err.message : 'Fleet scan failed.');
+    } finally {
+      setFleetLoading(false);
+    }
+  }, [watchlist]);
 
   const runAgentScan = useCallback(
     async (addr: string, chs: string, pushUrl = true) => {
@@ -147,7 +232,9 @@ export function DiagnosticConsole() {
         const res = await fetch(`/api/agent?${qs.toString()}`);
         const data = await res.json();
         if (!res.ok) throw new Error(data?.error || `Agent scan failed (HTTP ${res.status}).`);
-        setAgentReport(data as AgentDiagnosticReport);
+        const typed = data as AgentDiagnosticReport;
+        setAgentReport(typed);
+        watchlist.recordAgentScan(typed.agent.address, typed.verdict);
         if (data?.network) {
           setNetwork((prev) => ({
             headBlock: data.network.headBlock,
@@ -166,7 +253,7 @@ export function DiagnosticConsole() {
         setLoading(false);
       }
     },
-    [router]
+    [router, watchlist]
   );
 
   useEffect(() => {
@@ -199,7 +286,7 @@ export function DiagnosticConsole() {
                 <LogoMark />
               </span>
               <span className="brand-name">flop-miner-doctor</span>
-              <span className="brand-tag mono">v2.4</span>
+              <span className="brand-tag mono">v2.5</span>
             </a>
 
             <div className="header-meta">
@@ -270,13 +357,46 @@ export function DiagnosticConsole() {
             onMinerChange={setMinerInput}
             onEndpointChange={setEndpointInput}
             onSubmit={() => runScan(minerInput, endpointInput, true)}
-            onQuickScan={(addr) => runScan(addr, '', true)}
+            onQuickScan={(addr, ep = '') => runScan(addr, ep, true)}
             network={network}
             loading={loading}
             error={error}
             report={report}
             copiedId={copiedId}
             onCopy={copyText}
+            savedMiners={watchlist.savedMiners}
+            recentMiners={watchlist.recentMiners}
+            isSaved={report ? watchlist.isMinerSaved(report.miner.address) : false}
+            onToggleSave={() =>
+              report &&
+              watchlist.toggleMiner(
+                report.miner.address,
+                report.miner.offerProbe?.endpoint || endpointInput,
+                report.verdict
+              )
+            }
+            onRemoveSaved={watchlist.removeMiner}
+            fleetLoading={fleetLoading}
+            fleetReports={fleetReports}
+            fleetError={fleetError}
+            onFleetScan={runFleetScan}
+            onClearFleet={() => {
+              setFleetReports([]);
+              setFleetError(null);
+            }}
+            compareOpen={compareOpen}
+            onToggleCompare={() => setCompareOpen((v) => !v)}
+            compareInput={compareInput}
+            onCompareInputChange={setCompareInput}
+            compareLoading={compareLoading}
+            compareError={compareError}
+            compareReport={compareReport}
+            onRunCompare={runCompareScan}
+            onClearCompare={() => {
+              setCompareReport(null);
+              setCompareError(null);
+              setCompareInput('');
+            }}
           />
         )}
 
@@ -294,6 +414,14 @@ export function DiagnosticConsole() {
             report={agentReport}
             copiedId={copiedId}
             onCopy={copyText}
+            savedAgents={watchlist.savedAgents}
+            recentAgents={watchlist.recentAgents}
+            isSaved={agentReport ? watchlist.isAgentSaved(agentReport.agent.address) : false}
+            onToggleSave={() =>
+              agentReport &&
+              watchlist.toggleAgent(agentReport.agent.address, agentReport.verdict)
+            }
+            onRemoveSaved={watchlist.removeAgent}
           />
         )}
 
@@ -311,7 +439,7 @@ export function DiagnosticConsole() {
 
         <footer className="footer">
           <div className="footer-left">
-            <span className="mono">flop-miner-doctor v2.4.0</span>
+            <span className="mono">flop-miner-doctor v2.5.0</span>
             <span className="sep">·</span>
             <span>MIT License · Unofficial FLOP Testnet utility</span>
           </div>

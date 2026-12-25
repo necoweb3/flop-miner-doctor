@@ -1,8 +1,9 @@
 'use client';
 
-import { Braces, Check, Copy, Link2, Search, Sparkles } from 'lucide-react';
+import { Braces, Check, Copy, Link2, Search, Sparkles, Star, X } from 'lucide-react';
 import type { AgentDiagnosticReport } from '@/lib/flop-rpc';
 import { LinkedText } from './LinkedText';
+import type { SavedAccount } from './useWatchlist';
 import {
   FLOP_ISSUES_URL,
   SAMPLE_AGENT,
@@ -11,6 +12,7 @@ import {
   formatVoucherDisplay,
   prettifyUnits,
   shortHex,
+  shortSs58,
   statusColorClass,
   statusDotClass,
   verdictRailClass,
@@ -30,6 +32,11 @@ interface AgentTabProps {
   report: AgentDiagnosticReport | null;
   copiedId: string | null;
   onCopy: (id: string, text: string) => void;
+  savedAgents: SavedAccount[];
+  recentAgents: string[];
+  isSaved: boolean;
+  onToggleSave: () => void;
+  onRemoveSaved: (addr: string) => void;
 }
 
 export function AgentTab({
@@ -45,9 +52,22 @@ export function AgentTab({
   report,
   copiedId,
   onCopy,
+  savedAgents,
+  recentAgents,
+  isSaved,
+  onToggleSave,
+  onRemoveSaved,
 }: AgentTabProps) {
   const balStatus = report?.checks.find((c) => c.id === 'agent_balance')?.status;
   const resStatus = report?.checks.find((c) => c.id === 'agent_rescue')?.status;
+  const gateStatus = report?.checks.find((c) => c.id === 'refill_gate')?.status;
+  const sg = report?.agent.spendGate ?? null;
+  const gatePct = sg?.indexerOk
+    ? Math.min(100, Math.round(((sg.latestEstMinerPaidFlop ?? 0) / sg.thresholdFlop) * 100))
+    : 0;
+  const filteredRecents = recentAgents.filter(
+    (addr) => !savedAgents.some((s) => s.address === addr)
+  );
 
   return (
     <>
@@ -56,7 +76,8 @@ export function AgentTab({
           <h1 className="page-title">Agent Channel Rescue</h1>
           <p className="page-desc">
             Compare locked channel escrow against live <span className="mono">paymentInfo()</span>{' '}
-            timeout fees so you never reclaim at a net FLOP loss.
+            timeout fees and verify your live <span className="mono">0.425 FLOP</span> faucet
+            spend gate.
           </p>
         </div>
       </div>
@@ -127,6 +148,58 @@ export function AgentTab({
             </span>
           )}
         </div>
+
+        {(savedAgents.length > 0 || filteredRecents.length > 0) && (
+          <div className="watchlist-row">
+            {savedAgents.length > 0 ? (
+              <div className="watchlist-group">
+                <span className="sample-label watchlist-label">
+                  <Star size={11} aria-hidden="true" />
+                  <span>Saved ({savedAgents.length}):</span>
+                </span>
+                {savedAgents.map((a) => (
+                  <span key={a.address} className="saved-pill mono">
+                    <button
+                      type="button"
+                      className="saved-pill-main"
+                      disabled={loading}
+                      onClick={() => onQuickScan(a.address)}
+                      title={a.address}
+                    >
+                      {a.lastVerdict && (
+                        <span className={statusDotClass(a.lastVerdict)} aria-hidden="true" />
+                      )}
+                      <span>{shortSs58(a.address)}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="saved-pill-del"
+                      aria-label={`Remove ${a.address} from watchlist`}
+                      onClick={() => onRemoveSaved(a.address)}
+                    >
+                      <X size={11} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <div className="watchlist-group">
+                <span className="sample-label">Recent:</span>
+                {filteredRecents.slice(0, 3).map((addr) => (
+                  <button
+                    key={addr}
+                    type="button"
+                    className="sample-chip mono"
+                    disabled={loading}
+                    onClick={() => onQuickScan(addr)}
+                  >
+                    {shortSs58(addr)}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </section>
 
       {error && (
@@ -139,8 +212,8 @@ export function AgentTab({
         <div className="empty-panel">
           Paste any FLOP Testnet agent SS58 address above (or click the live example) to inspect
           locked channels, exact <span className="mono">paymentInfo()</span> timeout fees,
-          break-even gas multipliers, and the <span className="mono">0.425 FLOP</span> faucet
-          spend gate.
+          break-even gas multipliers, and the live <span className="mono">0.425 FLOP</span> faucet
+          spend-gate meter.
         </div>
       )}
 
@@ -169,6 +242,15 @@ export function AgentTab({
               </div>
 
               <div className="btn-group">
+                <button
+                  type="button"
+                  className={`btn ${isSaved ? 'btn-saved' : ''}`}
+                  onClick={onToggleSave}
+                  title={isSaved ? 'Remove from local browser watchlist' : 'Save to local browser watchlist'}
+                >
+                  <Star size={13} fill={isSaved ? 'currentColor' : 'none'} />
+                  <span>{isSaved ? 'Saved' : 'Save'}</span>
+                </button>
                 <button
                   type="button"
                   className="btn btn-subtle"
@@ -245,6 +327,67 @@ export function AgentTab({
               </span>
             </div>
           </div>
+
+          {/* Live Faucet Refill Spend-Gate Meter */}
+          {sg?.indexerOk && (
+            <section className="gate-card" aria-label="Faucet spend-gate meter">
+              <div className="epoch-top">
+                <div className="epoch-title-wrap">
+                  <span
+                    className={`tag mono ${
+                      sg.likelyUnlocked
+                        ? 'tag-ok'
+                        : gateStatus === 'FAIL'
+                          ? 'tag-fail'
+                          : 'tag-warn'
+                    }`}
+                  >
+                    <span
+                      className={`status-dot ${
+                        sg.likelyUnlocked
+                          ? ''
+                          : gateStatus === 'FAIL'
+                            ? 'status-dot-fail'
+                            : 'status-dot-warn'
+                      }`}
+                    />
+                    {sg.likelyUnlocked
+                      ? 'SINGLE-SESSION ELIGIBLE'
+                      : `-${sg.shortfallFlop.toFixed(3)} FLOP SHORT`}
+                  </span>
+                  <h2 className="epoch-heading">Faucet Spend-Gate Meter (0.425 FLOP minerPaid)</h2>
+                </div>
+                <span className="epoch-meta mono">
+                  Recommended escrow: &gt;={sg.recommendedEscrowFlop.toFixed(2)} FLOP
+                </span>
+              </div>
+
+              <div className="epoch-progress-wrap">
+                <div className="epoch-track" aria-hidden="true">
+                  <div
+                    className={`gate-fill ${
+                      sg.likelyUnlocked
+                        ? 'gate-fill-ok'
+                        : gateStatus === 'FAIL'
+                          ? 'gate-fill-fail'
+                          : 'gate-fill-warn'
+                    }`}
+                    style={{ width: `${Math.max(gatePct, sg.latestEstMinerPaidFlop ? 4 : 0)}%` }}
+                  />
+                </div>
+                <div className="epoch-track-labels mono">
+                  <span>
+                    Latest settled: ~{(sg.latestEstMinerPaidFlop ?? 0).toFixed(3)} /{' '}
+                    {sg.thresholdFlop.toFixed(3)} FLOP minerPaid ({gatePct}%)
+                  </span>
+                  <span>
+                    {sg.recentSettledCount} settled · {sg.recentTimedOutCount} timed out · ~
+                    {sg.cumulativeEstMinerPaidFlop.toFixed(2)} FLOP cumulative (last 50 txs)
+                  </span>
+                </div>
+              </div>
+            </section>
+          )}
 
           <section className="panel" aria-label="Agent channels">
             <div className="panel-head">

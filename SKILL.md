@@ -17,6 +17,7 @@ curl -sS "https://flop-miner-doctor.vercel.app/api/diagnose?miner=<MINER_SS58>&e
 
 Check these fields first:
 - `verdict` (`HEALTHY`, `DEGRADED`, `CRITICAL`) and `checks[]` (`PASS`/`WARN`/`FAIL` with `remediation`).
+- `miner.recentSettleHealth`: live scan of last 40 FLOPScan txs (`failedSettles`, `totalSettles`, `repeatedFailChannels`, `estBurnedFlop`, `suspect4384Loop`) catching `#4384` `SettlementExceedsCalibrationCap` fee-burn loops.
 - `miner.gpuProbe`: Runtime `1.14.58` `gpu-probe-v1` measured GPU TFLOP/s, `effectiveCapGnPerSec`, `limitingFactor`, `deviceCount`, and `worstRowErrorPpm` (distinguishes probed miners from legacy retained-cap leases).
 - `miner.blockRewards`: live current-period cooperative `creditedGn`, miner `rank` out of `activeEarningMiners`, `%` pool share, estimated `FLOP` + `MinerBlockReward` voucher payout, settled `miner.blockRewardVouchers`, and countdown to `nextPayoutBlock`.
 - `miner.calibration.recoveryPending`: if `true`, standing offers are paused until 8 Ghost renewal jobs finish.
@@ -36,7 +37,7 @@ curl -sS "https://flop-miner-doctor.vercel.app/api/agent?agent=<AGENT_SS58>"
 (Optionally append `&channels=0x...,0x...` to inspect older channels not in the latest FLOPScan window.)
 
 Check these fields first:
-- `agent.freeFlop`, `agent.lockedEscrowFlop`, `agent.reclaimableNowFlop`, `agent.estNetProfitNowFlop`.
+- `agent.freeBalanceFlop`, `agent.totalLockedEscrowFlop`, `agent.recoverableEscrowFlop`, `agent.profitableNowCount`, and `agent.spendGate` (`latestEstMinerPaidFlop`, `shortfallFlop`, `likelyUnlocked` vs the `0.425 FLOP` faucet spend gate).
 - `agent.channels[]`: inspect `profitVerdict` BEFORE submitting any recovery tx:
   - `PROFITABLE_NOW`: safe to submit `cliHint` (`expireForceOpen` / `timeout` / `finalize`) immediately.
   - `WAIT_LOWER_GAS`: recovery fee currently exceeds escrow; wait until `feeMultiplier < breakEvenMultiplier`!

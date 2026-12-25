@@ -101,6 +101,14 @@ export interface OfferProbeResult {
   rawError: string | null;
 }
 
+export interface TopPeriodMiner {
+  rank: number;
+  address: string;
+  creditedGn: number;
+  sharePct: number;
+  estPayoutFlop: number;
+}
+
 export interface NetworkBlockRewardsSummary {
   enabled: boolean;
   periodIndex: number;
@@ -113,6 +121,33 @@ export interface NetworkBlockRewardsSummary {
   activeEarningMiners: number;
   medianGn: number;
   topMinerGn: number;
+  topMiners: TopPeriodMiner[];
+}
+
+export interface RecentSettleHealth {
+  indexerOk: boolean;
+  scannedTxs: number;
+  totalSettles: number;
+  succeededSettles: number;
+  failedSettles: number;
+  repeatedFailChannels: number;
+  estBurnedFlop: number;
+  suspect4384Loop: boolean;
+}
+
+export interface AgentSpendGateStats {
+  indexerOk: boolean;
+  thresholdFlop: number;
+  recommendedEscrowFlop: number;
+  recentOpens: number;
+  recentSettledCount: number;
+  recentTimedOutCount: number;
+  latestSettledEscrowFlop: number | null;
+  latestEstMinerPaidFlop: number | null;
+  maxSingleEstMinerPaidFlop: number;
+  cumulativeEstMinerPaidFlop: number;
+  shortfallFlop: number;
+  likelyUnlocked: boolean;
 }
 
 export interface MinerBlockRewardsStats extends NetworkBlockRewardsSummary {
@@ -199,6 +234,7 @@ export interface AgentDiagnosticReport {
     totalLockedEscrowFlop: number;
     recoverableEscrowFlop: number;
     profitableNowCount: number;
+    spendGate: AgentSpendGateStats;
     channels: AgentRescueChannel[];
   };
   checks: DiagnosticCheck[];
@@ -223,6 +259,7 @@ export interface MinerDiagnosticReport {
     blockRewardVouchers: string;
     blockRewards: MinerBlockRewardsStats | null;
     gpuProbe: MinerGpuProbeRecord | null;
+    recentSettleHealth: RecentSettleHealth | null;
     calibration: {
       active: boolean;
       recoveryPending: boolean;
@@ -323,11 +360,123 @@ interface PeriodSnapshotCache {
   topMinerGn: number;
 }
 
+function parseNumericWei(raw: unknown): bigint | null {
+  if (raw === null || raw === undefined) return null;
+  const cleaned = String(raw).replace(/,/g, '').trim();
+  if (!/^\d+$/.test(cleaned)) return null;
+  try {
+    return BigInt(cleaned);
+  } catch {
+    return null;
+  }
+}
+
+async function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((resolve) => {
+        timer = setTimeout(() => resolve(fallback), ms);
+      }),
+    ]);
+  } catch {
+    return fallback;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function fetchFlopscanTxs(
+  address: string,
+  limit = 40
+): Promise<{ ok: boolean; txs: Record<string, any>[] }> {
+  const url = `https://testnet.flopscan.io/api/accounts/${address}/transactions?limit=${limit}`;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch(url, {
+        signal: AbortSignal.timeout(5_500),
+        headers: { accept: 'application/json' },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          return { ok: true, txs: data as Record<string, any>[] };
+        }
+      }
+    } catch {}
+    if (attempt === 0) {
+      await new Promise((r) => setTimeout(r, 450));
+    }
+  }
+  return { ok: false, txs: [] };
+}
+
+function analyzeRecentSettles(
+  txRes: { ok: boolean; txs: Record<string, any>[] },
+  feeMultiplier: number
+): RecentSettleHealth {
+  if (!txRes.ok) {
+    return {
+      indexerOk: false,
+      scannedTxs: 0,
+      totalSettles: 0,
+      succeededSettles: 0,
+      failedSettles: 0,
+      repeatedFailChannels: 0,
+      estBurnedFlop: 0,
+      suspect4384Loop: false,
+    };
+  }
+  let totalSettles = 0;
+  let succeededSettles = 0;
+  let failedSettles = 0;
+  const failedByChannel = new Map<string, number>();
+
+  for (const tx of txRes.txs) {
+    if (tx?.section !== 'computeChannel') continue;
+    const method = String(tx?.method || '');
+    if (!/^settle/i.test(method)) continue;
+    totalSettles += 1;
+    if (tx?.success === false) {
+      failedSettles += 1;
+      const chId =
+        Array.isArray(tx?.params) && typeof tx.params[0] === 'string'
+          ? tx.params[0].toLowerCase()
+          : '';
+      if (chId) {
+        failedByChannel.set(chId, (failedByChannel.get(chId) ?? 0) + 1);
+      }
+    } else {
+      succeededSettles += 1;
+    }
+  }
+
+  let repeatedFailChannels = 0;
+  for (const cnt of failedByChannel.values()) {
+    if (cnt >= 2) repeatedFailChannels += 1;
+  }
+
+  const estBurnedFlop = Number((failedSettles * feeMultiplier * 0.024).toFixed(2));
+  const suspect4384Loop = repeatedFailChannels > 0 || failedSettles >= 3;
+
+  return {
+    indexerOk: true,
+    scannedTxs: txRes.txs.length,
+    totalSettles,
+    succeededSettles,
+    failedSettles,
+    repeatedFailChannels,
+    estBurnedFlop,
+    suspect4384Loop,
+  };
+}
+
 let periodCache: PeriodSnapshotCache | null = null;
-const PERIOD_CACHE_TTL_MS = 20_000;
+const PERIOD_CACHE_TTL_MS = 45_000;
 
 let gpuProbeStatsCache: { fetchedAt: number; stats: GpuProbeNetworkStats } | null = null;
-const GPU_PROBE_COUNT_TTL_MS = 30_000;
+const GPU_PROBE_COUNT_TTL_MS = 60_000;
 
 async function fetchGpuProbeStats(api: ApiPromise): Promise<GpuProbeNetworkStats | null> {
   if (!api.query?.hwCalibration?.gpuProbeRecords?.entries) return null;
@@ -386,7 +535,7 @@ async function fetchGpuProbeStats(api: ApiPromise): Promise<GpuProbeNetworkStats
     gpuProbeStatsCache = { fetchedAt: Date.now(), stats };
     return stats;
   } catch {
-    return null;
+    return gpuProbeStatsCache?.stats ?? null;
   }
 }
 
@@ -462,6 +611,16 @@ async function fetchBlockRewardsContext(
     const nextPayoutBlock = Math.ceil((headBlock + 1) / distBlocks) * distBlocks;
     const blocksRemaining = Math.max(0, nextPayoutBlock - headBlock);
     const estHoursRemaining = Number(((blocksRemaining * REAL_BLOCK_SECONDS) / 3600).toFixed(1));
+    const effectivePoolGn = Math.max(totalPeriodGn, snap.totalPeriodGn);
+    const denomGn = Math.max(1, effectivePoolGn);
+
+    const topMiners: TopPeriodMiner[] = snap.rows.slice(0, 10).map((r, idx) => ({
+      rank: idx + 1,
+      address: r.miner,
+      creditedGn: r.gn,
+      sharePct: Number(((r.gn / denomGn) * 100).toFixed(4)),
+      estPayoutFlop: Number(((r.gn / denomGn) * periodPoolFlop).toFixed(2)),
+    }));
 
     const summary: NetworkBlockRewardsSummary = {
       enabled,
@@ -471,10 +630,11 @@ async function fetchBlockRewardsContext(
       blocksRemaining,
       estHoursRemaining,
       periodPoolFlop,
-      totalPeriodGn: Math.max(totalPeriodGn, snap.totalPeriodGn),
+      totalPeriodGn: effectivePoolGn,
       activeEarningMiners: snap.rows.length,
       medianGn: snap.medianGn,
       topMinerGn: snap.topMinerGn,
+      topMiners,
     };
 
     if (!minerAddress) {
@@ -646,8 +806,8 @@ export async function fetchNetworkSummary() {
     ]);
     const headBlock = hdr.number.toNumber();
     const [br, gpuProbeStats] = await Promise.all([
-      fetchBlockRewardsContext(api, headBlock),
-      fetchGpuProbeStats(api),
+      withTimeout(fetchBlockRewardsContext(api, headBlock), 8_000, null),
+      withTimeout(fetchGpuProbeStats(api), 8_000, gpuProbeStatsCache?.stats ?? null),
     ]);
     return {
       headBlock,
@@ -712,13 +872,9 @@ export async function diagnoseAgent(
   let provider: WsProvider | null = null;
 
   try {
-    const [conn, recentTxs] = await Promise.all([
+    const [conn, txRes] = await Promise.all([
       connectApi(13_000),
-      fetch(`https://testnet.flopscan.io/api/accounts/${address}/transactions?limit=50`, {
-        signal: AbortSignal.timeout(8_000),
-      })
-        .then((r) => (r.ok ? r.json() : []))
-        .catch(() => []),
+      fetchFlopscanTxs(address, 50),
     ]);
     api = conn.api;
     provider = conn.provider;
@@ -745,8 +901,11 @@ export async function diagnoseAgent(
 
     const genesisHashU8a = api.genesisHash.toU8a();
     const candidateIds = new Set<string>(manualIds);
+    const openedMetaByChannel = new Map<string, { escrowFlop: number; order: number }>();
+    const timedOutChannelIds = new Set<string>();
 
-    const txList = Array.isArray(recentTxs) ? recentTxs : [];
+    const txList = txRes.txs;
+    let openOrder = 0;
     for (const tx of txList) {
       if (tx?.section !== 'computeChannel' || tx?.success === false) continue;
       const method = String(tx?.method || '');
@@ -756,7 +915,21 @@ export async function diagnoseAgent(
           const miner = String(params[0].miner ?? '');
           const nonceStr = String(params[0].nonce ?? '').replace(/,/g, '');
           if (miner && /^\d+$/.test(nonceStr)) {
-            candidateIds.add(deriveChannelIdV1(genesisHashU8a, address, miner, BigInt(nonceStr)));
+            const derivedId = deriveChannelIdV1(genesisHashU8a, address, miner, BigInt(nonceStr)).toLowerCase();
+            candidateIds.add(derivedId);
+            // openChannelWithProfiledOffer stores exact deposited escrow wei in params[5]
+            const rawDepositWei =
+              parseNumericWei(params[5]) ??
+              parseNumericWei(params[3]) ??
+              parseNumericWei(params[2]) ??
+              parseNumericWei(params[0].minEscrow);
+            const escrowFlop =
+              rawDepositWei !== null && rawDepositWei >= 10n ** 15n
+                ? Number(formatPlancksFlop(rawDepositWei).toFixed(4))
+                : 0;
+            if (escrowFlop > 0 && !openedMetaByChannel.has(derivedId)) {
+              openedMetaByChannel.set(derivedId, { escrowFlop, order: openOrder++ });
+            }
           }
         } catch {}
       } else if (
@@ -764,12 +937,23 @@ export async function diagnoseAgent(
         typeof params[0] === 'string' &&
         /^0x[0-9a-f]{64}$/i.test(params[0])
       ) {
-        candidateIds.add(params[0].toLowerCase());
+        const cid = params[0].toLowerCase();
+        candidateIds.add(cid);
+        if (/^(timeout|expireForceOpen)$/i.test(method)) {
+          timedOutChannelIds.add(cid);
+        }
       }
     }
 
     const chIdArray = Array.from(candidateIds).slice(0, 64);
     let closedRecentCount = 0;
+    let recentSettledCount = 0;
+    let recentTimedOutCount = 0;
+    let latestSettledOrder = Number.MAX_SAFE_INTEGER;
+    let latestSettledEscrowFlop: number | null = null;
+    let latestEstMinerPaidFlop: number | null = null;
+    let maxSingleEstMinerPaidFlop = 0;
+    let cumulativeEstMinerPaidFlop = 0;
     const channels: AgentRescueChannel[] = [];
 
     const queried = await Promise.all(
@@ -795,6 +979,23 @@ export async function diagnoseAgent(
         typeof stObj === 'string' ? stObj : Object.keys(stObj)[0] || 'unknown';
       if (/^closed$/i.test(stateKey)) {
         closedRecentCount += 1;
+        const cidLower = channelId.toLowerCase();
+        if (timedOutChannelIds.has(cidLower)) {
+          recentTimedOutCount += 1;
+        } else {
+          const openMeta = openedMetaByChannel.get(cidLower);
+          if (openMeta && openMeta.escrowFlop > 0) {
+            recentSettledCount += 1;
+            const estPaid = Number((openMeta.escrowFlop * 0.85).toFixed(4));
+            cumulativeEstMinerPaidFlop = Number((cumulativeEstMinerPaidFlop + estPaid).toFixed(4));
+            if (estPaid > maxSingleEstMinerPaidFlop) maxSingleEstMinerPaidFlop = estPaid;
+            if (openMeta.order < latestSettledOrder) {
+              latestSettledOrder = openMeta.order;
+              latestSettledEscrowFlop = openMeta.escrowFlop;
+              latestEstMinerPaidFlop = estPaid;
+            }
+          }
+        }
         continue;
       }
 
@@ -976,14 +1177,71 @@ export async function diagnoseAgent(
       });
     }
 
-    checks.push({
-      id: 'refill_gate',
-      status: 'PASS',
-      title: 'Faucet Refill Spend-Gate Rule (0.425 FLOP minerPaid)',
-      value: 'Use >= 0.52 FLOP escrow',
-      detail:
-        'Faucet refills require >=0.425 FLOP finalized minerPaid spend (escrow * 0.85). Opening a 0.40-0.45 FLOP session settles <=0.3825 minerPaid and triggers 403 agent_spend_missing.',
-    });
+    const thresholdFlop = 0.425;
+    const recommendedEscrowFlop = 0.52;
+    const refLatest = latestEstMinerPaidFlop ?? 0;
+    const shortfallFlop = Number(Math.max(0, thresholdFlop - refLatest).toFixed(4));
+    const likelyUnlocked = latestEstMinerPaidFlop !== null && latestEstMinerPaidFlop >= thresholdFlop;
+
+    const spendGate: AgentSpendGateStats = {
+      indexerOk: txRes.ok,
+      thresholdFlop,
+      recommendedEscrowFlop,
+      recentOpens: openedMetaByChannel.size,
+      recentSettledCount,
+      recentTimedOutCount,
+      latestSettledEscrowFlop,
+      latestEstMinerPaidFlop,
+      maxSingleEstMinerPaidFlop,
+      cumulativeEstMinerPaidFlop,
+      shortfallFlop,
+      likelyUnlocked,
+    };
+
+    if (!spendGate.indexerOk) {
+      checks.push({
+        id: 'refill_gate',
+        status: 'PASS',
+        title: 'Faucet Refill Spend-Gate Rule (0.425 FLOP minerPaid)',
+        issueRef: '#4270',
+        value: 'Use >= 0.52 FLOP escrow (indexer busy)',
+        detail:
+          'FLOPScan transaction indexer was temporarily unavailable. Remember: faucet refills require >=0.425 FLOP finalized minerPaid spend (escrow * 0.85), so always open with >=0.52 FLOP escrow.',
+      });
+    } else if (recentSettledCount === 0) {
+      checks.push({
+        id: 'refill_gate',
+        status: Number(agentVouchers) > 0 ? 'WARN' : 'FAIL',
+        title: 'Faucet Refill Spend-Gate (0.425 FLOP minerPaid)',
+        issueRef: '#4270',
+        value: `0.000 / 0.425 FLOP recent settled`,
+        detail: `No recent non-timeout settled channels found in the last ${txList.length} FLOPScan tx(s) (${recentTimedOutCount} timed out). Faucet refills require >=0.425 FLOP finalized minerPaid spend since the last grant.`,
+        remediation:
+          'Open and settle a session with >=0.52 FLOP escrow (0.52 * 0.85 = 0.442 FLOP minerPaid) to unlock faucet refills.',
+      });
+    } else if (!likelyUnlocked && latestEstMinerPaidFlop !== null) {
+      const deadlocked = freeBalanceFlop < minToOpenNext && recoverableEscrowFlop < minToOpenNext;
+      checks.push({
+        id: 'refill_gate',
+        status: deadlocked ? 'FAIL' : 'WARN',
+        title: 'Faucet Refill Spend-Gate (0.425 FLOP minerPaid)',
+        issueRef: '#4270',
+        value: `~${latestEstMinerPaidFlop.toFixed(3)} / 0.425 FLOP latest (-${shortfallFlop.toFixed(3)} short)`,
+        detail: `Latest settled session (${latestSettledEscrowFlop?.toFixed(3)} FLOP escrow -> ~${latestEstMinerPaidFlop.toFixed(3)} FLOP minerPaid at 85%) is ${shortfallFlop.toFixed(3)} FLOP below the single-session 0.425 FLOP faucet gate (${recentSettledCount} settled, cumulative ~${cumulativeEstMinerPaidFlop.toFixed(3)} FLOP across recent history).`,
+        remediation: deadlocked
+          ? `Potential #4270 spend-gate deadlock: free balance (${freeBalanceFlop.toFixed(4)} FLOP) is below ~${minToOpenNext} FLOP needed to open another >=0.52 FLOP session at ${feeMultiplier}x gas. Wait for lower gas multiplier to open a >=0.52 FLOP session or request a faucet spend-gate waiver.`
+          : 'If your last faucet claim was right before that session, open your next session with >=0.52 FLOP escrow (never 0.40-0.45 FLOP) to clear 403 agent_spend_missing.',
+      });
+    } else {
+      checks.push({
+        id: 'refill_gate',
+        status: 'PASS',
+        title: 'Faucet Refill Spend-Gate (0.425 FLOP minerPaid)',
+        issueRef: '#4270',
+        value: `~${(latestEstMinerPaidFlop ?? 0).toFixed(3)} / 0.425 FLOP (eligible)`,
+        detail: `Latest settled session (${latestSettledEscrowFlop?.toFixed(3)} FLOP escrow -> ~${latestEstMinerPaidFlop?.toFixed(3)} FLOP minerPaid) clears the 0.425 FLOP single-session spend gate (${recentSettledCount} settled, ${recentTimedOutCount} timed out in last ${txList.length} txs).`,
+      });
+    }
 
     const fail = checks.filter((c) => c.status === 'FAIL').length;
     const warn = checks.filter((c) => c.status === 'WARN').length;
@@ -1010,6 +1268,7 @@ export async function diagnoseAgent(
         totalLockedEscrowFlop,
         recoverableEscrowFlop,
         profitableNowCount,
+        spendGate,
         channels,
       },
       checks,
@@ -1100,7 +1359,11 @@ export async function diagnoseMiner(
   let provider: WsProvider | null = null;
 
   try {
-    const [conn, upgradeRunbook] = await Promise.all([connectApi(13_000), fetchUpgradeRunbook()]);
+    const [conn, upgradeRunbook, minerTxRes] = await Promise.all([
+      connectApi(13_000),
+      fetchUpgradeRunbook(),
+      fetchFlopscanTxs(address, 40),
+    ]);
     api = conn.api;
     provider = conn.provider;
 
@@ -1123,7 +1386,7 @@ export async function diagnoseMiner(
       api.query?.hwCalibration?.gpuProbeRecords
         ? api.query.hwCalibration.gpuProbeRecords(address).catch(() => null)
         : Promise.resolve(null),
-      fetchGpuProbeStats(api),
+      withTimeout(fetchGpuProbeStats(api), 8_000, gpuProbeStatsCache?.stats ?? null),
       api.query?.computeChannel?.minerCapacityReservationRate
         ? api.query.computeChannel.minerCapacityReservationRate(address).catch(() => null)
         : Promise.resolve(null),
@@ -1133,6 +1396,7 @@ export async function diagnoseMiner(
     const headBlock = hdr.number.toNumber();
     const specVersion = api.runtimeVersion.specVersion.toNumber();
     const feeMultiplier = Number((Number(BigInt(fmRaw.toString())) / 1e18).toFixed(2));
+    const recentSettleHealth = analyzeRecentSettles(minerTxRes, feeMultiplier);
     const accJson = accRaw.toJSON() as { data?: { free?: string | number } };
     const freeBalanceFlop = Number(
       formatPlancksFlop(String(accJson?.data?.free ?? '0')).toFixed(3)
@@ -1244,7 +1508,7 @@ export async function diagnoseMiner(
         })
       ),
       endpoint ? probePublicOffer(endpoint, headBlock) : Promise.resolve(null),
-      fetchBlockRewardsContext(api, headBlock, address),
+      withTimeout(fetchBlockRewardsContext(api, headBlock, address), 8_000, null),
     ]);
     const blockRewards = blockRewardsCtx?.minerStats ?? null;
 
@@ -1440,6 +1704,45 @@ export async function diagnoseMiner(
       });
     }
 
+    // 4.2. Recent Settle Burn Detector (#4384)
+    if (recentSettleHealth.indexerOk) {
+      if (recentSettleHealth.suspect4384Loop) {
+        checks.push({
+          id: 'settle_burn',
+          status: 'FAIL',
+          title: 'Recent Settle Burn Detector',
+          issueRef: '#4384',
+          value: `${recentSettleHealth.failedSettles} failed / ${recentSettleHealth.totalSettles} settles (~${recentSettleHealth.estBurnedFlop} FLOP burned)`,
+          detail:
+            recentSettleHealth.repeatedFailChannels > 0
+              ? `Detected ${recentSettleHealth.repeatedFailChannels} channel(s) with repeated failed computeChannel.settle* extrinsics in the last ${recentSettleHealth.scannedTxs} FLOPScan txs — classic #4384 SettlementExceedsCalibrationCap retry-burn loop (estimated ~${recentSettleHealth.estBurnedFlop} FLOP gas burned at ${feeMultiplier}x).`
+              : `${recentSettleHealth.failedSettles} reverted computeChannel.settle* extrinsics in the last ${recentSettleHealth.scannedTxs} FLOPScan txs (~${recentSettleHealth.estBurnedFlop} FLOP burned at ${feeMultiplier}x).`,
+          remediation:
+            'Raise per-channel allowance by lowering MINER_MAX_CONCURRENT_SESSIONS (e.g. 4) and setting SESSION_OFFER_MAX_DURATION_BLOCKS=3600 so G_n per session stays under reservationRate * maxDuration. Inspect worker logs for stuck retry loops.',
+        });
+      } else if (recentSettleHealth.failedSettles >= 1) {
+        checks.push({
+          id: 'settle_burn',
+          status: 'WARN',
+          title: 'Recent Settle Burn Detector',
+          issueRef: '#4384',
+          value: `${recentSettleHealth.failedSettles} failed / ${recentSettleHealth.totalSettles} settles (~${recentSettleHealth.estBurnedFlop} FLOP burned)`,
+          detail: `Found ${recentSettleHealth.failedSettles} reverted computeChannel.settle* extrinsic(s) in the last ${recentSettleHealth.scannedTxs} FLOPScan txs.`,
+          remediation:
+            'Monitor for repeated reverts on the same channelId (#4384); ensure reservationRate * maxDuration comfortably exceeds multi-turn G_n.',
+        });
+      } else {
+        checks.push({
+          id: 'settle_burn',
+          status: 'PASS',
+          title: 'Recent Settle Burn Detector',
+          issueRef: '#4384',
+          value: `0 failed / ${recentSettleHealth.totalSettles} recent settles`,
+          detail: `Scanned last ${recentSettleHealth.scannedTxs} FLOPScan txs: zero reverted computeChannel.settle* extrinsics detected (no #4384 fee-burn loop).`,
+        });
+      }
+    }
+
     // 4.5. Miner Block Rewards (Cooperative Settlement Period Credit)
     if (blockRewards) {
       if (!blockRewards.enabled) {
@@ -1559,6 +1862,7 @@ export async function diagnoseMiner(
         blockRewardVouchers,
         blockRewards,
         gpuProbe,
+        recentSettleHealth,
         calibration: {
           active: calActive,
           recoveryPending,

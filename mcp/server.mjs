@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * flop-miner-doctor MCP Server (v2.4.0) — Zero-dependency stdio Model Context Protocol server.
+ * flop-miner-doctor MCP Server (v2.5.0) — Zero-dependency stdio Model Context Protocol server.
  *
  * Exposes read-only FLOP Network Testnet miner & agent diagnostics tools to Claude Code,
  * Cursor, Antigravity, OpenClaw, and any MCP-compatible AI agent:
@@ -15,7 +15,7 @@
 import { createInterface } from 'node:readline';
 
 const SERVER_NAME = 'flop-miner-doctor';
-const SERVER_VERSION = '2.4.0';
+const SERVER_VERSION = '2.5.0';
 const PROTOCOL_VERSION = '2024-11-05';
 const API_BASE = (process.env.FLOP_DOCTOR_API_BASE || 'https://flop-miner-doctor.vercel.app').replace(/\/+$/, '');
 
@@ -23,7 +23,7 @@ const TOOLS = [
   {
     name: 'get_flop_testnet_status',
     description:
-      'Fetch live FLOP Network Testnet chain head block, runtime specVersion, transaction fee multiplier, Runtime 1.14.58 gpu-probe-v1 live TFLOP/s distribution & kappaFactor, and live MinerBlockReward period pool, active earning miners, and payout countdown.',
+      'Fetch live FLOP Network Testnet chain head block, runtime specVersion, transaction fee multiplier, Runtime 1.14.58 gpu-probe-v1 live TFLOP/s distribution & kappaFactor, and live MinerBlockReward period pool, Top-10 leaderboard, active earning miners, and payout countdown.',
     inputSchema: {
       type: 'object',
       properties: {},
@@ -33,7 +33,7 @@ const TOOLS = [
   {
     name: 'diagnose_flop_miner',
     description:
-      'Run live read-only on-chain and optional public HTTPS /session/offer diagnostics for a FLOP Network Testnet miner SS58 address. Checks Runtime 1.14.58 gpu-probe-v1 measured TFLOP/s & effective cap vs. legacy retained lease, live MinerBlockReward period cooperative G_n credit, rank, settled vouchers & estimated payout, per-slot snapshotCap, expired zombie reservation slots needing timeout(), operating-fee cushion under current gas multiplier, and silent readiness deadlocks.',
+      'Run live read-only on-chain and optional public HTTPS /session/offer diagnostics for a FLOP Network Testnet miner SS58 address. Checks Runtime 1.14.58 gpu-probe-v1 measured TFLOP/s & effective cap vs. legacy retained lease, recent #4384 failed-settle FLOP gas burn scan, live MinerBlockReward period cooperative G_n credit, rank, settled vouchers & estimated payout, per-slot snapshotCap, expired zombie reservation slots needing timeout(), operating-fee cushion under current gas multiplier, and silent readiness deadlocks.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -53,7 +53,7 @@ const TOOLS = [
   {
     name: 'diagnose_flop_agent',
     description:
-      'Run live read-only Agent Channel Rescue & Spend-Gate diagnostics for a FLOP Network Testnet agent SS58 address. Scans recent channel opens via FLOPScan + deterministic channelIdV1 derivation, queries live on-chain computeChannel.channels state, calculates exact paymentInfo() recovery fee, net P/L (escrow - fee), break-even gas multiplier, and returns copyable expireForceOpen / timeout / finalize extrinsics plus faucet spend-gate eligibility.',
+      'Run live read-only Agent Channel Rescue & Spend-Gate diagnostics for a FLOP Network Testnet agent SS58 address. Scans recent channel opens via FLOPScan + deterministic channelIdV1 derivation, queries live on-chain computeChannel.channels state, calculates exact paymentInfo() recovery fee, net P/L (escrow - fee), break-even gas multiplier, live 0.425 FLOP minerPaid spend-gate shortfall from recent settled sessions, and returns copyable expireForceOpen / timeout / finalize extrinsics.',
     inputSchema: {
       type: 'object',
       properties: {

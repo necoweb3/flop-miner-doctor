@@ -1,4 +1,4 @@
-# flop-miner-doctor (v2.4.0)
+# flop-miner-doctor (v2.5.0)
 
 > Read-only diagnostic web console, JSON API, stdio MCP server, and zero-dependency Node.js 18+ CLI for FLOP Network Testnet **miners** and **agents**.
 
@@ -10,15 +10,16 @@
 - Agent Skill: https://raw.githubusercontent.com/necoweb3/flop-miner-doctor/main/SKILL.md
 - Zero-Dependency Stdio MCP Server: `mcp/server.mjs` (exposes `get_flop_testnet_status`, `diagnose_flop_miner`, `diagnose_flop_agent`, and `get_flop_upgrade_runbook` on plain Node.js 18+)
 
-### 1. Live Testnet Summary & gpu-probe-v1 Distribution
+### 1. Live Testnet Summary, gpu-probe-v1 Distribution & Period Top-10
 `GET https://flop-miner-doctor.vercel.app/api/network`
-Returns `{ headBlock, specVersion, feeMultiplier, gpuProbeCount, gpuProbeStats: { count, kappaFactor, minTflops, medianTflops, p90Tflops, maxTflops, avgCapGnPerSec }, blockRewards: { enabled, periodIndex, nextPayoutBlock, blocksRemaining, estHoursRemaining, periodPoolFlop, totalPeriodGn, activeEarningMiners }, checkedAt }`.
+Returns `{ headBlock, specVersion, feeMultiplier, gpuProbeCount, gpuProbeStats: { count, kappaFactor, minTflops, medianTflops, p90Tflops, maxTflops, histogram }, blockRewards: { enabled, periodIndex, nextPayoutBlock, blocksRemaining, estHoursRemaining, periodPoolFlop, totalPeriodGn, activeEarningMiners, topMiners }, checkedAt }`.
 
-### 2. Full Miner On-Chain + gpu-probe-v1 + Block Rewards + Endpoint Diagnostics
+### 2. Full Miner On-Chain + #4384 Burn + gpu-probe-v1 + Block Rewards + Endpoint Diagnostics
 `GET https://flop-miner-doctor.vercel.app/api/diagnose?miner=<SS58>&endpoint=<OPTIONAL_HTTPS_URL>`
 
 Returns structured JSON:
 - `verdict`: `"HEALTHY" | "DEGRADED" | "CRITICAL"`
+- `miner.recentSettleHealth`: live scan of last 40 FLOPScan txs (`failedSettles`, `totalSettles`, `repeatedFailChannels`, `estBurnedFlop`, `suspect4384Loop`) to catch `#4384` `SettlementExceedsCalibrationCap` fee-burn loops
 - `miner.gpuProbe`: Runtime `1.14.58` `gpu-probe-v1` measured `measuredTflops`, `effectiveCapGnPerSec`, `limitingFactor`, `deviceCount`, `worstRowErrorPpm`, `mode`, `acceptedAtBlock` (or `probed: false` for legacy retained caps)
 - `miner.blockRewards`: live `periodIndex`, `creditedGn`, `rank`, `activeEarningMiners`, `sharePct`, `estPayoutFlop`, `estPayoutVouchers`, `nextPayoutBlock`, `estHoursRemaining` (+ `miner.blockRewardVouchers` settled balance)
 - `miner.calibration`: active status, version, assuranceTier, total `capGflopsPerSec`, expiry block, estimated days left, `recoveryPending`
@@ -39,7 +40,8 @@ Returns structured JSON:
   - `breakEvenMultiplier`: exact gas multiplier below which recovery becomes net-profitable
   - `profitVerdict`: `"PROFITABLE_NOW" | "WAIT_LOWER_GAS" | "INSUFFICIENT_BALANCE" | "ACTIVE_WAIT_EXPIRY"`
   - `cliHint`: copy-ready extrinsic call string
-- `checks[]`: balance, fee-trap protection, gas multiplier, and `0.425 FLOP` `minerPaid` faucet spend-gate warnings.
+- `agent.spendGate`: live calculation from recent non-timeout settled channels (`latestSettledEscrowFlop`, `latestEstMinerPaidFlop`, `shortfallFlop`, `cumulativeEstMinerPaidFlop`, `likelyUnlocked` vs `0.425 FLOP` faucet spend gate)
+- `checks[]`: balance, fee-trap protection, gas multiplier, and live `0.425 FLOP` `minerPaid` faucet spend-gate evaluation (`#4270`).
 
 ### 4. Live Official Upgrade Runbook & `releases.json` Versions
 `GET https://flop-miner-doctor.vercel.app/api/upgrade`
