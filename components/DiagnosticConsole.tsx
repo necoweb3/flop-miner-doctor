@@ -72,6 +72,9 @@ export function DiagnosticConsole() {
         if (channelsInput.trim()) qs.set('channels', channelsInput.trim());
       }
       router.replace(`/?${qs.toString()}`, { scroll: false });
+      if (typeof window !== 'undefined' && window.scrollY > 80) {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
     },
     [router, minerInput, endpointInput, agentInput, channelsInput]
   );
@@ -202,7 +205,7 @@ export function DiagnosticConsole() {
             <div className="header-meta">
               {network ? (
                 <div className="telemetry-bar mono" title="Live FLOP Testnet RPC telemetry">
-                  <span className="telemetry-chip">
+                  <span className="telemetry-chip telemetry-chip-hide-xs">
                     <span className="status-dot pulse-dot" aria-hidden="true" />
                     <span>#{network.headBlock.toLocaleString('en-US')}</span>
                   </span>

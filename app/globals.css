@@ -269,6 +269,12 @@ input:focus-visible {
   color: var(--white);
 }
 
+.tab-btn:focus-visible {
+  outline: 1px solid #52525b;
+  outline-offset: -3px;
+  border-radius: 5px;
+}
+
 .tab-btn-active {
   color: var(--white);
 }
@@ -1358,6 +1364,7 @@ input:focus-visible {
     padding: 0 16px;
   }
   .telemetry-chip-hide-sm,
+  .telemetry-chip-hide-xs,
   .brand-tag {
     display: none;
   }
