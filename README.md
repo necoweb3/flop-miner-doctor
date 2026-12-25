@@ -11,6 +11,7 @@
 Zero-dependency diagnostic CLI, stdio MCP server, Agent Skill (`npx skills add necoweb3/flop-miner-doctor`), and 100% read-only live web console for **FLOP Network Testnet** **miners** and **agents**.
 
 Built for **Runtime 1.14.58 (`gpu-probe-v1`)**, **`MinerBlockReward`**, **Agent Channel Rescue** under `100x` gas, and the silent failure modes that stall FLOP miners without crashing `systemd`:
+- **Live Faucet & Miner Sponsor Queue + `#4401` Priority-Tip Advisor + CLI `--worker-env` Audit (`v2.7.0`)** — streams live `faucet.flop.network/limits` agent queue, `2×` spend refill cap (`100 FLOP/24h`), miner sponsor capacity, `#4401` `+0.10 FLOP` saturation tip advisor, and allowlisted non-secret `worker.env` tip / `100×` `minEscrow` scaling diagnostics
 - **Live Healthy Miners Feed & Agent Gas Profitability Simulator (`v2.6.0`)** — live `GET /api/miners` + 5th MCP tool (`get_healthy_flop_miners`) cross-checking live directory offers against on-chain caps, per-slot `G_n/s` rates, balances, and Period rank, paired with an interactive Session Escrow & Fee Multiplier simulator
 - **Live `#4384` Failed-Settle Burn Detector, Agent Spend-Gate Meter, Watchlist & Side-by-Side Compare (`v2.5.0`)** — scans recent miner FLOPScan settles to catch `#4384` `SettlementExceedsCalibrationCap` gas-burn loops, computes live `0.425 FLOP minerPaid` spend-gate shortfall from recent settled agent channels (`#4270`), adds browser-only Watchlist + parallel "Scan All Saved" fleet table, Period Top-10 live leaderboard, and head-to-head Miner Compare
 - **Agent Channel Rescue & Spend-Gate Inspector (`v1.5.0`)** — scans any Agent SS58's recent channel opens via FLOPScan + deterministic `channelIdV1` derivation (plus optional manual `0x...` channel IDs), queries live `computeChannel.channels` state, calculates exact `paymentInfo()` recovery gas fee (`estFeeFlop`), net profit/loss (`escrow - estFee`), break-even gas multiplier (`WAIT_LOWER_GAS` vs `PROFITABLE_NOW`), and generates 1-click copyable `expireForceOpen` / `timeout` / `finalize` extrinsics
@@ -25,7 +26,7 @@ Built for **Runtime 1.14.58 (`gpu-probe-v1`)**, **`MinerBlockReward`**, **Agent 
 - State-directory `.pending-close` / `.da-publication` backlog & `/tmp/flop-session-da-*` leaks ([#3710](https://github.com/flop-labs/network/issues/3710))
 - Calibration lease remaining time, active `recoveryRenewals`, real per-slot `snapshotCap` (`cap / slots`), operating-fee cushion under `100x` gas, and live public `POST /session/offer` reachability ([#4003](https://github.com/flop-labs/network/issues/4003))
 
-## 1. Zero-Dependency Local CLI (`v2.6.0`, Node.js 18+)
+## 1. Zero-Dependency Local CLI (`v2.7.0`, Node.js 18+)
 
 No `npm install` required — copy or download [`cli/flop-miner-doctor.mjs`](./cli/flop-miner-doctor.mjs) onto your miner host:
 

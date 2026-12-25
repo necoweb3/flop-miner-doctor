@@ -125,6 +125,8 @@ export function DiagnosticConsole() {
             headBlock: data.network.headBlock,
             specVersion: data.network.specVersion,
             feeMultiplier: data.network.feeMultiplier,
+            recommendedTipFlop: data.network.feeMultiplier >= 3 ? 0.1 : 0,
+            faucetStatus: prev?.faucetStatus ?? null,
             blockRewards: data.miner?.blockRewards ?? prev?.blockRewards ?? null,
             gpuProbeCount: data.network.gpuProbeCount ?? prev?.gpuProbeCount ?? null,
             gpuProbeStats: data.network.gpuProbeStats ?? prev?.gpuProbeStats ?? null,
@@ -240,6 +242,8 @@ export function DiagnosticConsole() {
             headBlock: data.network.headBlock,
             specVersion: data.network.specVersion,
             feeMultiplier: data.network.feeMultiplier,
+            recommendedTipFlop: data.network.feeMultiplier >= 3 ? 0.1 : 0,
+            faucetStatus: prev?.faucetStatus ?? null,
             blockRewards: prev?.blockRewards ?? null,
             gpuProbeCount: prev?.gpuProbeCount ?? null,
             gpuProbeStats: prev?.gpuProbeStats ?? null,
@@ -286,7 +290,7 @@ export function DiagnosticConsole() {
                 <LogoMark />
               </span>
               <span className="brand-name">flop-miner-doctor</span>
-              <span className="brand-tag mono">v2.6</span>
+              <span className="brand-tag mono">v2.7</span>
             </a>
 
             <div className="header-meta">
@@ -299,6 +303,14 @@ export function DiagnosticConsole() {
                   <span className={`telemetry-chip ${highGas ? 'telemetry-chip-warn' : ''}`}>
                     <span>{network.feeMultiplier.toFixed(1)}× gas</span>
                   </span>
+                  {network.feeMultiplier >= 3 && (
+                    <span
+                      className="telemetry-chip telemetry-chip-hide-sm"
+                      title="Substrate #4401 priority ceiling: ~0.05-0.10 FLOP tip saturates u64::MAX block priority"
+                    >
+                      <span>+0.10 tip</span>
+                    </span>
+                  )}
                   {br?.enabled && (
                     <span className="telemetry-chip telemetry-chip-hide-sm">
                       <span>P{br.periodIndex} · {br.estHoursRemaining}h</span>
@@ -443,7 +455,7 @@ export function DiagnosticConsole() {
 
         <footer className="footer">
           <div className="footer-left">
-            <span className="mono">flop-miner-doctor v2.6.0</span>
+            <span className="mono">flop-miner-doctor v2.7.0</span>
             <span className="sep">·</span>
             <span>MIT License · Unofficial FLOP Testnet utility</span>
           </div>

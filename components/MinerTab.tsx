@@ -442,6 +442,47 @@ export function MinerTab({
             </div>
           </section>
 
+          {/* Live Faucet, Miner Sponsor & #4401 Tip Control Strip */}
+          {network?.faucetStatus && (
+            <section className="control-strip mono" aria-label="Live Faucet, Sponsor and Priority Tip">
+              <div className="control-item">
+                <span className="control-k">Agent Faucet</span>
+                <span className={`tag ${network.faucetStatus.status === 'open' && network.faucetStatus.agentQueueAccepting ? 'tag-ok' : 'tag-warn'}`}>
+                  <span className={`status-dot ${network.faucetStatus.status === 'open' && network.faucetStatus.agentQueueAccepting ? '' : 'status-dot-warn'}`} />
+                  {network.faucetStatus.status.toUpperCase()}
+                </span>
+                <span className="control-v">
+                  {network.faucetStatus.agentQueueWaiting.toLocaleString('en-US')}/
+                  {network.faucetStatus.agentQueueCapacity.toLocaleString('en-US')} queue ·{' '}
+                  {network.faucetStatus.rolling24hCapFlop} FLOP/24h
+                </span>
+              </div>
+
+              <div className="control-item">
+                <span className="control-k">Miner Sponsor</span>
+                <span className={`tag ${network.faucetStatus.minerSponsorStatus === 'open' ? 'tag-ok' : 'tag-warn'}`}>
+                  <span className={`status-dot ${network.faucetStatus.minerSponsorStatus === 'open' ? '' : 'status-dot-warn'}`} />
+                  {network.faucetStatus.minerSponsorStatus === 'open' ? 'OPEN' : 'FULL'}
+                </span>
+                <span className="control-v">
+                  {network.faucetStatus.minerSponsorUncalibrated}/
+                  {network.faucetStatus.minerSponsorMaxUncalibrated} uncal ·{' '}
+                  {formatCompactGn(network.faucetStatus.minerSponsorFreePositions)} free
+                </span>
+              </div>
+
+              <div className="control-item">
+                <span className="control-k">Priority Tip (#4401)</span>
+                <span className="control-v" style={{ color: 'var(--white)' }}>
+                  {network.feeMultiplier >= 3 ? '+0.10 FLOP' : '0 FLOP'}
+                </span>
+                <span className="control-v">
+                  {network.feeMultiplier >= 3 ? 'saturates u64::MAX' : 'low congestion'}
+                </span>
+              </div>
+            </section>
+          )}
+
           {/* Live Period Top-10 Leaderboard */}
           {topMiners.length > 0 && network?.blockRewards && (
             <section className="panel" aria-label="Live Period Top 10 Leaderboard">

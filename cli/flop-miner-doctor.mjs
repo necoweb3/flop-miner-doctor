@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * flop-miner-doctor v2.6.0 — Zero-dependency diagnostic & safe remediation CLI
+ * flop-miner-doctor v2.7.0 — Zero-dependency diagnostic & safe remediation CLI
  * for FLOP Network Testnet miners.
  *
  * Read-only by default. Optional opt-in flags:
@@ -17,7 +17,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameS
 import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const VERSION = '2.6.0';
+const VERSION = '2.7.0';
 const DEFAULT_API_BASE = 'https://flop-miner-doctor.vercel.app';
 const DEFAULT_RPCS = [
   'https://flop-testnet-rpc.publicnode.com',
@@ -31,6 +31,7 @@ function parseArgs(argv) {
     backendUrl: process.env.FLOP_BACKEND_URL || 'http://127.0.0.1:18000',
     backendKey: process.env.INFERENCE_API_KEY || '',
     backendEnvFile: process.env.FLOP_BACKEND_ENV_FILE || '',
+    workerEnvFile: process.env.FLOP_WORKER_ENV_FILE || '',
     authTokenFile: process.env.FLOP_AUTH_TOKEN_FILE || '',
     endpoint: process.env.FLOP_PUBLIC_ENDPOINT || '',
     service: process.env.FLOP_WORKER_SERVICE || '',
@@ -61,6 +62,7 @@ function parseArgs(argv) {
     else if (k === '--backend-url') { args.backendUrl = next(); args.hasBackendUrl = true; }
     else if (k === '--backend-key') args.backendKey = next();
     else if (k === '--backend-env') args.backendEnvFile = next();
+    else if (k === '--worker-env') args.workerEnvFile = next();
     else if (k === '--auth-token-file') args.authTokenFile = next();
     else if (k === '--endpoint') args.endpoint = next();
     else if (k === '--service' || k === '--worker-service') args.service = next();
@@ -88,6 +90,7 @@ OPTIONS:
   --backend-url <url>        Local vLLM TOPLOC backend URL (default: http://127.0.0.1:18000)
   --backend-key <key>        Optional INFERENCE_API_KEY bearer token for backend /health
   --backend-env <path>       Optional backend.env file to read INFERENCE_API_KEY safely
+  --worker-env <path>        Optional worker.env file to audit MINER_TX_TIP_RAW & SESSION_OFFER_* (never reads keys)
   --auth-token-file <path>   Path to .session-auth-token for /internal/signer-fence
   --endpoint <url>           Public HTTPS miner endpoint to probe POST /session/offer
   --service <unit>           systemd unit name for miner-worker (e.g. flop-miner.service)
@@ -891,6 +894,58 @@ async function runDiagnostics(opts) {
             br.creditedGn === 0 ? 'Only cooperative settlements earn MinerBlockReward; verify DA submit and cooperative close completion.' : ''
           );
         }
+      }
+    } catch {}
+  }
+
+  // Optional read-only worker.env economics & #4401 priority-tip check (strictly allowlisted non-secret keys only!)
+  const candidateWorkerEnv = opts.workerEnvFile || (opts.stateDir ? join(dirname(opts.stateDir), 'worker.env') : '');
+  if (candidateWorkerEnv && existsSync(candidateWorkerEnv)) {
+    try {
+      const rawLines = readFileSync(candidateWorkerEnv, 'utf8').split(/\r?\n/);
+      const safeEnv = {};
+      const ALLOW = new Set([
+        'MINER_TX_TIP_RAW',
+        'SESSION_OFFER_MIN_ESCROW_FLOP',
+        'SESSION_OFFER_BASE_MINER_FEES_FLOP',
+        'SESSION_OFFER_FEE_COVERAGE_MULTIPLE',
+        'SESSION_OFFER_MAX_TURNS',
+        'SESSION_OFFER_MAX_DURATION_BLOCKS',
+      ]);
+      for (const line of rawLines) {
+        const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/.exec(line);
+        if (m && ALLOW.has(m[1])) safeEnv[m[1]] = m[2].replace(/^['"]|['"]$/g, '').trim();
+      }
+      const tipRaw = safeEnv.MINER_TX_TIP_RAW && /^\d+$/.test(safeEnv.MINER_TX_TIP_RAW)
+        ? BigInt(safeEnv.MINER_TX_TIP_RAW)
+        : 0n;
+      const tipFlop = Number(tipRaw / 10n ** 15n) / 1000;
+      const lowTip = tipFlop < 0.05;
+      add(
+        'worker_tx_tip',
+        lowTip ? 'WARN' : 'PASS',
+        'Worker Priority Tip Policy (#4401 / #2952)',
+        '#4401',
+        tipRaw > 0n ? `${tipFlop.toFixed(3)} FLOP` : 'UNSET (0 FLOP)',
+        lowTip
+          ? `Read ${candidateWorkerEnv}: MINER_TX_TIP_RAW is below 0.05 FLOP. Under congested blocks, untipped registerSessionEvidence/settle txs often expire in mempool; ~0.05-0.12 FLOP already saturates u64::MAX block priority.`
+          : `Read ${candidateWorkerEnv}: MINER_TX_TIP_RAW=${tipFlop.toFixed(3)} FLOP clears the ~0.05 FLOP u64::MAX priority ceiling without overpaying.`,
+        lowTip ? 'Set MINER_TX_TIP_RAW=100000000000000000 (0.10 FLOP) in worker.env if your worker build supports priority tips.' : ''
+      );
+      const baseFees = safeEnv.SESSION_OFFER_BASE_MINER_FEES_FLOP ? Number(safeEnv.SESSION_OFFER_BASE_MINER_FEES_FLOP) : 0.05;
+      const covMult = safeEnv.SESSION_OFFER_FEE_COVERAGE_MULTIPLE ? Number(safeEnv.SESSION_OFFER_FEE_COVERAGE_MULTIPLE) : 2;
+      const autoEscAt100x = Number((baseFees * covMult * 100).toFixed(2));
+      const cfgMinEsc = safeEnv.SESSION_OFFER_MIN_ESCROW_FLOP ? Number(safeEnv.SESSION_OFFER_MIN_ESCROW_FLOP) : 0.5;
+      if (autoEscAt100x >= 8 && cfgMinEsc < 5) {
+        add(
+          'worker_offer_scaling',
+          'WARN',
+          'Dynamic 100x minEscrow Auto-Scaling',
+          '#4486',
+          `~${autoEscAt100x} FLOP at 100x (cfg=${cfgMinEsc})`,
+          `Even though SESSION_OFFER_MIN_ESCROW_FLOP=${cfgMinEsc}, default/configured baseMinerFees (${baseFees}) * feeCoverageMultiple (${covMult}) scales signed offers to ~${autoEscAt100x} FLOP at 100x gas.`,
+          'If your miner is starved for jobs at 100x gas, explicitly tune SESSION_OFFER_BASE_MINER_FEES_FLOP and SESSION_OFFER_FEE_COVERAGE_MULTIPLE (only if your ops balance can cover fees).'
+        );
       }
     } catch {}
   }

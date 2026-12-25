@@ -3,7 +3,7 @@
   "serverInfo": {
     "name": "flop-miner-doctor",
     "title": "FLOP Testnet Miner & Agent Diagnostics",
-    "version": "2.6.0",
+    "version": "2.7.0",
     "description": "Zero-dependency, 100% read-only MCP server and diagnostic JSON API for FLOP Network Testnet GPU miners and AI agents (gpu-probe-v1, #4384 settle-burn detection, MinerBlockReward rank/payout, and paymentInfo() agent channel rescue)."
   },
   "websiteUrl": "https://flop-miner-doctor.vercel.app",

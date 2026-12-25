@@ -1,4 +1,4 @@
-# flop-miner-doctor (v2.6.0)
+# flop-miner-doctor (v2.7.0)
 
 > Read-only diagnostic web console, JSON API, stdio MCP server, and zero-dependency Node.js 18+ CLI for FLOP Network Testnet **miners** and **agents**.
 
@@ -12,9 +12,9 @@
 - Agent Skill (`npx skills add necoweb3/flop-miner-doctor`): https://raw.githubusercontent.com/necoweb3/flop-miner-doctor/main/skills/flop-miner-doctor/SKILL.md
 - Zero-Dependency Stdio MCP Server: `mcp/server.mjs` (exposes `get_flop_testnet_status`, `diagnose_flop_miner`, `diagnose_flop_agent`, `get_healthy_flop_miners`, and `get_flop_upgrade_runbook` on plain Node.js 18+)
 
-### 1. Live Testnet Summary, gpu-probe-v1 Distribution & Period Top-10
+### 1. Live Testnet Summary, Faucet/Sponsor Queue, #4401 Tip Advisor, gpu-probe-v1 & Period Top-10
 `GET https://flop-miner-doctor.vercel.app/api/network`
-Returns `{ headBlock, specVersion, feeMultiplier, gpuProbeCount, gpuProbeStats: { count, kappaFactor, minTflops, medianTflops, p90Tflops, maxTflops, histogram }, blockRewards: { enabled, periodIndex, nextPayoutBlock, blocksRemaining, estHoursRemaining, periodPoolFlop, totalPeriodGn, activeEarningMiners, topMiners }, checkedAt }`.
+Returns `{ headBlock, specVersion, feeMultiplier, recommendedTipFlop, faucetStatus: { status, agentQueueWaiting, agentQueueCapacity, rolling24hCapFlop, refillSpendMultiplier, minerSponsorStatus, minerSponsorFreePositions }, gpuProbeCount, gpuProbeStats, blockRewards: { ..., topMiners }, checkedAt }`.
 
 ### 2. Full Miner On-Chain + #4384 Burn + gpu-probe-v1 + Block Rewards + Endpoint Diagnostics
 `GET https://flop-miner-doctor.vercel.app/api/diagnose?miner=<SS58>&endpoint=<OPTIONAL_HTTPS_URL>`

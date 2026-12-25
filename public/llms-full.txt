@@ -1,4 +1,4 @@
-# flop-miner-doctor — Full AI Agent Reference & FLOP Testnet Troubleshooting Index (v2.6.0)
+# flop-miner-doctor — Full AI Agent Reference & FLOP Testnet Troubleshooting Index (v2.7.0)
 
 > Canonical URL: https://flop-miner-doctor.vercel.app/
 > Repository: https://github.com/necoweb3/flop-miner-doctor

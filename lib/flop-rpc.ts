@@ -109,6 +109,22 @@ export interface TopPeriodMiner {
   estPayoutFlop: number;
 }
 
+export interface FaucetStatusSummary {
+  status: string;
+  agentQueueWaiting: number;
+  agentQueueCapacity: number;
+  agentQueueAccepting: boolean;
+  agentGrantFlop: number;
+  agentRefillFlop: number;
+  rolling24hCapFlop: number;
+  refillSpendMultiplier: number;
+  minimumRefillSpendFlop: number;
+  minerSponsorStatus: string;
+  minerSponsorFreePositions: number;
+  minerSponsorUncalibrated: number;
+  minerSponsorMaxUncalibrated: number;
+}
+
 export interface HealthyMinerEntry {
   address: string;
   name: string | null;
@@ -512,6 +528,46 @@ const GPU_PROBE_COUNT_TTL_MS = 60_000;
 let healthyMinersCache: { fetchedAt: number; data: HealthyMinersResponse } | null = null;
 const HEALTHY_MINERS_TTL_MS = 45_000;
 
+let faucetLimitsCache: { fetchedAt: number; data: FaucetStatusSummary } | null = null;
+const FAUCET_LIMITS_TTL_MS = 30_000;
+
+export function recommendedTipForMultiplier(feeMultiplier: number): number {
+  return feeMultiplier >= 3 ? 0.1 : 0;
+}
+
+async function fetchFaucetStatus(): Promise<FaucetStatusSummary | null> {
+  if (faucetLimitsCache && Date.now() - faucetLimitsCache.fetchedAt < FAUCET_LIMITS_TTL_MS) {
+    return faucetLimitsCache.data;
+  }
+  try {
+    const res = await fetch('https://faucet.flop.network/limits', {
+      signal: AbortSignal.timeout(3_500),
+      headers: { accept: 'application/json' },
+    });
+    if (!res.ok) return faucetLimitsCache?.data ?? null;
+    const j = (await res.json()) as Record<string, any>;
+    const data: FaucetStatusSummary = {
+      status: String(j?.faucet?.status ?? 'unknown'),
+      agentQueueWaiting: Number(j?.faucet?.agent?.queue?.waiting ?? 0),
+      agentQueueCapacity: Number(j?.faucet?.agent?.queue?.capacity ?? 0),
+      agentQueueAccepting: Boolean(j?.faucet?.agent?.queue?.accepting ?? false),
+      agentGrantFlop: Number(j?.faucet?.agent?.grantFlop ?? 5),
+      agentRefillFlop: Number(j?.faucet?.agent?.refillFlop ?? 10),
+      rolling24hCapFlop: Number(j?.faucet?.agent?.rolling24HourCapFlop ?? 100),
+      refillSpendMultiplier: Number(j?.faucet?.agent?.refillSpendMultiplier ?? 2),
+      minimumRefillSpendFlop: Number(j?.faucet?.agent?.minimumRefillSpendFlop ?? 0.425),
+      minerSponsorStatus: String(j?.sponsor?.miner?.status ?? 'unknown'),
+      minerSponsorFreePositions: Number(j?.sponsor?.miner?.automatic?.freePositions ?? 0),
+      minerSponsorUncalibrated: Number(j?.sponsor?.miner?.automatic?.uncalibrated ?? 0),
+      minerSponsorMaxUncalibrated: Number(j?.sponsor?.miner?.automatic?.max ?? 200),
+    };
+    faucetLimitsCache = { fetchedAt: Date.now(), data };
+    return data;
+  } catch {
+    return faucetLimitsCache?.data ?? null;
+  }
+}
+
 async function fetchGpuProbeStats(api: ApiPromise): Promise<GpuProbeNetworkStats | null> {
   if (!api.query?.hwCalibration?.gpuProbeRecords?.entries) return null;
   if (gpuProbeStatsCache && Date.now() - gpuProbeStatsCache.fetchedAt < GPU_PROBE_COUNT_TTL_MS) {
@@ -831,7 +887,11 @@ export async function fetchNetworkSummary() {
   let api: ApiPromise | null = null;
   let provider: WsProvider | null = null;
   try {
-    const [conn, upgradeRunbook] = await Promise.all([connectApi(10_000), fetchUpgradeRunbook()]);
+    const [conn, upgradeRunbook, faucetStatus] = await Promise.all([
+      connectApi(10_000),
+      fetchUpgradeRunbook(),
+      fetchFaucetStatus(),
+    ]);
     api = conn.api;
     provider = conn.provider;
     const [hdr, fm] = await Promise.all([
@@ -839,6 +899,7 @@ export async function fetchNetworkSummary() {
       api.query.transactionPayment.nextFeeMultiplier(),
     ]);
     const headBlock = hdr.number.toNumber();
+    const feeMultiplier = Number((Number(BigInt(fm.toString())) / 1e18).toFixed(2));
     const [br, gpuProbeStats] = await Promise.all([
       withTimeout(fetchBlockRewardsContext(api, headBlock), 8_000, null),
       withTimeout(fetchGpuProbeStats(api), 8_000, gpuProbeStatsCache?.stats ?? null),
@@ -846,7 +907,9 @@ export async function fetchNetworkSummary() {
     return {
       headBlock,
       specVersion: api.runtimeVersion.specVersion.toNumber(),
-      feeMultiplier: Number((Number(BigInt(fm.toString())) / 1e18).toFixed(2)),
+      feeMultiplier,
+      recommendedTipFlop: recommendedTipForMultiplier(feeMultiplier),
+      faucetStatus,
       blockRewards: br?.summary ?? null,
       gpuProbeCount: gpuProbeStats?.count ?? null,
       gpuProbeStats,

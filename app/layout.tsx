@@ -58,7 +58,7 @@ const JSON_LD = {
   name: 'flop-miner-doctor',
   applicationCategory: 'DeveloperApplication',
   operatingSystem: 'Web, Linux, macOS, Windows (Node.js 18+)',
-  softwareVersion: '2.6.0',
+  softwareVersion: '2.7.0',
   license: 'https://opensource.org/licenses/MIT',
   isAccessibleForFree: true,
   url: 'https://flop-miner-doctor.vercel.app',

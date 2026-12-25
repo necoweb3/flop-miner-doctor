@@ -1,6 +1,7 @@
 import type {
   AgentDiagnosticReport,
   CheckStatus,
+  FaucetStatusSummary,
   GpuProbeNetworkStats,
   MinerDiagnosticReport,
   NetworkBlockRewardsSummary,
@@ -20,6 +21,8 @@ export interface NetworkSummary {
   headBlock: number;
   specVersion: number;
   feeMultiplier: number;
+  recommendedTipFlop?: number;
+  faucetStatus?: FaucetStatusSummary | null;
   blockRewards?: NetworkBlockRewardsSummary | null;
   gpuProbeCount?: number | null;
   gpuProbeStats?: GpuProbeNetworkStats | null;

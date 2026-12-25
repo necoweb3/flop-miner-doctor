@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * flop-miner-doctor MCP Server (v2.6.0) — Zero-dependency stdio Model Context Protocol server.
+ * flop-miner-doctor MCP Server (v2.7.0) — Zero-dependency stdio Model Context Protocol server.
  *
  * Exposes read-only FLOP Network Testnet miner & agent diagnostics tools to Claude Code,
  * Cursor, Antigravity, OpenClaw, and any MCP-compatible AI agent:
@@ -16,7 +16,7 @@
 import { createInterface } from 'node:readline';
 
 const SERVER_NAME = 'flop-miner-doctor';
-const SERVER_VERSION = '2.6.0';
+const SERVER_VERSION = '2.7.0';
 const PROTOCOL_VERSION = '2024-11-05';
 const API_BASE = (process.env.FLOP_DOCTOR_API_BASE || 'https://flop-miner-doctor.vercel.app').replace(/\/+$/, '');
 
@@ -24,7 +24,7 @@ const TOOLS = [
   {
     name: 'get_flop_testnet_status',
     description:
-      'Fetch live FLOP Network Testnet chain head block, runtime specVersion, transaction fee multiplier, Runtime 1.14.58 gpu-probe-v1 live TFLOP/s distribution & kappaFactor, and live MinerBlockReward period pool, Top-10 leaderboard, active earning miners, and payout countdown.',
+      'Fetch live FLOP Network Testnet chain head block, runtime specVersion, transaction fee multiplier, #4401 priority-saturation tip advice, live Agent Faucet queue & Miner Sponsor status, Runtime 1.14.58 gpu-probe-v1 live TFLOP/s distribution & kappaFactor, and live MinerBlockReward period pool, Top-10 leaderboard, active earning miners, and payout countdown.',
     inputSchema: {
       type: 'object',
       properties: {},

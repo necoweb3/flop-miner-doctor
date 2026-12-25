@@ -116,16 +116,18 @@ export function AgentTab({
     (addr) => !savedAgents.some((s) => s.address === addr)
   );
 
-  // Agent Gas & Spend-Gate Calculator Math
+  // Agent Gas, #4401 Priority Tip & Spend-Gate Calculator Math
   const escrowVal = Math.max(0.05, Math.min(200, Number(escrowInput) || 0.52));
+  const simTipFlop = effectiveGasMul >= 3 ? 0.1 : 0;
   const openGasFlop = Number((effectiveGasMul * 0.012).toFixed(3));
-  const timeoutGasFlop = Number((effectiveGasMul * 0.0138).toFixed(3));
-  const totalCostFlop = Number((escrowVal + openGasFlop).toFixed(3));
-  const gasOverheadPct = totalCostFlop > 0 ? Math.round((openGasFlop / totalCostFlop) * 100) : 0;
+  const totalOpenFeeFlop = Number((openGasFlop + simTipFlop).toFixed(3));
+  const timeoutGasFlop = Number((effectiveGasMul * 0.0138 + simTipFlop).toFixed(3));
+  const totalCostFlop = Number((escrowVal + totalOpenFeeFlop).toFixed(3));
+  const gasOverheadPct = totalCostFlop > 0 ? Math.round((totalOpenFeeFlop / totalCostFlop) * 100) : 0;
   const estMinerPaid = Number((escrowVal * 0.85).toFixed(3));
   const clearsGate = estMinerPaid >= 0.425;
   const gateDiff = Number(Math.max(0, 0.425 - estMinerPaid).toFixed(3));
-  const timeoutBreakEven = Math.max(1, Math.floor(((escrowVal - 0.05) / 0.0138) * 10) / 10);
+  const timeoutBreakEven = Math.max(1, Math.floor(((escrowVal - simTipFlop - 0.05) / 0.0138) * 10) / 10);
   const timeoutUnderwater = timeoutGasFlop >= escrowVal - 0.05;
   const sessionsPer20Flop = totalCostFlop > 0 ? Math.floor(20 / totalCostFlop) : 0;
 
@@ -598,6 +600,43 @@ export function AgentTab({
         </>
       )}
 
+      {/* Live Faucet Queue & Priority Tip Strip */}
+      {network?.faucetStatus && (
+        <section className="control-strip mono" aria-label="Live Agent Faucet status">
+          <div className="control-item">
+            <span className="control-k">Agent Faucet</span>
+            <span className={`tag ${network.faucetStatus.status === 'open' && network.faucetStatus.agentQueueAccepting ? 'tag-ok' : 'tag-warn'}`}>
+              <span className={`status-dot ${network.faucetStatus.status === 'open' && network.faucetStatus.agentQueueAccepting ? '' : 'status-dot-warn'}`} />
+              {network.faucetStatus.status.toUpperCase()}
+            </span>
+            <span className="control-v">
+              Queue {network.faucetStatus.agentQueueWaiting.toLocaleString('en-US')}/
+              {network.faucetStatus.agentQueueCapacity.toLocaleString('en-US')}
+            </span>
+          </div>
+
+          <div className="control-item">
+            <span className="control-k">Refill Rules</span>
+            <span className="control-v" style={{ color: 'var(--white)' }}>
+              {network.faucetStatus.refillSpendMultiplier}× spend
+            </span>
+            <span className="control-v">
+              up to {network.faucetStatus.rolling24hCapFlop} FLOP/24h (min {network.faucetStatus.minimumRefillSpendFlop} FLOP)
+            </span>
+          </div>
+
+          <div className="control-item">
+            <span className="control-k">Priority Tip (#4401)</span>
+            <span className="control-v" style={{ color: 'var(--white)' }}>
+              {liveFeeMul >= 3 ? '+0.10 FLOP' : '0 FLOP'}
+            </span>
+            <span className="control-v">
+              {liveFeeMul >= 3 ? 'prevents pool drops' : 'no tip needed'}
+            </span>
+          </div>
+        </section>
+      )}
+
       {/* Interactive Agent Gas & Escrow Profitability Simulator */}
       <section className="panel" aria-label="Agent gas and escrow profitability calculator">
         <div className="panel-head">
@@ -623,6 +662,13 @@ export function AgentTab({
               onClick={() => setSimGasMul(5)}
             >
               5×
+            </button>
+            <button
+              type="button"
+              className={`btn btn-xs ${simGasMul === 1 ? 'btn-subtle' : ''}`}
+              onClick={() => setSimGasMul(1)}
+            >
+              1×
             </button>
           </div>
         </div>
@@ -665,7 +711,7 @@ export function AgentTab({
                   Fee Multiplier ({simGasMul === null ? 'Live RPC' : 'Simulated'})
                 </label>
                 <span className="mono" style={{ fontSize: '12px', color: 'var(--white)' }}>
-                  {effectiveGasMul.toFixed(1)}× (~{openGasFlop} FLOP open)
+                  {effectiveGasMul.toFixed(1)}× (~{openGasFlop} + {simTipFlop.toFixed(2)} tip)
                 </span>
               </div>
               <input
@@ -695,7 +741,7 @@ export function AgentTab({
                 <span className="metric-unit"> FLOP</span>
               </span>
               <span className={`metric-sub mono ${gasOverheadPct >= 50 ? 'sub-warn' : ''}`}>
-                {gasOverheadPct}% gas overhead (~{openGasFlop} FLOP)
+                {gasOverheadPct}% overhead (~{totalOpenFeeFlop} FLOP fee+tip)
               </span>
             </div>
 

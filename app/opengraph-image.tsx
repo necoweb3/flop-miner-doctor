@@ -109,7 +109,7 @@ export default function OpenGraphImage() {
                   backgroundColor: '#14141a',
                 }}
               >
-                v2.6
+                v2.7
               </span>
             </div>
           </div>
