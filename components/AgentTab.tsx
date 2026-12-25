@@ -52,7 +52,7 @@ interface AgentTabProps {
   onRemoveSaved: (addr: string) => void;
 }
 
-type MinerFilter = 'all' | 'faucet' | 'mid' | 'big';
+type MinerFilter = 'all' | 'affordable' | 'free' | 'big';
 
 const ESCROW_PRESETS = ['0.52', '1.0', '2.5', '5.0'];
 
@@ -131,11 +131,11 @@ export function AgentTab({
 
   const filteredMiners = useMemo(() => {
     const list = market?.miners ?? [];
-    if (minerFilter === 'faucet') {
-      return list.filter((m) => m.minEscrowFlop !== null && m.minEscrowFlop <= 2.5);
+    if (minerFilter === 'affordable') {
+      return list.filter((m) => m.minEscrowFlop !== null && m.minEscrowFlop <= 10);
     }
-    if (minerFilter === 'mid') {
-      return list.filter((m) => m.minEscrowFlop !== null && m.minEscrowFlop <= 5.5);
+    if (minerFilter === 'free') {
+      return list.filter((m) => m.freeSlots !== null && m.freeSlots > 0);
     }
     if (minerFilter === 'big') {
       return list.filter((m) => Boolean(m.model && /14b|32b|35b|27b|30b|deepseek/i.test(m.model)));
@@ -751,8 +751,8 @@ export function AgentTab({
             {(
               [
                 ['all', 'All'],
-                ['faucet', '<= 2.5 FLOP'],
-                ['mid', '<= 5.5 FLOP'],
+                ['affordable', '<= 10 FLOP'],
+                ['free', 'Free Slots'],
                 ['big', '14B+ Models'],
               ] as const
             ).map(([k, label]) => (

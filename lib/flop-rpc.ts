@@ -2009,22 +2009,32 @@ export async function fetchHealthyMiners(): Promise<HealthyMinersResponse> {
 
     let selected: DirCandidate[] = [];
     if (parsedDir.length > 0) {
-      const affordable = parsedDir
-        .filter((d) => d.minEscrowFlop !== null && d.minEscrowFlop <= 5.5)
+      const lowestEscrow = parsedDir
+        .filter((d) => d.minEscrowFlop !== null && d.minEscrowFlop > 0)
         .sort(
           (a, b) =>
-            Number((b.freeSlots ?? 0) > 0) - Number((a.freeSlots ?? 0) > 0) ||
-            b.dirCap - a.dirCap ||
-            (a.latencyMs ?? 9999) - (b.latencyMs ?? 9999)
-        );
-      const flagship = parsedDir
-        .filter((d) => d.minEscrowFlop === null || d.minEscrowFlop > 5.5)
-        .sort(
-          (a, b) =>
+            (a.minEscrowFlop ?? 999) - (b.minEscrowFlop ?? 999) ||
             Number((b.freeSlots ?? 0) > 0) - Number((a.freeSlots ?? 0) > 0) ||
             b.dirCap - a.dirCap
         );
-      selected = [...affordable.slice(0, 18), ...flagship.slice(0, 6)];
+      const withFreeSlots = parsedDir
+        .filter((d) => (d.freeSlots ?? 0) > 0)
+        .sort(
+          (a, b) =>
+            (a.minEscrowFlop ?? 999) - (b.minEscrowFlop ?? 999) ||
+            b.dirCap - a.dirCap
+        );
+      const picked = new Map<string, DirCandidate>();
+      for (const d of lowestEscrow.slice(0, 12)) picked.set(d.address, d);
+      for (const d of withFreeSlots) {
+        if (picked.size >= 20) break;
+        picked.set(d.address, d);
+      }
+      for (const d of parsedDir) {
+        if (picked.size >= 20) break;
+        picked.set(d.address, d);
+      }
+      selected = Array.from(picked.values());
     } else if (snap && snap.rows.length > 0) {
       selected = snap.rows.slice(0, 20).map((r) => ({
         address: r.miner,
