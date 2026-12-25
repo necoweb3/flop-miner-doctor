@@ -1841,6 +1841,41 @@ export async function diagnoseMiner(
           detail: `Signed offer active · maxTurns=${offerProbe.maxTurns}, maxDuration=${offerProbe.maxDuration} blks, expiry ${offerProbe.expiryDelta !== null ? `+${offerProbe.expiryDelta} blks` : 'n/a'}.`,
           remediation: expWarn ? 'Offer expiry is close to chain head; check local RPC sync.' : undefined,
         });
+
+        // 5.2. Offer Competitiveness & Agent Demand Check (prevents silent "online but 0 jobs")
+        const demandFlags: string[] = [];
+        const minEscNum = offerProbe.minEscrowFlop !== null ? Number(offerProbe.minEscrowFlop) : null;
+        if (minEscNum !== null && Number.isFinite(minEscNum) && minEscNum >= 8) {
+          demandFlags.push(`minEscrow ${minEscNum.toFixed(1)} FLOP filters out most 0.52–5 FLOP agents`);
+        }
+        if (offerProbe.maxTurns !== null && offerProbe.maxTurns < 12) {
+          demandFlags.push(`maxTurns=${offerProbe.maxTurns} (<12 skipped by multi-turn agents)`);
+        }
+        if (offerProbe.maxDuration !== null && offerProbe.maxDuration < 2400) {
+          demandFlags.push(`maxDuration=${offerProbe.maxDuration} blks (agents prefer 3600 blks)`);
+        }
+        if (offerProbe.latencyMs >= 2500) {
+          demandFlags.push(`slow offer latency (${offerProbe.latencyMs} ms)`);
+        }
+        if (demandFlags.length > 0) {
+          checks.push({
+            id: 'offer_demand',
+            status: 'WARN',
+            title: 'Offer Competitiveness & Agent Demand',
+            value: `${demandFlags.length} bottleneck${demandFlags.length > 1 ? 's' : ''} (${offerProbe.minEscrowFlop} FLOP · ${offerProbe.maxTurns ?? '?'} turns)`,
+            detail: `Your endpoint is reachable, but agents may skip it: ${demandFlags.join('; ')}.`,
+            remediation:
+              'For steady job flow, set SESSION_OFFER_MAX_TURNS=64, SESSION_OFFER_MAX_DURATION_BLOCKS=3600, keep SESSION_OFFER_MIN_ESCROW_FLOP competitive (e.g. 0.50–3.0 FLOP for small/mid models), and check reverse-proxy latency if >2.5s.',
+          });
+        } else {
+          checks.push({
+            id: 'offer_demand',
+            status: 'PASS',
+            title: 'Offer Competitiveness & Agent Demand',
+            value: `Competitive · ${offerProbe.minEscrowFlop} FLOP · ${offerProbe.maxTurns ?? '?'} turns · ${offerProbe.maxDuration ?? '?'} blks`,
+            detail: `Offer parameters and latency (${offerProbe.latencyMs} ms) match what modern multi-turn FLOP Testnet agents look for.`,
+          });
+        }
       } else if (offerProbe.capacityFull) {
         checks.push({
           id: 'offer_probe',
