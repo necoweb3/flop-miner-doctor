@@ -604,34 +604,34 @@ export function AgentTab({
       {network?.faucetStatus && (
         <section className="control-strip mono" aria-label="Live Agent Faucet status">
           <div className="control-item">
-            <span className="control-k">Agent Faucet</span>
+            <span className="control-k">Faucet</span>
             <span className={`tag ${network.faucetStatus.status === 'open' && network.faucetStatus.agentQueueAccepting ? 'tag-ok' : 'tag-warn'}`}>
               <span className={`status-dot ${network.faucetStatus.status === 'open' && network.faucetStatus.agentQueueAccepting ? '' : 'status-dot-warn'}`} />
               {network.faucetStatus.status.toUpperCase()}
             </span>
             <span className="control-v">
-              Queue {network.faucetStatus.agentQueueWaiting.toLocaleString('en-US')}/
-              {network.faucetStatus.agentQueueCapacity.toLocaleString('en-US')}
+              {network.faucetStatus.agentQueueWaiting.toLocaleString('en-US')}/
+              {network.faucetStatus.agentQueueCapacity.toLocaleString('en-US')} waiting
             </span>
           </div>
 
           <div className="control-item">
-            <span className="control-k">Refill Rules</span>
-            <span className="control-v" style={{ color: 'var(--white)' }}>
+            <span className="control-k">Refill</span>
+            <span className="control-v" style={{ color: 'var(--white)', flexShrink: 0 }}>
               {network.faucetStatus.refillSpendMultiplier}× spend
             </span>
             <span className="control-v">
-              up to {network.faucetStatus.rolling24hCapFlop} FLOP/24h (min {network.faucetStatus.minimumRefillSpendFlop} FLOP)
+              cap {network.faucetStatus.rolling24hCapFlop}/24h · min {network.faucetStatus.minimumRefillSpendFlop}
             </span>
           </div>
 
           <div className="control-item">
-            <span className="control-k">Priority Tip (#4401)</span>
-            <span className="control-v" style={{ color: 'var(--white)' }}>
+            <span className="control-k">Tip (#4401)</span>
+            <span className="control-v" style={{ color: 'var(--white)', flexShrink: 0 }}>
               {liveFeeMul >= 3 ? '+0.10 FLOP' : '0 FLOP'}
             </span>
             <span className="control-v">
-              {liveFeeMul >= 3 ? 'prevents pool drops' : 'no tip needed'}
+              {liveFeeMul >= 3 ? 'avoids pool drops' : 'no tip needed'}
             </span>
           </div>
         </section>
@@ -741,7 +741,7 @@ export function AgentTab({
                 <span className="metric-unit"> FLOP</span>
               </span>
               <span className={`metric-sub mono ${gasOverheadPct >= 50 ? 'sub-warn' : ''}`}>
-                {gasOverheadPct}% overhead (~{totalOpenFeeFlop} FLOP fee+tip)
+                {gasOverheadPct}% fee (~{totalOpenFeeFlop.toFixed(2)} FLOP)
               </span>
             </div>
 

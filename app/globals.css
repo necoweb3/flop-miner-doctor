@@ -622,34 +622,43 @@ input:focus-visible {
 
 /* Compact Live Faucet, Sponsor & Tip Control Strip */
 .control-strip {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px 18px;
-  flex-wrap: wrap;
-  padding: 11px 16px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   border-radius: var(--r-panel);
   border: 1px solid var(--border);
   background: var(--surface);
-  font-size: 12px;
+  font-size: 11.5px;
+  overflow: hidden;
 }
 
 .control-item {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-right: 1px solid var(--border);
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.control-item:last-child {
+  border-right: none;
 }
 
 .control-k {
   color: var(--text-3);
   text-transform: uppercase;
-  font-size: 10.5px;
+  font-size: 10px;
   letter-spacing: 0.04em;
+  flex-shrink: 0;
 }
 
 .control-v {
   color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Form Controls */
@@ -1601,8 +1610,16 @@ input:focus-visible {
   }
   .overview-grid,
   .metric-strip,
-  .calc-results-4 {
+  .calc-results-4,
+  .control-strip {
     grid-template-columns: 1fr;
+  }
+  .control-item {
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+  .control-item:last-child {
+    border-bottom: none;
   }
   .metric-cell {
     border-right: none;
