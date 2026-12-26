@@ -238,6 +238,14 @@ export interface PickedMinerCandidate {
   };
   score: number;
   tier: 'TOP_PICK' | 'GOOD' | 'OVERPRICED';
+  reliability: {
+    onChainReservations: number;
+    expiredZombies: number;
+    zombieRatioPct: number;
+    periodCoopGn: number;
+    recentSettled: number;
+    status: 'PROVEN' | 'CLEAN' | 'TIMEOUT_RISK';
+  };
   cliCommand: string;
   signedOffer: NormalizedOfferRow['offer'];
   minerSignature: string;
@@ -253,6 +261,7 @@ export interface PickResponse {
     maxFlop: number | null;
     minTurns: number;
     minDuration: number;
+    skipTimeouts: boolean;
     limit: number;
   };
   sdkEnv: {
@@ -265,6 +274,7 @@ export interface PickResponse {
   };
   recommended: PickedMinerCandidate | null;
   picks: PickedMinerCandidate[];
+  skippedTimeoutProneCount: number;
   totalMatching: number;
 }
 
@@ -869,6 +879,7 @@ export async function pickBestMiners(params: {
   maxFlop?: number | null;
   minTurns?: number;
   minDuration?: number;
+  skipTimeouts?: boolean;
   limit?: number;
 }): Promise<PickResponse> {
   const agg = await fetchAggregatedSessionOffers();
@@ -876,11 +887,13 @@ export async function pickBestMiners(params: {
   const maxFlop = params.maxFlop != null && Number.isFinite(params.maxFlop) && params.maxFlop > 0 ? params.maxFlop : null;
   const minTurns = Math.max(1, Math.min(1024, Number(params.minTurns ?? 4) || 4));
   const minDuration = Math.max(300, Math.min(10000, Number(params.minDuration ?? 600) || 600));
+  const skipTimeouts = params.skipTimeouts !== false;
   const limit = Math.max(1, Math.min(25, Number(params.limit ?? 5) || 5));
 
   const feeMult = agg.meta.feeMultiplier;
   const recommendedTipFlop = agg.meta.recommendedTipFlop;
   const estOpenFeeFlop = Number((feeMult * 0.012).toFixed(3));
+  const headBlock = agg.meta.headBlock;
 
   const matching = agg.data.filter((r) => {
     if (!r.routable || !r.endpoint) return false;
@@ -894,6 +907,101 @@ export async function pickBestMiners(params: {
     return true;
   });
 
+  // Live on-chain reliability & expired-zombie timeout check for top candidates
+  const recentSettledByMiner = new Map<string, number>();
+  if (settlementsCache?.data?.settlements) {
+    for (const s of settlementsCache.data.settlements) {
+      if (s.miner) recentSettledByMiner.set(s.miner, (recentSettledByMiner.get(s.miner) ?? 0) + 1);
+    }
+  }
+
+  type RelInfo = PickedMinerCandidate['reliability'];
+  const relMap = new Map<string, RelInfo>();
+  const probeSet = matching.slice(0, Math.min(18, Math.max(limit * 3, 12)));
+
+  if (probeSet.length > 0) {
+    let api: ApiPromise | null = null;
+    let provider: any = null;
+    try {
+      const conn = await connectApi(7_000);
+      api = conn.api;
+      provider = conn.provider;
+      const pIdxRaw = api.query?.blockRewards?.periodIndex
+        ? await withTimeout(api.query.blockRewards.periodIndex(), 3_000, null)
+        : null;
+      const pIdx = pIdxRaw ? Number(pIdxRaw.toString()) : null;
+
+      await Promise.all(
+        probeSet.map(async (r) => {
+          const m = r.offer.miner;
+          try {
+            const [resRaw, creditRaw] = await Promise.all([
+              api!.query.computeChannel.minerCapacityReservations(m),
+              pIdx !== null && api!.query?.blockRewards?.periodCredit
+                ? api!.query.blockRewards.periodCredit(pIdx, m).catch(() => null)
+                : Promise.resolve(null),
+            ]);
+            const resArr = Array.isArray(resRaw.toJSON()) ? (resRaw.toJSON() as any[]) : [];
+            const periodCoopGn = creditRaw ? Number(creditRaw.toString() || '0') : 0;
+            const chIds = resArr
+              .map((entry) => (typeof entry === 'string' ? entry : entry?.channelId ?? entry?.[0] ?? null))
+              .filter((x): x is string => typeof x === 'string' && x.startsWith('0x'))
+              .slice(0, 8);
+
+            let expiredZombies = 0;
+            if (chIds.length > 0) {
+              const chOpts = await Promise.all(
+                chIds.map((cid) => api!.query.computeChannel.channels(cid).catch(() => null))
+              );
+              for (const opt of chOpts) {
+                if (!opt || (opt as any).isNone) continue;
+                const ch = (opt as any).unwrap().toJSON() as any;
+                const st = typeof ch?.state === 'string' ? ch.state : Object.keys(ch?.state || {})[0] || '';
+                const openedAt = Number(ch?.openedAt ?? 0);
+                const maxDur = Number(ch?.sla?.maxDuration ?? 1200);
+                if (/^open$/i.test(st) && openedAt > 0 && openedAt + maxDur < headBlock) {
+                  expiredZombies += 1;
+                }
+              }
+            }
+
+            const onChainReservations = resArr.length;
+            const zombieRatioPct =
+              chIds.length > 0 ? Math.round((expiredZombies / chIds.length) * 100) : 0;
+            const recentSettled = recentSettledByMiner.get(m) ?? 0;
+            const isTimeoutRisk =
+              expiredZombies >= 2 ||
+              (chIds.length >= 2 && zombieRatioPct >= 50) ||
+              (expiredZombies >= 1 && periodCoopGn === 0 && recentSettled === 0);
+            const status: RelInfo['status'] = isTimeoutRisk
+              ? 'TIMEOUT_RISK'
+              : periodCoopGn > 0 || recentSettled > 0
+                ? 'PROVEN'
+                : 'CLEAN';
+
+            relMap.set(m, {
+              onChainReservations,
+              expiredZombies,
+              zombieRatioPct,
+              periodCoopGn,
+              recentSettled,
+              status,
+            });
+          } catch {
+            // Leave fallback clean entry below
+          }
+        })
+      );
+    } catch {
+      // Non-fatal: fall back to directory metrics
+    } finally {
+      if (api) await api.disconnect().catch(() => {});
+      else if (provider) await provider.disconnect().catch(() => {});
+    }
+  }
+
+  let skippedTimeoutProneCount = 0;
+
   const scored: PickedMinerCandidate[] = matching
     .map((r) => {
       const escrow = r.minEscrowFlop;
@@ -903,14 +1011,21 @@ export async function pickBestMiners(params: {
       const maxPossibleVouchers = Number(escrow.toFixed(4));
       const maxVouchersPerFlop = Number((maxPossibleVouchers / Math.max(0.01, estTotalCostFlop)).toFixed(4));
 
+      const reliability: RelInfo = relMap.get(r.offer.miner) ?? {
+        onChainReservations: 0,
+        expiredZombies: 0,
+        zombieRatioPct: 0,
+        periodCoopGn: 0,
+        recentSettled: recentSettledByMiner.get(r.offer.miner) ?? 0,
+        status: 'CLEAN',
+      };
+
       let score = 0;
-      // Sweet spot under Decision #1 (unused escrow is NOT refunded):
-      // 0.50 - 2.50 FLOP escrow gives great voucher/FLOP without locking huge unrefunded FLOP
       if (escrow >= 0.5 && escrow <= 2.0) score += 35;
       else if (escrow > 2.0 && escrow <= 4.0) score += 26;
-      else if (escrow < 0.5) score += 16; // below 0.425 minerPaid spend-gate for single-session unlock
+      else if (escrow < 0.5) score += 16;
       else if (escrow <= 10.0) score += 10;
-      else score -= 18; // heavy over-escrow penalty under Decision #1
+      else score -= 18;
 
       score += modelSizeBonus(r.model_slug);
       if (r.maxDurationBlocks >= 2400) score += 18;
@@ -921,6 +1036,11 @@ export async function pickBestMiners(params: {
       if (r.latencyMs !== null && r.latencyMs <= 1500) score += 5;
       if (r.expiryDeltaBlocks >= 50) score += 4;
 
+      // On-chain reliability & timeout weighting
+      if (reliability.status === 'PROVEN' && reliability.expiredZombies === 0) score += 14;
+      if (reliability.recentSettled > 0) score += 6;
+      if (reliability.expiredZombies > 0) score -= reliability.expiredZombies * 18;
+
       const decision1Warning =
         escrow > 10
           ? `High minEscrow (${escrow} FLOP). Under Decision #1 unused escrow is NEVER refunded; unless you compute ${(maxGnByEscrow / 1e6).toFixed(0)}M G_n, excess FLOP is burned.`
@@ -929,7 +1049,7 @@ export async function pickBestMiners(params: {
             : null;
 
       const tier: PickedMinerCandidate['tier'] =
-        escrow > 10 ? 'OVERPRICED' : score >= 70 ? 'TOP_PICK' : 'GOOD';
+        escrow > 10 ? 'OVERPRICED' : score >= 75 ? 'TOP_PICK' : 'GOOD';
 
       const modelDisplay = r.model_slug || r.offer.modelHash.slice(0, 14);
       const cliCommand = `FLOP_INDEXER_URL=https://flop-miner-doctor.vercel.app flop session run --miner ${r.offer.miner} --model "${modelDisplay}" --max-flop ${escrow.toFixed(2)}`;
@@ -959,6 +1079,7 @@ export async function pickBestMiners(params: {
           maxVouchersPerFlop,
           decision1Warning,
         },
+        reliability,
         score,
         tier,
         cliCommand,
@@ -966,13 +1087,20 @@ export async function pickBestMiners(params: {
         minerSignature: r.minerSignature,
       };
     })
+    .filter((item) => {
+      if (skipTimeouts && item.reliability.status === 'TIMEOUT_RISK') {
+        skippedTimeoutProneCount += 1;
+        return false;
+      }
+      return true;
+    })
     .sort((a, b) => b.score - a.score || a.minEscrowFlop - b.minEscrowFlop || b.maxDurationBlocks - a.maxDurationBlocks);
 
   const picks = scored.slice(0, limit).map((item, idx) => ({ ...item, rank: idx + 1 }));
 
   return {
     checkedAt: new Date().toISOString(),
-    headBlock: agg.meta.headBlock,
+    headBlock,
     feeMultiplier: feeMult,
     recommendedTipFlop,
     filters: {
@@ -980,6 +1108,7 @@ export async function pickBestMiners(params: {
       maxFlop,
       minTurns,
       minDuration,
+      skipTimeouts,
       limit,
     },
     sdkEnv: {
@@ -992,6 +1121,7 @@ export async function pickBestMiners(params: {
     },
     recommended: picks[0] ?? null,
     picks,
+    skippedTimeoutProneCount,
     totalMatching: scored.length,
   };
 }

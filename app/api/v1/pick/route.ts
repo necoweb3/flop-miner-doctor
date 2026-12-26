@@ -22,6 +22,7 @@ export async function GET(req: NextRequest) {
     const maxFlopRaw = sp.get('maxFlop') ?? sp.get('maxEscrow') ?? sp.get('budget') ?? sp.get('flop');
     const minTurnsRaw = sp.get('minTurns');
     const minDurationRaw = sp.get('minDuration');
+    const skipTimeoutsRaw = sp.get('skipTimeouts');
     const limitRaw = sp.get('limit') ?? sp.get('count');
 
     const data = await pickBestMiners({
@@ -29,6 +30,7 @@ export async function GET(req: NextRequest) {
       maxFlop: maxFlopRaw ? Number(maxFlopRaw) : null,
       minTurns: minTurnsRaw ? Number(minTurnsRaw) : 4,
       minDuration: minDurationRaw ? Number(minDurationRaw) : 600,
+      skipTimeouts: skipTimeoutsRaw !== 'false' && skipTimeoutsRaw !== '0',
       limit: limitRaw ? Number(limitRaw) : 5,
     });
 

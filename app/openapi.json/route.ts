@@ -36,6 +36,7 @@ const OPENAPI_SPEC = {
           { name: 'maxFlop', in: 'query', schema: { type: 'number' }, description: 'Maximum acceptable minEscrowFlop (e.g. 2.5).' },
           { name: 'minTurns', in: 'query', schema: { type: 'integer', default: 4 }, description: 'Minimum maxTurns supported by the signed offer.' },
           { name: 'minDuration', in: 'query', schema: { type: 'integer', default: 600 }, description: 'Minimum channel window in blocks.' },
+          { name: 'skipTimeouts', in: 'query', schema: { type: 'boolean', default: true }, description: 'Auto-skip miners with on-chain expired zombie channels (timeout risk). Set false to inspect unfiltered.' },
           { name: 'limit', in: 'query', schema: { type: 'integer', default: 5 }, description: 'Max number of ranked picks to return (1-25).' },
         ],
         responses: { '200': { description: 'Ranked live routable miners with signed offers, Decision #1 economics, and ready-to-run CLI commands.' } },
