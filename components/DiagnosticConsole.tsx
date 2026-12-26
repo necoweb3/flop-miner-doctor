@@ -290,7 +290,7 @@ export function DiagnosticConsole() {
                 <LogoMark />
               </span>
               <span className="brand-name">flop-miner-doctor</span>
-              <span className="brand-tag mono">v2.7</span>
+              <span className="brand-tag mono">v3.0</span>
             </a>
 
             <div className="header-meta">
@@ -337,7 +337,7 @@ export function DiagnosticConsole() {
                   ['miner', 'Miner Diagnostics'],
                   ['agent', 'Agent Rescue'],
                   ['probe', 'GPU Probe'],
-                  ['cli', 'CLI & MCP'],
+                  ['cli', 'API & MCP'],
                 ] as const
               ).map(([key, label]) => (
                 <button
@@ -451,20 +451,32 @@ export function DiagnosticConsole() {
           />
         )}
 
-        {activeTab === 'cli' && <CliMcpTab copiedId={copiedId} onCopy={copyText} />}
+        {activeTab === 'cli' && (
+          <CliMcpTab
+            copiedId={copiedId}
+            onCopy={copyText}
+            onInspectMiner={(addr) => {
+              setActiveTab('miner');
+              runScan(addr, '', true);
+            }}
+          />
+        )}
 
         <footer className="footer">
           <div className="footer-left">
-            <span className="mono">flop-miner-doctor v2.7.0</span>
+            <span className="mono">flop-miner-doctor v3.0.0</span>
             <span className="sep">·</span>
-            <span>MIT License · Unofficial FLOP Testnet utility</span>
+            <span>MIT License · Unofficial FLOP Testnet Oracle &amp; Diagnostics</span>
           </div>
           <div className="footer-links mono">
+            <a href="/openapi.json" target="_blank" rel="noreferrer">
+              openapi.json
+            </a>
+            <a href="/api/v1/oracle" target="_blank" rel="noreferrer">
+              /v1/oracle
+            </a>
             <a href="/llms.txt" target="_blank" rel="noreferrer">
               llms.txt
-            </a>
-            <a href="/api/upgrade" target="_blank" rel="noreferrer">
-              /api/upgrade
             </a>
             <a
               href="https://github.com/flop-labs/network/issues/4105"

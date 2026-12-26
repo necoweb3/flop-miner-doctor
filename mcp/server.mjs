@@ -1,9 +1,15 @@
 #!/usr/bin/env node
 /**
- * flop-miner-doctor MCP Server (v2.7.0) — Zero-dependency stdio Model Context Protocol server.
+ * flop-miner-doctor MCP Server (v3.0.0) — Zero-dependency stdio Model Context Protocol server.
  *
- * Exposes read-only FLOP Network Testnet miner & agent diagnostics tools to Claude Code,
- * Cursor, Antigravity, OpenClaw, and any MCP-compatible AI agent:
+ * Exposes 10 read-only FLOP Network Testnet Oracle, Smart Router, Realized Settlements,
+ * RPC Consensus, Unified Wallet, and Miner/Agent Diagnostics tools to Claude Code,
+ * Cursor, Codex, Antigravity, OpenClaw, and any MCP-compatible AI agent:
+ *   - get_network_oracle
+ *   - pick_best_flop_miner
+ *   - get_recent_settlements
+ *   - get_fastest_rpc
+ *   - inspect_flop_wallet
  *   - get_flop_testnet_status
  *   - diagnose_flop_miner
  *   - diagnose_flop_agent
@@ -16,11 +22,97 @@
 import { createInterface } from 'node:readline';
 
 const SERVER_NAME = 'flop-miner-doctor';
-const SERVER_VERSION = '2.7.0';
+const SERVER_VERSION = '3.0.0';
 const PROTOCOL_VERSION = '2024-11-05';
 const API_BASE = (process.env.FLOP_DOCTOR_API_BASE || 'https://flop-miner-doctor.vercel.app').replace(/\/+$/, '');
 
 const TOOLS = [
+  {
+    name: 'get_network_oracle',
+    description:
+      '1-call edge-cached FLOP Network Testnet Oracle: live chain head/finalized/TPS/avgBlockTimeMs, feeMultiplier & gas regime, #4401 priority-saturation tip advice (+0.10 FLOP), Agent Faucet & Miner Sponsor queue depth, live 3-pool on-chain voucher supplies & holder counts (Agent, Miner Inference, MinerBlockReward), Period BlockReward pool, fastest healthy RPC endpoint, and verified protocol invariants (Decision #1 no-refund escrow rule, VerifiedWorkExceedsEscrow cap).',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'pick_best_flop_miner',
+    description:
+      'Smart live FLOP Testnet miner router aggregating fresh routable signed offers across flopmesh, feed.chaindeai.org, and gridnode-ops.net (solves #4525 unroutable offers). Returns ranked candidates with Decision #1 no-refund economics, VerifiedWorkExceedsEscrow G_n ceiling, #4401 priority tip, ready-to-run CLI command, and signed offer payloads.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        model: {
+          type: 'string',
+          description: 'Optional case-insensitive model filter (e.g. "14b", "32b", "8b", "deepseek").',
+        },
+        maxFlop: {
+          type: 'number',
+          description: 'Optional upper limit on minEscrowFlop (e.g. 2.5 for faucet-funded agents).',
+        },
+        minTurns: {
+          type: 'integer',
+          description: 'Minimum maxTurns required on the signed offer (default 4).',
+        },
+        minDuration: {
+          type: 'integer',
+          description: 'Minimum channel window in blocks (default 600).',
+        },
+        limit: {
+          type: 'integer',
+          description: 'Max candidates to return (1-25, default 5).',
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'get_recent_settlements',
+    description:
+      'Scan recent finalized FLOP Testnet blocks directly from RPC to decode real on-chain computeChannel.Settled events: actual escrow paid, zero-refund Decision #1 verification, aggregate G_n, minted Agent & Miner vouchers, realized Vouchers/FLOP, overpaid whale burn flags, and per-miner realized efficiency rollups.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        blocks: {
+          type: 'integer',
+          description: 'Number of recent finalized blocks to scan (3-14, default 10).',
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'get_fastest_rpc',
+    description:
+      'Benchmark public FLOP Testnet RPC nodes concurrently for HTTP latency, head block, finalized lag, genesis hash verification, and cross-node head skew (#4519 / #4528). Returns fastestHttp and fastestWss.',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'inspect_flop_wallet',
+    description:
+      'Unified FLOP Testnet wallet lookup for ANY SS58 address (agent, miner, or both): free/reserved FLOP balance, exact holdings and live pool share % across all 3 official voucher assets (Agent, Miner Inference, MinerBlockReward), auto-detected roles, plus miner Period/lease summary and agent channel rescue / 0.425 FLOP spend-gate summary.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        address: {
+          type: 'string',
+          description: 'FLOP Testnet SS58 address (starts with 5...).',
+        },
+        fast: {
+          type: 'boolean',
+          description: 'Set true to skip deep miner/agent sub-diagnostics for fast sub-second balance + 3-pool voucher share lookups.',
+        },
+      },
+      required: ['address'],
+      additionalProperties: false,
+    },
+  },
   {
     name: 'get_flop_testnet_status',
     description:
@@ -114,19 +206,59 @@ function sendError(id, code, message) {
   send({ jsonrpc: '2.0', id, error: { code, message } });
 }
 
+async function fetchJson(url, timeoutMs = 25_000) {
+  const r = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    return {
+      isError: true,
+      content: [{ type: 'text', text: data?.error || `HTTP ${r.status} fetching ${url}` }],
+    };
+  }
+  return {
+    content: [{ type: 'text', text: JSON.stringify(data, null, 2) }],
+  };
+}
+
 async function handleToolCall(name, args = {}) {
-  if (name === 'get_flop_testnet_status') {
-    const r = await fetch(`${API_BASE}/api/network`, { signal: AbortSignal.timeout(15_000) });
-    const data = await r.json().catch(() => ({}));
-    if (!r.ok) {
+  if (name === 'get_network_oracle') {
+    return fetchJson(`${API_BASE}/api/v1/oracle`, 20_000);
+  }
+
+  if (name === 'pick_best_flop_miner') {
+    const qs = new URLSearchParams();
+    if (typeof args.model === 'string' && args.model.trim()) qs.set('model', args.model.trim());
+    if (typeof args.maxFlop === 'number' && Number.isFinite(args.maxFlop)) qs.set('maxFlop', String(args.maxFlop));
+    if (typeof args.minTurns === 'number' && Number.isFinite(args.minTurns)) qs.set('minTurns', String(args.minTurns));
+    if (typeof args.minDuration === 'number' && Number.isFinite(args.minDuration)) qs.set('minDuration', String(args.minDuration));
+    if (typeof args.limit === 'number' && Number.isFinite(args.limit)) qs.set('limit', String(args.limit));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return fetchJson(`${API_BASE}/api/v1/pick${suffix}`, 25_000);
+  }
+
+  if (name === 'get_recent_settlements') {
+    const blocks = typeof args.blocks === 'number' && Number.isFinite(args.blocks) ? Math.floor(args.blocks) : 10;
+    return fetchJson(`${API_BASE}/api/v1/settlements?blocks=${blocks}`, 25_000);
+  }
+
+  if (name === 'get_fastest_rpc') {
+    return fetchJson(`${API_BASE}/api/v1/rpc-health`, 15_000);
+  }
+
+  if (name === 'inspect_flop_wallet') {
+    const address = typeof args.address === 'string' ? args.address.trim() : '';
+    if (!address) {
       return {
         isError: true,
-        content: [{ type: 'text', text: data?.error || `HTTP ${r.status} fetching Testnet status.` }],
+        content: [{ type: 'text', text: 'Parameter "address" (SS58 address) is required.' }],
       };
     }
-    return {
-      content: [{ type: 'text', text: JSON.stringify(data, null, 2) }],
-    };
+    const qs = args.fast ? '?fast=1' : '';
+    return fetchJson(`${API_BASE}/api/v1/wallet/${encodeURIComponent(address)}${qs}`, 30_000);
+  }
+
+  if (name === 'get_flop_testnet_status') {
+    return fetchJson(`${API_BASE}/api/network`, 15_000);
   }
 
   if (name === 'diagnose_flop_miner') {
@@ -154,14 +286,7 @@ async function handleToolCall(name, args = {}) {
       content: [
         {
           type: 'text',
-          text: JSON.stringify(
-            {
-              shareableUrl: `${API_BASE}/?${qs.toString()}`,
-              ...data,
-            },
-            null,
-            2
-          ),
+          text: JSON.stringify({ shareableUrl: `${API_BASE}/?${qs.toString()}`, ...data }, null, 2),
         },
       ],
     };
@@ -193,14 +318,7 @@ async function handleToolCall(name, args = {}) {
       content: [
         {
           type: 'text',
-          text: JSON.stringify(
-            {
-              shareableUrl: `${API_BASE}/?${shareQs.toString()}`,
-              ...data,
-            },
-            null,
-            2
-          ),
+          text: JSON.stringify({ shareableUrl: `${API_BASE}/?${shareQs.toString()}`, ...data }, null, 2),
         },
       ],
     };
@@ -229,17 +347,7 @@ async function handleToolCall(name, args = {}) {
   }
 
   if (name === 'get_flop_upgrade_runbook') {
-    const r = await fetch(`${API_BASE}/api/upgrade`, { signal: AbortSignal.timeout(15_000) });
-    const data = await r.json().catch(() => ({}));
-    if (!r.ok) {
-      return {
-        isError: true,
-        content: [{ type: 'text', text: data?.error || `HTTP ${r.status} fetching upgrade runbook.` }],
-      };
-    }
-    return {
-      content: [{ type: 'text', text: JSON.stringify(data, null, 2) }],
-    };
+    return fetchJson(`${API_BASE}/api/upgrade`, 15_000);
   }
 
   return {

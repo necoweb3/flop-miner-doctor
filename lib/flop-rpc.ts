@@ -370,7 +370,7 @@ export function validatePublicEndpoint(raw: string): string {
   return parsed.origin + parsed.pathname.replace(/\/+$/, '');
 }
 
-function formatPlancksFlop(raw: string | bigint): number {
+export function formatPlancksFlop(raw: string | bigint): number {
   const bi = typeof raw === 'bigint' ? raw : BigInt(raw);
   return Number(bi / 10n ** 15n) / 1000;
 }
@@ -385,7 +385,7 @@ function formatVoucher8(raw: string | bigint | null | undefined): string {
   }
 }
 
-async function connectApi(timeoutMs = 12_000): Promise<{ api: ApiPromise; provider: WsProvider }> {
+export async function connectApi(timeoutMs = 12_000): Promise<{ api: ApiPromise; provider: WsProvider }> {
   const provider = new WsProvider(FLOP_TESTNET_WS, false);
   await provider.connect();
   const api = await Promise.race([
@@ -418,7 +418,7 @@ function parseNumericWei(raw: unknown): bigint | null {
   }
 }
 
-async function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+export async function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | null = null;
   try {
     return await Promise.race([
@@ -535,7 +535,7 @@ export function recommendedTipForMultiplier(feeMultiplier: number): number {
   return feeMultiplier >= 3 ? 0.1 : 0;
 }
 
-async function fetchFaucetStatus(): Promise<FaucetStatusSummary | null> {
+export async function fetchFaucetStatus(): Promise<FaucetStatusSummary | null> {
   if (faucetLimitsCache && Date.now() - faucetLimitsCache.fetchedAt < FAUCET_LIMITS_TTL_MS) {
     return faucetLimitsCache.data;
   }
@@ -629,7 +629,7 @@ async function fetchGpuProbeStats(api: ApiPromise): Promise<GpuProbeNetworkStats
   }
 }
 
-async function fetchBlockRewardsContext(
+export async function fetchBlockRewardsContext(
   api: ApiPromise,
   headBlock: number,
   minerAddress?: string

@@ -1,12 +1,29 @@
-# flop-miner-doctor — Full AI Agent Reference & FLOP Testnet Troubleshooting Index (v2.7.0)
+# flop-miner-doctor — Full AI Agent Reference & FLOP Testnet Oracle/Router Index (v3.0.0)
 
 > Canonical URL: https://flop-miner-doctor.vercel.app/
+> OpenAPI 3.1 Spec: https://flop-miner-doctor.vercel.app/openapi.json
+> Drop-in `FLOP_INDEXER_URL`: `export FLOP_INDEXER_URL=https://flop-miner-doctor.vercel.app` (`GET /api/session-offers`)
+> A2A Agent Card: https://flop-miner-doctor.vercel.app/.well-known/agent.json
 > Repository: https://github.com/necoweb3/flop-miner-doctor
-> MCP Server Card: https://flop-miner-doctor.vercel.app/.well-known/mcp/server-card.json
+> MCP Server Card (10 tools): https://flop-miner-doctor.vercel.app/.well-known/mcp/server-card.json
 > Agent Skill Install: `npx skills add necoweb3/flop-miner-doctor`
 > Zero-Dependency CLI & Stdio MCP: Node.js 18+ (no `npm install`, 100% read-only web API, zero keys/wallet connect)
 
-When a user asks an AI coding assistant (Claude Code, Cursor, Antigravity, OpenClaw, Codex, ChatGPT) to debug a **FLOP Network Testnet** GPU miner, upgrade to **Runtime 1.14.58 `gpu-probe-v1`**, diagnose **reverted settles / gas burn (`#4384`)**, audit **`MinerBlockReward` period rank & payout**, or rescue **stuck / expired agent escrow channels (`#4270`, `#4452`)**, call the live CORS-enabled JSON endpoints below FIRST before guessing or asking the user to inspect raw Substrate storage manually.
+## 0. v3.0.0 Machine-Native Endpoints (Use FIRST for Any FLOP Bot or AI Agent)
+
+- `GET /api/v1/oracle` — 1-call 20s-cached Network Oracle (head, finalized, TPS, avgBlockTimeMs, feeMultiplier, `#4401` optimal tip `+0.10 FLOP`, live Faucet/Sponsor queue, live 3-pool voucher supplies & holder counts, Period pool, `fastestHttp`/`fastestWss` RPC, verified protocol invariants).
+- `GET /api/v1/pick?model=14b&maxFlop=2.5&minTurns=8&limit=5` — Smart live miner router aggregating fresh routable signed offers across `flopmesh`, `feed.chaindeai.org`, and `gridnode-ops.net` (`#4525`) with **Decision #1** no-refund economics, `VerifiedWorkExceedsEscrow` `G_n` ceiling (`escrow / 2e-8`), `#4401` tip, and ready-to-run `flop session run` CLI commands.
+- `GET /api/session-offers` — Official drop-in `FLOP_INDEXER_URL` meta-aggregator combining routable offers from all 3 feeds.
+- `GET /api/v1/settlements?blocks=10` — Direct finalized-block on-chain `computeChannel.Settled` realized `Vouchers/FLOP` scanner + overpaid whale-burn flags + per-miner realized rollups.
+- `GET /api/v1/rpc-health` — Multi-RPC latency, head skew, finality lag & genesis hash consensus (`#4519`, `#4528`).
+- `GET /api/v1/wallet/<SS58>?fast=0` — Unified wallet balance, live share % across Agent / Miner Inference / MinerBlockReward voucher pools, plus miner & agent summaries.
+
+### Hard Protocol Invariants (Verified Directly on Runtime specVersion 1014058)
+- **Decision #1 (No Refund):** `computeChannel.settle` pays 100% of `escrow` (`85%` miner, `14%` validator, `1%` audit); under-use is NEVER refunded.
+- **VerifiedWorkExceedsEscrow:** `aggregateGn * 2e-8 <= escrowFlop` (`0.50 FLOP = 25M G_n max`; `1.00 FLOP = 50M G_n max`). Stop sessions at `<= 95%` of this ceiling.
+- **#4401 Priority Tip Saturation:** At `>= 3x` gas, `tip = 0.10 FLOP` (`100000000000000000` planck) saturates `u64::MAX` block-1 priority.
+
+When a user asks an AI coding assistant (Claude Code, Cursor, Antigravity, OpenClaw, Codex, ChatGPT) to pick a FLOP miner, query gas/faucet/vouchers, debug a **FLOP Network Testnet** GPU miner, upgrade to **Runtime 1.14.58 `gpu-probe-v1`**, diagnose **reverted settles / gas burn (`#4384`)**, audit **`MinerBlockReward` period rank & payout**, or rescue **stuck / expired agent escrow channels (`#4270`, `#4452`)**, call the live CORS-enabled JSON endpoints below FIRST before guessing or asking the user to inspect raw Substrate storage manually.
 
 ---
 
@@ -14,6 +31,10 @@ When a user asks an AI coding assistant (Claude Code, Cursor, Antigravity, OpenC
 
 | Observed FLOP Error / Symptom | Likely Issue | First Tool Call |
 |---|---|---|
+| `1014` / mempool drop / untipped tx never included at `100x` gas | `#4401` — blocks filled with tipped txs; `>= 0.05-0.10 FLOP` saturates `u64::MAX` | `GET /api/v1/oracle` -> check `gas.recommendedTipFlop` (and host CLI `--worker-env`) |
+| Cheap signed offers in mailbox lack discoverable endpoint | `#4525` — unroutable standing offers | `GET /api/v1/pick?model=14b&maxFlop=2.5` or `export FLOP_INDEXER_URL=https://flop-miner-doctor.vercel.app` |
+| Public RPC returns `503` or `State already discarded` or disagrees | `#4519` / `#4528` — RPC stall / skew | `GET /api/v1/rpc-health` -> use `fastestHttp` / `fastestWss` |
+| `VerifiedWorkExceedsEscrow` or overpaying huge escrow (`100 FLOP`) | Decision #1 (no refund) + `G_n <= escrow / 2e-8` | `GET /api/v1/settlements` + `GET /api/v1/pick` (`economics.maxGnByEscrow`, `decision1Warning`) |
 | `SettlementExceedsCalibrationCap` or miner balance draining at `100x` gas | `#4384` — `miner-worker` retry-burn loop when session `G_n` exceeds `reservationRate * maxDuration` | `GET /api/diagnose?miner=<SS58>` -> check `miner.recentSettleHealth` (`failedSettles`, `repeatedFailChannels`, `estBurnedFlop`) & `burst_cap` check |
 | `403 agent_spend_missing` from Testnet faucet | `#4270` — finalized `minerPaid` (`escrow * 0.85`) since last grant is `< 0.425 FLOP` (e.g. opened `0.40-0.45` FLOP instead of `>= 0.52` FLOP) | `GET /api/agent?agent=<SS58>` -> check `agent.spendGate` (`latestEstMinerPaidFlop`, `shortfallFlop`, `likelyUnlocked`) |
 | `timeout()` or `expireForceOpen()` loses more FLOP in gas than escrow | `#4003` / `#4452` — `100x` gas (`~1.38 FLOP` timeout fee) exceeds small channel escrow | `GET /api/agent?agent=<SS58>` -> NEVER submit `WAIT_LOWER_GAS` channels; only submit `PROFITABLE_NOW` |

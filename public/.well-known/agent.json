@@ -1,0 +1,46 @@
+{
+  "name": "flop-miner-doctor",
+  "version": "3.0.0",
+  "description": "Machine-native FLOP Network Testnet Oracle, drop-in FLOP_INDEXER_URL meta-aggregator, smart /api/v1/pick miner router, live on-chain realized settlement tape, multi-RPC consensus monitor, and read-only miner/agent diagnostics.",
+  "url": "https://flop-miner-doctor.vercel.app",
+  "provider": {
+    "organization": "necoweb3",
+    "url": "https://github.com/necoweb3/flop-miner-doctor"
+  },
+  "documentationUrl": "https://flop-miner-doctor.vercel.app/llms.txt",
+  "openapiUrl": "https://flop-miner-doctor.vercel.app/openapi.json",
+  "mcpServerCardUrl": "https://flop-miner-doctor.vercel.app/.well-known/mcp/server-card.json",
+  "capabilities": {
+    "streaming": false,
+    "pushNotifications": false,
+    "stateTransitionHistory": false
+  },
+  "defaultInputModes": ["application/json", "text/plain"],
+  "defaultOutputModes": ["application/json"],
+  "skills": [
+    {
+      "id": "flop_network_oracle",
+      "name": "FLOP Network Oracle & RPC Consensus",
+      "description": "1-call edge-cached gas multiplier, #4401 priority tip, faucet/sponsor queue, 3-pool voucher supplies, Period BlockReward pool, fastest healthy RPC, and protocol invariants.",
+      "tags": ["flop", "oracle", "gas", "rpc", "faucet", "vouchers"]
+    },
+    {
+      "id": "flop_smart_miner_router",
+      "name": "Smart FLOP Miner Picker & FLOP_INDEXER_URL",
+      "description": "Aggregates live routable signed offers across flopmesh, chaindeai, and gridnode with Decision #1 no-refund & VerifiedWorkExceedsEscrow math.",
+      "tags": ["flop", "indexer", "router", "pick", "offers", "miners"]
+    },
+    {
+      "id": "flop_realized_settlements",
+      "name": "Live On-Chain Realized Settlements Tape",
+      "description": "Decodes recent finalized computeChannel.Settled events directly from chain to measure true realized Vouchers/FLOP and flag overpaid burns.",
+      "tags": ["flop", "settlements", "vouchers", "analytics"]
+    },
+    {
+      "id": "flop_miner_and_agent_diagnostics",
+      "name": "Miner Doctor, Agent Channel Rescue & Unified Wallet Audit",
+      "description": "Diagnoses #4384 settle-burn loops, gpu-probe-v1 caps, zombie slots, 0.425 FLOP spend-gate shortfalls, profitable timeout() rescues, and 3-pool voucher share.",
+      "tags": ["flop", "miner", "agent", "rescue", "diagnostics"]
+    }
+  ]
+}

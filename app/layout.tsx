@@ -21,34 +21,37 @@ export const metadata: Metadata = {
   alternates: {
     canonical: 'https://flop-miner-doctor.vercel.app',
   },
-  title: 'flop-miner-doctor — FLOP Testnet Diagnostics, Agent Rescue & GPU Probe',
+  title: 'flop-miner-doctor — FLOP Testnet Oracle, Smart Router, Diagnostics & MCP',
   description:
-    'Read-only diagnostic console for FLOP Network Testnet miners and agents: #4384 failed-settle burn detector, live 0.425 FLOP spend-gate meter, Period Top-10 leaderboard, side-by-side miner compare, gpu-probe-v1 calculator, and zero-dependency CLI & MCP server.',
+    'Machine-native FLOP Network Testnet Oracle, drop-in FLOP_INDEXER_URL meta-aggregator, smart /api/v1/pick miner router, live realized settlements scanner, multi-RPC consensus monitor, 10-tool stdio MCP server, and read-only miner/agent diagnostics.',
   keywords: [
     'FLOP Network',
     'FLOP Testnet',
+    'FLOP_INDEXER_URL',
     'flop-miner-doctor',
+    'FLOP Oracle',
     'gpu-probe-v1',
     'MinerBlockReward',
     'SettlementExceedsCalibrationCap',
     'agent_spend_missing',
     'Agent Channel Rescue',
     'MCP server',
+    'OpenAPI',
     'Substrate diagnostics',
   ],
   openGraph: {
     type: 'website',
     siteName: 'flop-miner-doctor',
     url: 'https://flop-miner-doctor.vercel.app',
-    title: 'flop-miner-doctor — FLOP Testnet Diagnostics & Agent Rescue',
+    title: 'flop-miner-doctor v3.0 — FLOP Testnet Oracle, Smart Router & Diagnostics',
     description:
-      '100% read-only FLOP Testnet telemetry: #4384 burn detector, live paymentInfo() agent channel rescue, 0.425 FLOP spend-gate calculator, gpu-probe-v1 fleet percentiles, and zero-dep CLI/MCP.',
+      '100% read-only FLOP Testnet infrastructure: 1-call Oracle, drop-in FLOP_INDEXER_URL, smart /pick router, live realized settlements, multi-RPC health, 10-tool MCP & zero-dep CLI.',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'flop-miner-doctor — FLOP Testnet Diagnostics & Agent Rescue',
+    title: 'flop-miner-doctor v3.0 — FLOP Testnet Oracle, Router & Diagnostics',
     description:
-      'Read-only FLOP Testnet console: #4384 failed-settle burn detector, live Agent Channel Rescue & 0.425 spend-gate, Period Top-10 & side-by-side compare.',
+      'FLOP Testnet machine-native Oracle, multi-indexer FLOP_INDEXER_URL, live realized Vouchers/FLOP settlements, multi-RPC health, Agent Rescue & Miner Doctor.',
   },
 };
 
@@ -58,13 +61,13 @@ const JSON_LD = {
   name: 'flop-miner-doctor',
   applicationCategory: 'DeveloperApplication',
   operatingSystem: 'Web, Linux, macOS, Windows (Node.js 18+)',
-  softwareVersion: '2.7.0',
+  softwareVersion: '3.0.0',
   license: 'https://opensource.org/licenses/MIT',
   isAccessibleForFree: true,
   url: 'https://flop-miner-doctor.vercel.app',
   codeRepository: 'https://github.com/necoweb3/flop-miner-doctor',
   description:
-    'Read-only diagnostic web console, CORS-enabled JSON API, zero-dependency Node.js 18+ CLI, and stdio MCP server for FLOP Network Testnet miners and AI agents.',
+    'Machine-native FLOP Network Testnet Oracle, drop-in FLOP_INDEXER_URL meta-aggregator, smart /api/v1/pick miner router, live realized settlements scanner, multi-RPC consensus monitor, OpenAPI 3.1 REST API, 10-tool stdio MCP server, and zero-dependency Node.js 18+ CLI.',
   offers: {
     '@type': 'Offer',
     price: '0',

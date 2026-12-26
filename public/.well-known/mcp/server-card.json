@@ -2,13 +2,15 @@
   "schemaVersion": "2025-06-18",
   "serverInfo": {
     "name": "flop-miner-doctor",
-    "title": "FLOP Testnet Miner & Agent Diagnostics",
-    "version": "2.7.0",
-    "description": "Zero-dependency, 100% read-only MCP server and diagnostic JSON API for FLOP Network Testnet GPU miners and AI agents (gpu-probe-v1, #4384 settle-burn detection, MinerBlockReward rank/payout, and paymentInfo() agent channel rescue)."
+    "title": "FLOP Testnet Oracle, Smart Router & Miner/Agent Diagnostics",
+    "version": "3.0.0",
+    "description": "Zero-dependency, 100% read-only 10-tool MCP server, OpenAPI 3.1 REST Oracle, drop-in FLOP_INDEXER_URL meta-aggregator, and diagnostic CLI for FLOP Network Testnet AI agents, bots, and GPU miners."
   },
   "websiteUrl": "https://flop-miner-doctor.vercel.app",
   "repository": "https://github.com/necoweb3/flop-miner-doctor",
   "documentation": {
+    "openapi": "https://flop-miner-doctor.vercel.app/openapi.json",
+    "agentCard": "https://flop-miner-doctor.vercel.app/.well-known/agent.json",
     "llmsTxt": "https://flop-miner-doctor.vercel.app/llms.txt",
     "llmsFullTxt": "https://flop-miner-doctor.vercel.app/llms-full.txt",
     "skillMd": "https://raw.githubusercontent.com/necoweb3/flop-miner-doctor/main/skills/flop-miner-doctor/SKILL.md"
@@ -34,7 +36,15 @@
   "httpFallbackApi": {
     "baseUrl": "https://flop-miner-doctor.vercel.app",
     "cors": "*",
+    "openapi": "https://flop-miner-doctor.vercel.app/openapi.json",
+    "indexerEnv": "FLOP_INDEXER_URL=https://flop-miner-doctor.vercel.app",
     "endpoints": [
+      "GET /api/v1/oracle",
+      "GET /api/v1/pick?model=14b&maxFlop=2.5&limit=5",
+      "GET /api/session-offers",
+      "GET /api/v1/settlements?blocks=10",
+      "GET /api/v1/rpc-health",
+      "GET /api/v1/wallet/<SS58>?fast=0",
       "GET /api/network",
       "GET /api/diagnose?miner=<SS58>&endpoint=<OPTIONAL_HTTPS>",
       "GET /api/agent?agent=<SS58>&channels=<OPTIONAL_0X_IDS>",
@@ -43,6 +53,26 @@
     ]
   },
   "tools": [
+    {
+      "name": "get_network_oracle",
+      "description": "1-call edge-cached FLOP Testnet Oracle: gas, #4401 tip, faucet/sponsor queue, 3-pool voucher supplies, Period pool, fastest RPC, and protocol invariants (Decision #1)."
+    },
+    {
+      "name": "pick_best_flop_miner",
+      "description": "Smart live miner picker across flopmesh + chaindeai + gridnode signed-offer feeds with Decision #1 no-refund & VerifiedWorkExceedsEscrow math and ready-to-run CLI command."
+    },
+    {
+      "name": "get_recent_settlements",
+      "description": "Live on-chain realized computeChannel.Settled scanner showing actual Vouchers/FLOP, overpaid whale burn flags, and per-miner realized efficiency rollups."
+    },
+    {
+      "name": "get_fastest_rpc",
+      "description": "Multi-RPC latency, head skew, finality lag, and genesis hash consensus monitor returning fastestHttp and fastestWss."
+    },
+    {
+      "name": "inspect_flop_wallet",
+      "description": "Unified FLOP wallet inspector: balance, live share % across all 3 voucher pools (Agent, Miner Inference, MinerBlockReward), and auto-detected miner/agent summaries."
+    },
     {
       "name": "get_flop_testnet_status",
       "description": "Live FLOP Testnet chain head, runtime spec, fee multiplier, gpu-probe-v1 TFLOP/s distribution, kappaFactor, and MinerBlockReward Period Top-10 leaderboard."
