@@ -24,7 +24,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameS
 import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const VERSION = '3.0.0';
+const VERSION = '3.0.1';
 const DEFAULT_API_BASE = 'https://flop-miner-doctor.vercel.app';
 const DEFAULT_RPCS = [
   'https://flop-testnet-rpc.publicnode.com',
@@ -56,6 +56,7 @@ function parseArgs(argv) {
     minTurns: '',
     blocks: '',
     limit: '',
+    noSkipTimeouts: false,
     fast: false,
     checkProbe: false,
     hasWorkerUrl: Boolean(process.env.FLOP_WORKER_URL),
@@ -81,6 +82,7 @@ function parseArgs(argv) {
     else if (k === '--min-turns') args.minTurns = next();
     else if (k === '--blocks') args.blocks = next();
     else if (k === '--limit') args.limit = next();
+    else if (k === '--no-skip-timeouts') args.noSkipTimeouts = true;
     else if (k === '--fast') args.fast = true;
     else if (k === '--check-probe') args.checkProbe = true;
     else if (k === '--fix') args.fix = true;
@@ -1081,12 +1083,14 @@ async function runV3Mode(opts) {
     if (opts.model) qs.set('model', opts.model);
     if (opts.maxFlop) qs.set('maxFlop', opts.maxFlop);
     if (opts.minTurns) qs.set('minTurns', opts.minTurns);
+    if (opts.noSkipTimeouts) qs.set('skipTimeouts', 'false');
     if (opts.limit) qs.set('limit', opts.limit);
     const d = await fetchV3(`/api/v1/pick${qs.toString() ? `?${qs.toString()}` : ''}`);
     if (opts.json) { console.log(JSON.stringify(d, null, 2)); return 0; }
-    console.log(`\nflop-miner-doctor v${VERSION} — Smart Miner Picker (#${d.headBlock}, gas ${d.feeMultiplier}x, tip +${d.recommendedTipFlop} FLOP, matches=${d.totalMatching})`);
+    console.log(`\nflop-miner-doctor v${VERSION} — Smart Miner Picker (#${d.headBlock}, gas ${d.feeMultiplier}x, tip +${d.recommendedTipFlop} FLOP, matches=${d.totalMatching}, skippedTimeouts=${d.skippedTimeoutProneCount ?? 0})`);
     for (const p of d.picks || []) {
-      console.log(`  #${p.rank} [${p.tier}] ${p.model} | ${p.minEscrowFlop} FLOP | ${p.maxTurns}t / ${p.maxDurationBlocks}blks | maxV/F=${p.economics.maxVouchersPerFlop} | src=${p.source} | ${p.miner}`);
+      const rel = p.reliability ? ` [${p.reliability.status} ${p.reliability.expiredZombies}z]` : '';
+      console.log(`  #${p.rank} [${p.tier}]${rel} ${p.model} | ${p.minEscrowFlop} FLOP | ${p.maxTurns}t / ${p.maxDurationBlocks}blks | maxV/F=${p.economics.maxVouchersPerFlop} | src=${p.source} | ${p.miner}`);
       if (p.economics.decision1Warning) console.log(`     WARN: ${p.economics.decision1Warning}`);
     }
     if (d.recommended?.cliCommand) console.log(`\n  Quick CLI:\n  ${d.recommended.cliCommand}\n`);

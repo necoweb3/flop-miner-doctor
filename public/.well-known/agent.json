@@ -1,6 +1,6 @@
 {
   "name": "flop-miner-doctor",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "Machine-native FLOP Network Testnet Oracle, drop-in FLOP_INDEXER_URL meta-aggregator, smart /api/v1/pick miner router, live on-chain realized settlement tape, multi-RPC consensus monitor, and read-only miner/agent diagnostics.",
   "url": "https://flop-miner-doctor.vercel.app",
   "provider": {

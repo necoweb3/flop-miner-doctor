@@ -39,12 +39,12 @@ curl -sS "https://flop-miner-doctor.vercel.app/api/session-offers?model=14b&maxE
     code: `# 1) Install as an Agent Skill (Claude Code / Cursor / Codex / Antigravity / OpenClaw)
 npx skills add necoweb3/flop-miner-doctor
 
-# 2) Or add the zero-dependency stdio MCP server directly:
+# 2) Or add the instant zero-dependency stdio MCP server via npx (~1.5s boot):
 {
   "mcpServers": {
     "flop-miner-doctor": {
-      "command": "node",
-      "args": ["/path/to/flop-miner-doctor/mcp/server.mjs"]
+      "command": "npx",
+      "args": ["-y", "-p", "flop-miner-doctor", "flop-miner-doctor-mcp"]
     }
   }
 }
@@ -56,15 +56,12 @@ npx skills add necoweb3/flop-miner-doctor
   preflight: {
     label: 'GPU Pre-Flight',
     desc: 'Checks NVIDIA driver, CUDA, free VRAM, live kappa, calibration lease, and v3.0 CLI query modes.',
-    code: `curl -sSL https://raw.githubusercontent.com/necoweb3/flop-miner-doctor/main/cli/flop-miner-doctor.mjs \\
-  -o flop-miner-doctor.mjs
+    code: `# Instant CLI v3.0.1 oracle & smart picker via npx (zero dependencies)
+npx -y flop-miner-doctor --oracle
+npx -y flop-miner-doctor --pick --model 14b --max-flop 2.5
 
 # Host GPU probe pre-flight + worker.env (#4401 tip & #4486 scaling) audit
-node flop-miner-doctor.mjs --check-probe --miner <YOUR_MINER_SS58> --worker-env /opt/flop-miner/worker.env
-
-# Instant CLI v3.0 oracle & picker modes
-node flop-miner-doctor.mjs --oracle
-node flop-miner-doctor.mjs --pick --model 14b --max-flop 2.5`,
+npx -y flop-miner-doctor --check-probe --miner <YOUR_MINER_SS58> --worker-env /opt/flop-miner/worker.env`,
   },
   fix: {
     label: 'Auto-Heal (--fix)',

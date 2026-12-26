@@ -3,7 +3,7 @@
   "serverInfo": {
     "name": "flop-miner-doctor",
     "title": "FLOP Testnet Oracle, Smart Router & Miner/Agent Diagnostics",
-    "version": "3.0.0",
+    "version": "3.0.1",
     "description": "Zero-dependency, 100% read-only 10-tool MCP server, OpenAPI 3.1 REST Oracle, drop-in FLOP_INDEXER_URL meta-aggregator, and diagnostic CLI for FLOP Network Testnet AI agents, bots, and GPU miners."
   },
   "websiteUrl": "https://flop-miner-doctor.vercel.app",

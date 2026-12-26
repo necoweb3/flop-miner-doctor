@@ -22,7 +22,7 @@
 import { createInterface } from 'node:readline';
 
 const SERVER_NAME = 'flop-miner-doctor';
-const SERVER_VERSION = '3.0.0';
+const SERVER_VERSION = '3.0.1';
 const PROTOCOL_VERSION = '2024-11-05';
 const API_BASE = (process.env.FLOP_DOCTOR_API_BASE || 'https://flop-miner-doctor.vercel.app').replace(/\/+$/, '');
 
@@ -59,6 +59,10 @@ const TOOLS = [
         minDuration: {
           type: 'integer',
           description: 'Minimum channel window in blocks (default 600).',
+        },
+        skipTimeouts: {
+          type: 'boolean',
+          description: 'Auto-skip miners with live on-chain expired zombie channels (default true). Set false to inspect unfiltered.',
         },
         limit: {
           type: 'integer',
@@ -231,6 +235,7 @@ async function handleToolCall(name, args = {}) {
     if (typeof args.maxFlop === 'number' && Number.isFinite(args.maxFlop)) qs.set('maxFlop', String(args.maxFlop));
     if (typeof args.minTurns === 'number' && Number.isFinite(args.minTurns)) qs.set('minTurns', String(args.minTurns));
     if (typeof args.minDuration === 'number' && Number.isFinite(args.minDuration)) qs.set('minDuration', String(args.minDuration));
+    if (args.skipTimeouts === false) qs.set('skipTimeouts', 'false');
     if (typeof args.limit === 'number' && Number.isFinite(args.limit)) qs.set('limit', String(args.limit));
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
     return fetchJson(`${API_BASE}/api/v1/pick${suffix}`, 25_000);
