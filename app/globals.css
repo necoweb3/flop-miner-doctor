@@ -656,9 +656,40 @@ input:focus-visible {
 }
 
 .control-v {
+  color: var(--white);
+  font-weight: 600;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.control-v.c-ok {
+  color: var(--ok);
+}
+
+.control-v.c-warn {
+  color: var(--warn);
+}
+
+.control-sub {
   color: var(--text-2);
   overflow: hidden;
   text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.dot-xs {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+.dot-ok {
+  background: var(--ok);
+}
+.dot-warn {
+  background: var(--warn);
 }
 
 /* Form Controls */

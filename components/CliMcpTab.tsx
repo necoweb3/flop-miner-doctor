@@ -187,22 +187,22 @@ export function CliMcpTab({ copiedId, onCopy, onInspectMiner }: CliMcpTabProps) 
         <div className="control-item">
           <span className="control-k">VOUCHERS</span>
           <span className="control-v">
-            {oracle?.vouchers ? `${fmtCompact(oracle.vouchers.combinedSupply)} total` : 'loading…'}
+            {oracle?.vouchers ? fmtCompact(oracle.vouchers.combinedSupply) : 'loading…'}
           </span>
           <span className="control-sub">
             {oracle?.vouchers
-              ? `${fmtCompact(oracle.vouchers.agent.holders)} agent · ${oracle.vouchers.minerInference.holders.toLocaleString('en-US')} miner`
+              ? `${fmtCompact(oracle.vouchers.agent.holders)} agent · ${fmtCompact(oracle.vouchers.minerInference.holders)} miner`
               : '3 on-chain pools'}
           </span>
         </div>
         <div className="control-item">
-          <span className="control-k">SETTLEMENTS</span>
+          <span className="control-k">SETTLES</span>
           <span className={`control-v ${(settlements?.summary.overpaidBurnCount ?? 0) > 0 ? 'c-warn' : 'c-ok'}`}>
-            {settlements ? `${settlements.summary.medianVouchersPerFlop} v/FLOP` : 'scanning…'}
+            {settlements ? `${settlements.summary.medianVouchersPerFlop.toFixed(3)} v/F` : 'scanning…'}
           </span>
           <span className="control-sub">
             {settlements
-              ? `${settlements.summary.totalSettled} tx (${settlements.scannedBlocks} blks) · ${settlements.summary.overpaidBurnCount} burns`
+              ? `${settlements.summary.totalSettled} tx · ${settlements.summary.overpaidBurnCount} burns`
               : 'realized on-chain'}
           </span>
         </div>
