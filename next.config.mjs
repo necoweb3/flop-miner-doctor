@@ -7,6 +7,11 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const nextConfig = {
   outputFileTracingRoot: __dirname,
   serverExternalPackages: ['@polkadot/api', '@polkadot/util-crypto'],
+  async rewrites() {
+    return [
+      { source: '/mcp', destination: '/api/mcp' },
+    ];
+  },
 };
 
 export default nextConfig;

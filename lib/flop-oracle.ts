@@ -16,10 +16,12 @@ import {
   type NetworkBlockRewardsSummary,
 } from './flop-rpc';
 
+export const SERVICE_VERSION = '3.1.0';
 export const FLOP_TESTNET_GENESIS =
   '0x918abd58fb16306b30ef3886514cfaebffecb4de43e82b6f8ec4795c43cfd800';
 export const EPOCH_PRICE_PER_GFLOP_FLOP = 2e-8;
 export const PLANCK_PER_GFLOP = 20_000_000_000n;
+export const CAPACITY_INCLUSION_MARGIN_BLOCKS = 30;
 const REAL_BLOCK_SECONDS = 1.26;
 
 export const PUBLIC_RPC_CANDIDATES = [
@@ -38,9 +40,10 @@ export const PUBLIC_RPC_CANDIDATES = [
 ] as const;
 
 export const OFFER_INDEXER_SOURCES = [
+  { id: 'hayesfloptribe', url: 'https://hayesfloptribe.com/api/session-offers?limit=200' },
   { id: 'flopmesh', url: 'https://flopmesh.com/api/session-offers' },
-  { id: 'chaindeai', url: 'https://feed.chaindeai.org/api/session-offers' },
-  { id: 'gridnode', url: 'https://gridnode-ops.net/api/session-offers' },
+  { id: 'chaindeai', url: 'https://feed.chaindeai.org/api/session-offers?limit=100' },
+  { id: 'gridnode', url: 'https://gridnode-ops.net/api/session-offers?limit=100' },
 ] as const;
 
 const KNOWN_MODEL_SLUGS: Record<string, { modelName: string; paramsBillion: number; gflopsPerToken: number; minVramGb: number }> = {
@@ -103,6 +106,52 @@ export interface FlopscanStatsSnapshot {
   registeredMiners: number | null;
 }
 
+export interface CallTipStats {
+  call: string;
+  count: number;
+  untipped: number;
+  minTipFlop: number;
+  p50TipFlop: number;
+  p90TipFlop: number;
+  maxTipFlop: number;
+  recommendedTipFlop: number;
+}
+
+export interface LiveTipOracleReport {
+  checkedAt: string;
+  fromBlock: number;
+  toBlock: number;
+  scannedBlocks: number;
+  feeMultiplier: number;
+  totalSignedExtrinsics: number;
+  untippedCount: number;
+  tippedCount: number;
+  untippedInclusionPct: number;
+  inclusionVerdict: 'TIP_REQUIRED_0PCT_UNTIPPED' | 'TIP_RECOMMENDED' | 'UNTIPPED_OK';
+  sdk0190BlockedWarning: string | null;
+  globalTipsFlop: {
+    min: number;
+    p10: number;
+    p50: number;
+    p90: number;
+    max: number;
+  };
+  recommendedTipsFlop: {
+    openChannel: number;
+    settle: number;
+    registerEvidence: number;
+    timeout: number;
+  };
+  batchedSettleTelemetry: {
+    standaloneSettleCount: number;
+    batchedSettleCount: number;
+    batchedSettlePct: number;
+    observedBatchedMiners: number;
+    sdk0190CompatNote: string | null;
+  };
+  byCall: CallTipStats[];
+}
+
 export interface NetworkOracleReport {
   service: {
     name: string;
@@ -111,6 +160,7 @@ export interface NetworkOracleReport {
     docs: string;
     openapi: string;
     indexerUrl: string;
+    mcpHttpUrl: string;
   };
   checkedAt: string;
   chain: {
@@ -133,6 +183,18 @@ export interface NetworkOracleReport {
     estSettleFeeFlop: number;
     faucetUnlockSafe: boolean;
   };
+  liveTips: {
+    scannedBlocks: number;
+    totalSignedExtrinsics: number;
+    untippedInclusionPct: number;
+    inclusionVerdict: LiveTipOracleReport['inclusionVerdict'];
+    p50TipFlop: number;
+    recommendedOpenTipFlop: number;
+    recommendedSettleTipFlop: number;
+    recommendedTimeoutTipFlop: number;
+    batchedSettlePct: number;
+    sdk0190BlockedWarning: string | null;
+  } | null;
   faucet: FaucetStatusSummary | null;
   vouchers: VoucherSuppliesSnapshot | null;
   period: NetworkBlockRewardsSummary | null;
@@ -148,6 +210,7 @@ export interface NetworkOracleReport {
     unusedEscrowRule: string;
     verifiedWorkCapRule: string;
     priorityTipSaturationFlop: number;
+    inclusionMarginBlocks: number;
     faucetSpendGateMinerPaidFlop: number;
     faucetSpendGateMinEscrowFlop: number;
     maxSettlementTurns: number;
@@ -182,9 +245,14 @@ export interface NormalizedOfferRow {
   minerSignature: string;
   endpoint: string | null;
   venue: string | null;
+  venueVerified?: boolean;
+  publishedAt?: string | null;
+  onChainFacts?: Record<string, unknown> | null;
   model_slug: string | null;
   routable: boolean;
   source: string;
+  operator?: string | null;
+  poolName?: string | null;
   minEscrowFlop: number;
   maxTurns: number;
   maxDurationBlocks: number;
@@ -244,9 +312,12 @@ export interface PickedMinerCandidate {
     zombieRatioPct: number;
     periodCoopGn: number;
     recentSettled: number;
+    usesBatchedSettle: boolean;
+    sdk0190SettleCompat: 'SAFE' | 'BATCHED_SETTLE_RISK_3583';
     status: 'PROVEN' | 'CLEAN' | 'TIMEOUT_RISK';
   };
   cliCommand: string;
+  brokerAdmitCommand: string;
   signedOffer: NormalizedOfferRow['offer'];
   minerSignature: string;
 }
@@ -262,6 +333,8 @@ export interface PickResponse {
     minTurns: number;
     minDuration: number;
     skipTimeouts: boolean;
+    broker: boolean;
+    avoidBatchedSettle: boolean;
     limit: number;
   };
   sdkEnv: {
@@ -275,6 +348,7 @@ export interface PickResponse {
   recommended: PickedMinerCandidate | null;
   picks: PickedMinerCandidate[];
   skippedTimeoutProneCount: number;
+  skippedBatchedSettleCount: number;
   totalMatching: number;
 }
 
@@ -285,6 +359,7 @@ export interface RealizedSettlementEntry {
   miner: string | null;
   agent: string | null;
   cooperative: boolean;
+  batched: boolean;
   minerPaidFlop: number;
   escrowFlop: number;
   refundedFlop: number;
@@ -317,6 +392,8 @@ export interface RecentSettlementsResponse {
   estOpenFeeFlop: number;
   summary: {
     totalSettled: number;
+    batchedSettleCount: number;
+    batchedSettlePct: number;
     totalGn: number;
     totalEscrowFlop: number;
     totalAgentVouchers: number;
@@ -386,9 +463,236 @@ let rpcHealthCache: { fetchedAt: number; data: RpcHealthReport } | null = null;
 let flopscanStatsCache: { fetchedAt: number; data: FlopscanStatsSnapshot } | null = null;
 let voucherSuppliesCache: { fetchedAt: number; data: VoucherSuppliesSnapshot } | null = null;
 let oracleCache: { fetchedAt: number; data: NetworkOracleReport } | null = null;
+let tipOracleCache: { fetchedAt: number; blocks: number; data: LiveTipOracleReport } | null = null;
 let modelCatalogCache: { fetchedAt: number; map: Map<string, ModelCatalogEntry> } | null = null;
 let offersCache: { fetchedAt: number; data: AggregatedOffersResponse } | null = null;
 let settlementsCache: { fetchedAt: number; blocks: number; data: RecentSettlementsResponse } | null = null;
+const recentBatchedSettleMiners = new Set<string>();
+
+function percentile(sorted: number[], p: number): number {
+  if (sorted.length === 0) return 0;
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.floor((sorted.length - 1) * p)));
+  return Number(sorted[idx].toFixed(4));
+}
+
+async function scanLiveTipOracleWithApi(
+  api: ApiPromise,
+  requestedBlocks = 8
+): Promise<LiveTipOracleReport> {
+  const blocks = Math.max(3, Math.min(12, Math.floor(requestedBlocks || 8)));
+  if (
+    tipOracleCache &&
+    tipOracleCache.blocks >= blocks &&
+    Date.now() - tipOracleCache.fetchedAt < 20_000
+  ) {
+    return tipOracleCache.data;
+  }
+
+  const [finHash, fmRaw] = await Promise.all([
+    api.rpc.chain.getFinalizedHead(),
+    api.query.transactionPayment.nextFeeMultiplier(),
+  ]);
+  const finHdr = await api.rpc.chain.getHeader(finHash);
+  const toBlock = finHdr.number.toNumber();
+  const fromBlock = Math.max(1, toBlock - blocks + 1);
+  const feeMultiplier = Number((Number(BigInt(fmRaw.toString())) / 1e18).toFixed(2));
+
+  const heights: number[] = [];
+  for (let h = toBlock; h >= fromBlock; h--) heights.push(h);
+
+  const allTips: number[] = [];
+  let untippedCount = 0;
+  let tippedCount = 0;
+  let standaloneSettleCount = 0;
+  let batchedSettleCount = 0;
+  const batchedMinersThisScan = new Set<string>();
+  const byCallMap = new Map<string, { untipped: number; tips: number[] }>();
+
+  const blockResults = await Promise.all(
+    heights.map(async (h) => {
+      try {
+        const bHash = await api.rpc.chain.getBlockHash(h);
+        const sb = await api.rpc.chain.getBlock(bHash);
+        return sb.block.extrinsics;
+      } catch {
+        return [];
+      }
+    })
+  );
+
+  for (const extrinsics of blockResults) {
+    for (const ex of extrinsics as any[]) {
+      if (!ex?.isSigned) continue;
+      const tipRaw = BigInt(String(ex.tip?.toString?.() ?? '0'));
+      const tipFlop = Number(tipRaw) / 1e18;
+      allTips.push(tipFlop);
+      if (tipRaw === 0n) untippedCount += 1;
+      else tippedCount += 1;
+
+      const sec = String(ex.method?.section ?? 'unknown');
+      const met = String(ex.method?.method ?? 'unknown');
+      const callName = `${sec}.${met}`;
+      const bucket = byCallMap.get(callName) ?? { untipped: 0, tips: [] };
+      if (tipRaw === 0n) bucket.untipped += 1;
+      bucket.tips.push(tipFlop);
+      byCallMap.set(callName, bucket);
+
+      if (callName === 'computeChannel.settle') {
+        standaloneSettleCount += 1;
+      } else if (
+        sec === 'utility' &&
+        (met === 'forceBatch' || met === 'batchAll' || met === 'batch')
+      ) {
+        const innerCalls = ex.method?.args?.[0];
+        if (innerCalls && typeof innerCalls[Symbol.iterator] === 'function') {
+          let hadSettle = false;
+          for (const inner of innerCalls as any[]) {
+            if (inner?.section === 'computeChannel' && inner?.method === 'settle') {
+              batchedSettleCount += 1;
+              hadSettle = true;
+            }
+          }
+          if (hadSettle) {
+            const signer = String(ex.signer?.toString?.() ?? '');
+            if (signer) {
+              batchedMinersThisScan.add(signer);
+              recentBatchedSettleMiners.add(signer);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  const totalSignedExtrinsics = untippedCount + tippedCount;
+  const untippedInclusionPct =
+    totalSignedExtrinsics > 0
+      ? Number(((untippedCount / totalSignedExtrinsics) * 100).toFixed(2))
+      : 0;
+
+  allTips.sort((a, b) => a - b);
+  const inclusionVerdict: LiveTipOracleReport['inclusionVerdict'] =
+    totalSignedExtrinsics > 0 && untippedInclusionPct < 5
+      ? 'TIP_REQUIRED_0PCT_UNTIPPED'
+      : untippedInclusionPct < 50
+        ? 'TIP_RECOMMENDED'
+        : 'UNTIPPED_OK';
+
+  const recommendFromTips = (tips: number[], untipped: number): number => {
+    if (tips.length === 0) return recommendedTipForMultiplier(feeMultiplier);
+    const untippedShare = untipped / tips.length;
+    if (untippedShare >= 0.35 && feeMultiplier < 30) return 0;
+    const sorted = [...tips].sort((a, b) => a - b);
+    const nonZero = sorted.filter((t) => t > 0);
+    if (nonZero.length === 0) return 0;
+    const p15 = percentile(nonZero, 0.15);
+    const floor = Math.max(nonZero[0] + 0.005, p15);
+    return Number(Math.min(0.25, Math.max(0.01, floor)).toFixed(4));
+  };
+
+  const byCall: CallTipStats[] = Array.from(byCallMap.entries())
+    .map(([call, v]) => {
+      const sorted = [...v.tips].sort((a, b) => a - b);
+      return {
+        call,
+        count: v.tips.length,
+        untipped: v.untipped,
+        minTipFlop: Number((sorted[0] ?? 0).toFixed(4)),
+        p50TipFlop: percentile(sorted, 0.5),
+        p90TipFlop: percentile(sorted, 0.9),
+        maxTipFlop: Number((sorted[sorted.length - 1] ?? 0).toFixed(4)),
+        recommendedTipFlop: recommendFromTips(v.tips, v.untipped),
+      };
+    })
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 14);
+
+  const pickCallTip = (names: string[], fallback: number): number => {
+    for (const n of names) {
+      const found = byCall.find((c) => c.call === n);
+      if (found && found.count >= 2) return found.recommendedTipFlop;
+    }
+    return fallback;
+  };
+
+  const globalFallback =
+    inclusionVerdict === 'UNTIPPED_OK'
+      ? 0
+      : Number(Math.min(0.2, Math.max(0.05, percentile(allTips.filter((t) => t > 0), 0.15) || recommendedTipForMultiplier(feeMultiplier))).toFixed(4));
+
+  const totalSettles = standaloneSettleCount + batchedSettleCount;
+  const batchedSettlePct =
+    totalSettles > 0 ? Number(((batchedSettleCount / totalSettles) * 100).toFixed(1)) : 0;
+
+  const data: LiveTipOracleReport = {
+    checkedAt: new Date().toISOString(),
+    fromBlock,
+    toBlock,
+    scannedBlocks: heights.length,
+    feeMultiplier,
+    totalSignedExtrinsics,
+    untippedCount,
+    tippedCount,
+    untippedInclusionPct,
+    inclusionVerdict,
+    sdk0190BlockedWarning:
+      inclusionVerdict === 'TIP_REQUIRED_0PCT_UNTIPPED'
+        ? `Only ${untippedInclusionPct}% untipped extrinsics landed across the last ${heights.length} finalized blocks (${tippedCount}/${totalSignedExtrinsics} carried tips). Unmodified @flop-labs/sdk@0.19.0, flop-cli, and broker-gateway 0.1.882 hardcode tip=0 (#4398, #4396, #4567) and will expire unincluded until tipped.`
+        : null,
+    globalTipsFlop: {
+      min: Number((allTips[0] ?? 0).toFixed(4)),
+      p10: percentile(allTips, 0.1),
+      p50: percentile(allTips, 0.5),
+      p90: percentile(allTips, 0.9),
+      max: Number((allTips[allTips.length - 1] ?? 0).toFixed(4)),
+    },
+    recommendedTipsFlop: {
+      openChannel: pickCallTip(
+        ['computeChannel.openChannelWithProfiledOffer', 'computeChannel.openChannel', 'computeChannel.forceOpen'],
+        globalFallback
+      ),
+      settle: pickCallTip(['computeChannel.settle', 'utility.forceBatch'], Math.max(globalFallback, 0.1)),
+      registerEvidence: pickCallTip(['computeChannel.registerSessionEvidence', 'utility.forceBatch'], globalFallback),
+      timeout: pickCallTip(['computeChannel.timeout', 'computeChannel.expireForceOpen'], globalFallback),
+    },
+    batchedSettleTelemetry: {
+      standaloneSettleCount,
+      batchedSettleCount,
+      batchedSettlePct,
+      observedBatchedMiners: batchedMinersThisScan.size,
+      sdk0190CompatNote:
+        batchedSettlePct >= 10
+          ? `${batchedSettlePct}% of cooperative settlements (${batchedSettleCount}/${totalSettles}) use utility.forceBatch. Unmodified @flop-labs/sdk@0.19.0 runDirectSession() throws RECONCILIATION_UNKNOWN on batched settles (#3583); pass ?avoidBatchedSettle=true to /api/v1/pick if using stock SDK.`
+          : null,
+    },
+    byCall,
+  };
+
+  tipOracleCache = { fetchedAt: Date.now(), blocks, data };
+  return data;
+}
+
+export async function fetchLiveTipOracle(requestedBlocks = 8): Promise<LiveTipOracleReport> {
+  const blocks = Math.max(3, Math.min(12, Math.floor(requestedBlocks || 8)));
+  if (
+    tipOracleCache &&
+    tipOracleCache.blocks >= blocks &&
+    Date.now() - tipOracleCache.fetchedAt < 20_000
+  ) {
+    return tipOracleCache.data;
+  }
+  let api: ApiPromise | null = null;
+  let provider: any = null;
+  try {
+    const conn = await connectApi(10_000);
+    api = conn.api;
+    provider = conn.provider;
+    return await scanLiveTipOracleWithApi(api, blocks);
+  } finally {
+    if (api) await api.disconnect().catch(() => {});
+    else if (provider) await provider.disconnect().catch(() => {});
+  }
+}
 
 async function jsonRpcCall(url: string, method: string, params: unknown[] = [], timeoutMs = 4500): Promise<any> {
   const res = await fetch(url, {
@@ -638,19 +942,25 @@ export async function fetchNetworkOracle(): Promise<NetworkOracleReport> {
     const estTimeoutFeeFlop = Number((feeMultiplier * 0.0138).toFixed(3));
     const estSettleFeeFlop = Number((feeMultiplier * 0.025).toFixed(3));
 
-    const [vouchers, br] = await Promise.all([
+    const [vouchers, br, liveTipReport] = await Promise.all([
       withTimeout(fetchVoucherSupplies(api), 6_000, voucherSuppliesCache?.data ?? null),
       withTimeout(fetchBlockRewardsContext(api, head), 8_000, null),
+      withTimeout(scanLiveTipOracleWithApi(api, 6), 5_500, tipOracleCache?.data ?? null),
     ]);
+
+    const effectiveTipFlop = liveTipReport
+      ? liveTipReport.recommendedTipsFlop.openChannel
+      : recommendedTipFlop;
 
     const data: NetworkOracleReport = {
       service: {
         name: 'flop-miner-doctor',
-        version: '3.0.0',
+        version: SERVICE_VERSION,
         mode: 'read-only-oracle-and-router',
         docs: 'https://flop-miner-doctor.vercel.app/llms.txt',
         openapi: 'https://flop-miner-doctor.vercel.app/openapi.json',
         indexerUrl: 'https://flop-miner-doctor.vercel.app',
+        mcpHttpUrl: 'https://flop-miner-doctor.vercel.app/mcp',
       },
       checkedAt: new Date().toISOString(),
       chain: {
@@ -667,12 +977,26 @@ export async function fetchNetworkOracle(): Promise<NetworkOracleReport> {
       gas: {
         feeMultiplier,
         regime: feeMultiplier >= 50 ? 'congested_100x' : feeMultiplier >= 5 ? 'elevated' : 'normal',
-        recommendedTipFlop,
+        recommendedTipFlop: effectiveTipFlop,
         estOpenFeeFlop,
         estTimeoutFeeFlop,
         estSettleFeeFlop,
         faucetUnlockSafe: feeMultiplier <= 30,
       },
+      liveTips: liveTipReport
+        ? {
+            scannedBlocks: liveTipReport.scannedBlocks,
+            totalSignedExtrinsics: liveTipReport.totalSignedExtrinsics,
+            untippedInclusionPct: liveTipReport.untippedInclusionPct,
+            inclusionVerdict: liveTipReport.inclusionVerdict,
+            p50TipFlop: liveTipReport.globalTipsFlop.p50,
+            recommendedOpenTipFlop: liveTipReport.recommendedTipsFlop.openChannel,
+            recommendedSettleTipFlop: liveTipReport.recommendedTipsFlop.settle,
+            recommendedTimeoutTipFlop: liveTipReport.recommendedTipsFlop.timeout,
+            batchedSettlePct: liveTipReport.batchedSettleTelemetry.batchedSettlePct,
+            sdk0190BlockedWarning: liveTipReport.sdk0190BlockedWarning,
+          }
+        : null,
       faucet,
       vouchers,
       period: br?.summary ?? null,
@@ -690,6 +1014,7 @@ export async function fetchNetworkOracle(): Promise<NetworkOracleReport> {
         verifiedWorkCapRule:
           'VerifiedWorkExceedsEscrow: aggregateGn <= escrowFlop / 2e-8 (0.50 FLOP = 25M G_n max, 1.00 FLOP = 50M G_n max).',
         priorityTipSaturationFlop: 0.1,
+        inclusionMarginBlocks: CAPACITY_INCLUSION_MARGIN_BLOCKS,
         faucetSpendGateMinerPaidFlop: 0.425,
         faucetSpendGateMinEscrowFlop: 0.52,
         maxSettlementTurns: 1024,
@@ -724,7 +1049,7 @@ export async function fetchAggregatedSessionOffers(): Promise<AggregatedOffersRe
         try {
           const r = await fetch(s.url, {
             signal: AbortSignal.timeout(5_500),
-            headers: { accept: 'application/json', 'user-agent': 'flop-miner-doctor/3.0' },
+            headers: { accept: 'application/json', 'user-agent': `flop-miner-doctor/${SERVICE_VERSION}` },
           });
           if (!r.ok) return { id: s.id, rows: [] as any[] };
           const j = await r.json();
@@ -757,7 +1082,7 @@ export async function fetchAggregatedSessionOffers(): Promise<AggregatedOffersRe
 
     const sourceCounts: Record<string, number> = {};
     let totalRaw = 0;
-    const bestByMiner = new Map<string, NormalizedOfferRow>();
+    const bestByKey = new Map<string, NormalizedOfferRow>();
 
     for (const src of srcResults) {
       sourceCounts[src.id] = src.rows.length;
@@ -780,7 +1105,8 @@ export async function fetchAggregatedSessionOffers(): Promise<AggregatedOffersRe
         const maxDurationBlocks = Number(off.maxDuration ?? 1200);
         const expiryBlock = Number(off.expiry ?? 0);
         const expiryDeltaBlocks = expiryBlock - headBlock;
-        if (expiryBlock > 0 && expiryDeltaBlocks <= 6) continue; // skip already expired offers
+        // Enforce CAPACITY_INCLUSION_MARGIN_BLOCKS (30 blocks, #4566) to avoid OfferExpired burns
+        if (expiryBlock > 0 && expiryDeltaBlocks <= CAPACITY_INCLUSION_MARGIN_BLOCKS) continue;
 
         const mHash = String(off.modelHash ?? '').toLowerCase();
         const cat = catalog.get(mHash);
@@ -797,7 +1123,12 @@ export async function fetchAggregatedSessionOffers(): Promise<AggregatedOffersRe
             : dir?.capacity_free_slots != null
               ? Number(dir.capacity_free_slots)
               : null;
-        const latencyRaw = dir?.latencyMs != null ? Number(dir.latencyMs) : null;
+        const latencyRaw =
+          row.latencyMs != null
+            ? Number(row.latencyMs)
+            : dir?.latencyMs != null
+              ? Number(dir.latencyMs)
+              : null;
         const capRaw = dir?.cap_gflops != null ? Number(dir.cap_gflops) : null;
 
         const normalized: NormalizedOfferRow = {
@@ -805,9 +1136,14 @@ export async function fetchAggregatedSessionOffers(): Promise<AggregatedOffersRe
           minerSignature: sig,
           endpoint: endpointRaw,
           venue: endpointRaw,
+          ...(typeof row.venueVerified === 'boolean' ? { venueVerified: row.venueVerified } : {}),
+          ...(typeof row.publishedAt === 'string' ? { publishedAt: row.publishedAt } : {}),
+          ...(row.onChainFacts && typeof row.onChainFacts === 'object' ? { onChainFacts: row.onChainFacts } : {}),
           model_slug: modelSlug,
           routable,
           source: src.id,
+          ...(typeof row.operator === 'string' ? { operator: row.operator } : {}),
+          ...(typeof row.poolName === 'string' ? { poolName: row.poolName } : {}),
           minEscrowFlop,
           maxTurns,
           maxDurationBlocks,
@@ -818,9 +1154,10 @@ export async function fetchAggregatedSessionOffers(): Promise<AggregatedOffersRe
           capGflopsPerSec: capRaw !== null && Number.isFinite(capRaw) ? capRaw : null,
         };
 
-        const existing = bestByMiner.get(miner);
+        const dedupeKey = `${miner}:${mHash}`;
+        const existing = bestByKey.get(dedupeKey);
         if (!existing) {
-          bestByMiner.set(miner, normalized);
+          bestByKey.set(dedupeKey, normalized);
         } else {
           // Prefer routable, then lower escrow, then longer expiry
           const better =
@@ -829,31 +1166,32 @@ export async function fetchAggregatedSessionOffers(): Promise<AggregatedOffersRe
             (normalized.routable === existing.routable &&
               normalized.minEscrowFlop === existing.minEscrowFlop &&
               normalized.expiryDeltaBlocks > existing.expiryDeltaBlocks);
-          if (better) bestByMiner.set(miner, normalized);
+          if (better) bestByKey.set(dedupeKey, normalized);
         }
       }
     }
 
-    const sorted = Array.from(bestByMiner.values()).sort(
+    const sorted = Array.from(bestByKey.values()).sort(
       (a, b) =>
         Number(b.routable) - Number(a.routable) ||
         a.minEscrowFlop - b.minEscrowFlop ||
         b.maxDurationBlocks - a.maxDurationBlocks ||
         b.maxTurns - a.maxTurns
     );
+    const uniqueMiners = new Set(sorted.map((r) => r.offer.miner)).size;
 
     const data: AggregatedOffersResponse = {
       data: sorted,
       updatedAt: new Date().toISOString(),
       meta: {
-        indexer: 'flop-miner-doctor/3.0.0',
+        indexer: `flop-miner-doctor/${SERVICE_VERSION}`,
         aggregatedFrom: OFFER_INDEXER_SOURCES.map((s) => s.id),
         sourceCounts,
         headBlock,
         feeMultiplier,
-        recommendedTipFlop,
+        recommendedTipFlop: tipOracleCache?.data?.recommendedTipsFlop?.openChannel ?? recommendedTipFlop,
         totalRaw,
-        totalUniqueMiners: sorted.length,
+        totalUniqueMiners: uniqueMiners,
         totalRoutableFresh: sorted.filter((r) => r.routable).length,
       },
     };
@@ -880,13 +1218,23 @@ export async function pickBestMiners(params: {
   minTurns?: number;
   minDuration?: number;
   skipTimeouts?: boolean;
+  broker?: boolean;
+  avoidBatchedSettle?: boolean;
   limit?: number;
 }): Promise<PickResponse> {
   const agg = await fetchAggregatedSessionOffers();
   const modelQuery = params.model?.trim().toLowerCase() || null;
-  const maxFlop = params.maxFlop != null && Number.isFinite(params.maxFlop) && params.maxFlop > 0 ? params.maxFlop : null;
-  const minTurns = Math.max(1, Math.min(1024, Number(params.minTurns ?? 4) || 4));
-  const minDuration = Math.max(300, Math.min(10000, Number(params.minDuration ?? 600) || 600));
+  const broker = Boolean(params.broker);
+  const avoidBatchedSettle = Boolean(params.avoidBatchedSettle);
+  const rawMaxFlop =
+    params.maxFlop != null && Number.isFinite(params.maxFlop) && params.maxFlop > 0 ? params.maxFlop : null;
+  // Official Testnet broker-gateway 0.1.882 caps opening escrow at 10 FLOP (tools/broker/escrow.mjs)
+  const maxFlop = broker ? Math.min(rawMaxFlop ?? 10, 10) : rawMaxFlop;
+  const minTurns = Math.max(1, Math.min(1024, Number(params.minTurns ?? (broker ? 1 : 4)) || 4));
+  const minDuration = Math.max(
+    broker ? 60 : 300,
+    Math.min(10000, Number(params.minDuration ?? (broker ? 600 : 600)) || 600)
+  );
   const skipTimeouts = params.skipTimeouts !== false;
   const limit = Math.max(1, Math.min(25, Number(params.limit ?? 5) || 5));
 
@@ -895,23 +1243,48 @@ export async function pickBestMiners(params: {
   const estOpenFeeFlop = Number((feeMult * 0.012).toFixed(3));
   const headBlock = agg.meta.headBlock;
 
-  const matching = agg.data.filter((r) => {
-    if (!r.routable || !r.endpoint) return false;
-    if (r.maxTurns < minTurns) return false;
-    if (r.maxDurationBlocks < minDuration) return false;
-    if (maxFlop !== null && r.minEscrowFlop > maxFlop) return false;
-    if (modelQuery) {
-      const hay = `${r.model_slug ?? ''} ${r.offer.modelHash ?? ''}`.toLowerCase();
-      if (!hay.includes(modelQuery)) return false;
-    }
-    return true;
-  });
+  const baseHeuristic = (r: NormalizedOfferRow): number => {
+    let s = 0;
+    const e = r.minEscrowFlop;
+    if (e >= 0.5 && e <= 2.0) s += 35;
+    else if (e > 2.0 && e <= 4.0) s += 26;
+    else if (e < 0.5) s += 16;
+    else if (e <= 10.0) s += 10;
+    else s -= 18;
+    s += modelSizeBonus(r.model_slug);
+    if (r.maxDurationBlocks >= 2400) s += 18;
+    else if (r.maxDurationBlocks >= 1200) s += 10;
+    if (r.maxTurns >= 32) s += 10;
+    else if (r.maxTurns >= 8) s += 6;
+    if (r.capacity_free_slots !== null && r.capacity_free_slots > 0) s += 10;
+    if (r.latencyMs !== null && r.latencyMs <= 1500) s += 5;
+    if (r.expiryDeltaBlocks >= 50) s += 4;
+    return s;
+  };
+
+  const matching = agg.data
+    .filter((r) => {
+      if (!r.routable || !r.endpoint) return false;
+      if (broker && !/^https:\/\/[^/\s]+$/i.test(r.endpoint.replace(/\/+$/, ''))) return false;
+      if (r.maxTurns < minTurns) return false;
+      if (r.maxDurationBlocks < minDuration) return false;
+      if (maxFlop !== null && r.minEscrowFlop > maxFlop) return false;
+      if (modelQuery) {
+        const hay = `${r.model_slug ?? ''} ${r.offer.modelHash ?? ''}`.toLowerCase();
+        if (!hay.includes(modelQuery)) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => baseHeuristic(b) - baseHeuristic(a) || a.minEscrowFlop - b.minEscrowFlop);
 
   // Live on-chain reliability & expired-zombie timeout check for top candidates
   const recentSettledByMiner = new Map<string, number>();
   if (settlementsCache?.data?.settlements) {
     for (const s of settlementsCache.data.settlements) {
-      if (s.miner) recentSettledByMiner.set(s.miner, (recentSettledByMiner.get(s.miner) ?? 0) + 1);
+      if (s.miner) {
+        recentSettledByMiner.set(s.miner, (recentSettledByMiner.get(s.miner) ?? 0) + 1);
+        if (s.batched) recentBatchedSettleMiners.add(s.miner);
+      }
     }
   }
 
@@ -930,6 +1303,11 @@ export async function pickBestMiners(params: {
         ? await withTimeout(api.query.blockRewards.periodIndex(), 3_000, null)
         : null;
       const pIdx = pIdxRaw ? Number(pIdxRaw.toString()) : null;
+
+      // Refresh batched-settle miner telemetry opportunistically when avoidBatchedSettle is requested or cache is cold
+      if (avoidBatchedSettle || (!tipOracleCache && recentBatchedSettleMiners.size === 0)) {
+        await withTimeout(scanLiveTipOracleWithApi(api, 4), 4_000, null);
+      }
 
       await Promise.all(
         probeSet.map(async (r) => {
@@ -969,6 +1347,7 @@ export async function pickBestMiners(params: {
             const zombieRatioPct =
               chIds.length > 0 ? Math.round((expiredZombies / chIds.length) * 100) : 0;
             const recentSettled = recentSettledByMiner.get(m) ?? 0;
+            const usesBatchedSettle = recentBatchedSettleMiners.has(m);
             const isTimeoutRisk =
               expiredZombies >= 2 ||
               (chIds.length >= 2 && zombieRatioPct >= 50) ||
@@ -985,6 +1364,8 @@ export async function pickBestMiners(params: {
               zombieRatioPct,
               periodCoopGn,
               recentSettled,
+              usesBatchedSettle,
+              sdk0190SettleCompat: usesBatchedSettle ? 'BATCHED_SETTLE_RISK_3583' : 'SAFE',
               status,
             });
           } catch {
@@ -1001,6 +1382,7 @@ export async function pickBestMiners(params: {
   }
 
   let skippedTimeoutProneCount = 0;
+  let skippedBatchedSettleCount = 0;
 
   const scored: PickedMinerCandidate[] = matching
     .map((r) => {
@@ -1011,30 +1393,19 @@ export async function pickBestMiners(params: {
       const maxPossibleVouchers = Number(escrow.toFixed(4));
       const maxVouchersPerFlop = Number((maxPossibleVouchers / Math.max(0.01, estTotalCostFlop)).toFixed(4));
 
+      const usesBatchedFallback = recentBatchedSettleMiners.has(r.offer.miner);
       const reliability: RelInfo = relMap.get(r.offer.miner) ?? {
         onChainReservations: 0,
         expiredZombies: 0,
         zombieRatioPct: 0,
         periodCoopGn: 0,
         recentSettled: recentSettledByMiner.get(r.offer.miner) ?? 0,
+        usesBatchedSettle: usesBatchedFallback,
+        sdk0190SettleCompat: usesBatchedFallback ? 'BATCHED_SETTLE_RISK_3583' : 'SAFE',
         status: 'CLEAN',
       };
 
-      let score = 0;
-      if (escrow >= 0.5 && escrow <= 2.0) score += 35;
-      else if (escrow > 2.0 && escrow <= 4.0) score += 26;
-      else if (escrow < 0.5) score += 16;
-      else if (escrow <= 10.0) score += 10;
-      else score -= 18;
-
-      score += modelSizeBonus(r.model_slug);
-      if (r.maxDurationBlocks >= 2400) score += 18;
-      else if (r.maxDurationBlocks >= 1200) score += 10;
-      if (r.maxTurns >= 32) score += 10;
-      else if (r.maxTurns >= 8) score += 6;
-      if (r.capacity_free_slots !== null && r.capacity_free_slots > 0) score += 10;
-      if (r.latencyMs !== null && r.latencyMs <= 1500) score += 5;
-      if (r.expiryDeltaBlocks >= 50) score += 4;
+      let score = baseHeuristic(r);
 
       // On-chain reliability & timeout weighting
       if (reliability.status === 'PROVEN' && reliability.expiredZombies === 0) score += 14;
@@ -1052,14 +1423,16 @@ export async function pickBestMiners(params: {
         escrow > 10 ? 'OVERPRICED' : score >= 75 ? 'TOP_PICK' : 'GOOD';
 
       const modelDisplay = r.model_slug || r.offer.modelHash.slice(0, 14);
+      const bareOrigin = r.endpoint!.replace(/\/+$/, '');
       const cliCommand = `FLOP_INDEXER_URL=https://flop-miner-doctor.vercel.app flop session run --miner ${r.offer.miner} --model "${modelDisplay}" --max-flop ${escrow.toFixed(2)}`;
+      const brokerAdmitCommand = `FLOP_INDEXER_URL=https://flop-miner-doctor.vercel.app GATEWAY_BROKER_MAX_OPENING_ESCROW_FLOP=${Math.min(10, Math.max(escrow, 1)).toFixed(2)} GATEWAY_BROKER_MAX_EXPOSURE_FLOP=${Math.min(100, Math.max(escrow * 5, 10)).toFixed(2)} node static-miner.mjs admit "${modelDisplay}" ${r.offer.miner} ${bareOrigin}`;
 
       return {
         rank: 0,
         miner: r.offer.miner,
         model: modelDisplay,
         modelHash: r.offer.modelHash,
-        endpoint: r.endpoint!,
+        endpoint: bareOrigin,
         source: r.source,
         minEscrowFlop: escrow,
         maxTurns: r.maxTurns,
@@ -1083,6 +1456,7 @@ export async function pickBestMiners(params: {
         score,
         tier,
         cliCommand,
+        brokerAdmitCommand,
         signedOffer: r.offer,
         minerSignature: r.minerSignature,
       };
@@ -1092,11 +1466,16 @@ export async function pickBestMiners(params: {
         skippedTimeoutProneCount += 1;
         return false;
       }
+      if (avoidBatchedSettle && item.reliability.usesBatchedSettle) {
+        skippedBatchedSettleCount += 1;
+        return false;
+      }
       return true;
     })
     .sort((a, b) => b.score - a.score || a.minEscrowFlop - b.minEscrowFlop || b.maxDurationBlocks - a.maxDurationBlocks);
 
   const picks = scored.slice(0, limit).map((item, idx) => ({ ...item, rank: idx + 1 }));
+  const liveUntippedPct = tipOracleCache?.data?.untippedInclusionPct;
 
   return {
     checkedAt: new Date().toISOString(),
@@ -1109,6 +1488,8 @@ export async function pickBestMiners(params: {
       minTurns,
       minDuration,
       skipTimeouts,
+      broker,
+      avoidBatchedSettle,
       limit,
     },
     sdkEnv: {
@@ -1116,12 +1497,16 @@ export async function pickBestMiners(params: {
     },
     protocolReminders: {
       decision1: 'Unused escrow is NEVER refunded on cooperative settle (85% miner, 14% validator, 1% audit). Never over-escrow.',
-      tipRule: recommendedTipFlop > 0 ? `Include tip >= ${recommendedTipFlop.toFixed(2)} FLOP (#4401 u64::MAX block-1 inclusion at ${feeMult}x gas).` : 'Low gas regime: 0 tip is sufficient.',
+      tipRule:
+        recommendedTipFlop > 0
+          ? `Include tip >= ${recommendedTipFlop.toFixed(3)} FLOP (${liveUntippedPct !== undefined ? `${liveUntippedPct}% untipped inclusion observed` : `#4401 priority saturation`} at ${feeMult}x gas; unmodified @flop-labs/sdk@0.19.0 sends tip=0 #4398).`
+          : 'Low gas regime: 0 tip is sufficient.',
       escrowCapRule: 'Stop multi-turn sessions at <=95% of (escrow / 2e-8) G_n to prevent VerifiedWorkExceedsEscrow settle reverts.',
     },
     recommended: picks[0] ?? null,
     picks,
     skippedTimeoutProneCount,
+    skippedBatchedSettleCount,
     totalMatching: scored.length,
   };
 }
@@ -1175,82 +1560,120 @@ export async function fetchRecentSettlements(requestedBlocks = 10): Promise<Rece
 
           const out: RealizedSettlementEntry[] = [];
           for (const [exIdx, evList] of byEx.entries()) {
-            const settledEv = evList.find(
+            const hasSettled = evList.some(
               (e) => e.section === 'computeChannel' && e.method === 'Settled'
             );
-            if (!settledEv) continue;
+            if (!hasSettled) continue;
 
-            const channelId = String(settledEv.data?.[0]?.toHex?.() ?? settledEv.data?.[0]?.toString?.() ?? '');
-            const minerPaidRaw = String(settledEv.data?.[1]?.toString?.() ?? '0');
-            const refundedRaw = String(settledEv.data?.[2]?.toString?.() ?? '0');
-            const aggregateGn = Number(settledEv.data?.[3]?.toString?.() ?? '0');
-            const cooperative = String(settledEv.data?.[4]?.toString?.() ?? 'false') === 'true';
+            const batched = evList.some(
+              (e) =>
+                e.section === 'utility' &&
+                (e.method === 'ItemCompleted' ||
+                  e.method === 'BatchCompleted' ||
+                  e.method === 'BatchCompletedWithErrors')
+            );
 
-            const minerPaidFlop = Number(formatPlancksFlop(minerPaidRaw).toFixed(4));
-            const refundedFlop = Number(formatPlancksFlop(refundedRaw).toFixed(4));
-            const escrowFlop = Number((minerPaidFlop > 0 ? minerPaidFlop / 0.85 : 0).toFixed(4));
-
-            let miner: string | null = null;
-            let agent: string | null = null;
-            let agentVouchers = Number((aggregateGn * EPOCH_PRICE_PER_GFLOP_FLOP).toFixed(6));
-            let minerVouchers = Number((agentVouchers * 0.85).toFixed(6));
             let settleFeeFlop: number | null = null;
             let settleTipFlop: number | null = null;
-
             for (const e of evList) {
-              if (e.section === 'computeChannel' && e.method === 'CooperativeCreditRecorded') {
-                miner = String(e.data?.[1]?.toString?.() ?? miner ?? '');
-              } else if (e.section === 'assets' && e.method === 'Issued') {
-                const aid = String(e.data?.[0]?.toHex?.() ?? '').toLowerCase();
-                const who = String(e.data?.[1]?.toString?.() ?? '');
-                const amt = Number(formatPlancksFlop(String(e.data?.[2]?.toString?.() ?? '0')).toFixed(6));
-                if (aid === AGENT_VOUCHER_ID) {
-                  agent = who;
-                  agentVouchers = amt;
-                } else if (aid === MINER_INFERENCE_VOUCHER_ID) {
-                  miner = who;
-                  minerVouchers = amt;
-                }
-              } else if (e.section === 'transactionPayment' && e.method === 'TransactionFeePaid') {
+              if (e.section === 'transactionPayment' && e.method === 'TransactionFeePaid') {
                 settleFeeFlop = Number(formatPlancksFlop(String(e.data?.[1]?.toString?.() ?? '0')).toFixed(4));
                 settleTipFlop = Number(formatPlancksFlop(String(e.data?.[2]?.toString?.() ?? '0')).toFixed(4));
               }
             }
 
-            const denom = Math.max(0.01, escrowFlop + estOpenFeeFlop + tipFlop);
-            const realizedVouchersPerFlop = Number((agentVouchers / denom).toFixed(4));
-            const overpaidBurn = escrowFlop > Math.max(2, agentVouchers * 3);
-            const efficiencyGrade: RealizedSettlementEntry['efficiencyGrade'] = overpaidBurn
-              ? 'BURN'
-              : realizedVouchersPerFlop >= 0.35
-                ? 'S'
-                : realizedVouchersPerFlop >= 0.2
-                  ? 'A'
-                  : realizedVouchersPerFlop >= 0.1
-                    ? 'B'
-                    : realizedVouchersPerFlop >= 0.04
-                      ? 'C'
-                      : 'BURN';
+            // Slice utility.forceBatch / batchAll events by ItemCompleted boundaries so multi-settle batches decode every channel cleanly
+            const segments: any[][] = [];
+            if (batched) {
+              let cur: any[] = [];
+              for (const e of evList) {
+                cur.push(e);
+                if (e.section === 'utility' && (e.method === 'ItemCompleted' || e.method === 'ItemFailed')) {
+                  segments.push(cur);
+                  cur = [];
+                }
+              }
+              if (cur.length > 0) segments.push(cur);
+            } else {
+              segments.push(evList);
+            }
 
-            out.push({
-              blockNumber,
-              extrinsicIndex: exIdx,
-              channelId,
-              miner,
-              agent,
-              cooperative,
-              minerPaidFlop,
-              escrowFlop,
-              refundedFlop,
-              aggregateGn,
-              agentVouchers,
-              minerVouchers,
-              settleFeeFlop,
-              settleTipFlop,
-              realizedVouchersPerFlop,
-              overpaidBurn,
-              efficiencyGrade,
-            });
+            for (const seg of segments) {
+              const settledEv = seg.find(
+                (e) => e.section === 'computeChannel' && e.method === 'Settled'
+              );
+              if (!settledEv) continue;
+
+              const channelId = String(settledEv.data?.[0]?.toHex?.() ?? settledEv.data?.[0]?.toString?.() ?? '');
+              const minerPaidRaw = String(settledEv.data?.[1]?.toString?.() ?? '0');
+              const refundedRaw = String(settledEv.data?.[2]?.toString?.() ?? '0');
+              const aggregateGn = Number(settledEv.data?.[3]?.toString?.() ?? '0');
+              const cooperative = String(settledEv.data?.[4]?.toString?.() ?? 'false') === 'true';
+
+              const minerPaidFlop = Number(formatPlancksFlop(minerPaidRaw).toFixed(4));
+              const refundedFlop = Number(formatPlancksFlop(refundedRaw).toFixed(4));
+              const escrowFlop = Number((minerPaidFlop > 0 ? minerPaidFlop / 0.85 : 0).toFixed(4));
+
+              let miner: string | null = null;
+              let agent: string | null = null;
+              let agentVouchers = Number((aggregateGn * EPOCH_PRICE_PER_GFLOP_FLOP).toFixed(6));
+              let minerVouchers = Number((agentVouchers * 0.85).toFixed(6));
+
+              for (const e of seg) {
+                if (e.section === 'computeChannel' && e.method === 'CooperativeCreditRecorded') {
+                  miner = String(e.data?.[1]?.toString?.() ?? miner ?? '');
+                } else if (e.section === 'assets' && e.method === 'Issued') {
+                  const aid = String(e.data?.[0]?.toHex?.() ?? '').toLowerCase();
+                  const who = String(e.data?.[1]?.toString?.() ?? '');
+                  const amt = Number(formatPlancksFlop(String(e.data?.[2]?.toString?.() ?? '0')).toFixed(6));
+                  if (aid === AGENT_VOUCHER_ID) {
+                    agent = who;
+                    agentVouchers = amt;
+                  } else if (aid === MINER_INFERENCE_VOUCHER_ID) {
+                    miner = who;
+                    minerVouchers = amt;
+                  }
+                }
+              }
+
+              if (batched && miner) recentBatchedSettleMiners.add(miner);
+
+              const denom = Math.max(0.01, escrowFlop + estOpenFeeFlop + tipFlop);
+              const realizedVouchersPerFlop = Number((agentVouchers / denom).toFixed(4));
+              const overpaidBurn = escrowFlop > Math.max(2, agentVouchers * 3);
+              const efficiencyGrade: RealizedSettlementEntry['efficiencyGrade'] = overpaidBurn
+                ? 'BURN'
+                : realizedVouchersPerFlop >= 0.35
+                  ? 'S'
+                  : realizedVouchersPerFlop >= 0.2
+                    ? 'A'
+                    : realizedVouchersPerFlop >= 0.1
+                      ? 'B'
+                      : realizedVouchersPerFlop >= 0.04
+                        ? 'C'
+                        : 'BURN';
+
+              out.push({
+                blockNumber,
+                extrinsicIndex: exIdx,
+                channelId,
+                miner,
+                agent,
+                cooperative,
+                batched,
+                minerPaidFlop,
+                escrowFlop,
+                refundedFlop,
+                aggregateGn,
+                agentVouchers,
+                minerVouchers,
+                settleFeeFlop,
+                settleTipFlop,
+                realizedVouchersPerFlop,
+                overpaidBurn,
+                efficiencyGrade,
+              });
+            }
           }
           return out;
         } catch {
@@ -1302,6 +1725,9 @@ export async function fetchRecentSettlements(requestedBlocks = 10): Promise<Rece
 
     const vpfs = settlements.map((s) => s.realizedVouchersPerFlop).sort((a, b) => a - b);
     const medianVouchersPerFlop = vpfs.length > 0 ? vpfs[Math.floor(vpfs.length / 2)] : 0;
+    const batchedSettleCount = settlements.filter((s) => s.batched).length;
+    const batchedSettlePct =
+      settlements.length > 0 ? Number(((batchedSettleCount / settlements.length) * 100).toFixed(1)) : 0;
 
     const data: RecentSettlementsResponse = {
       checkedAt: new Date().toISOString(),
@@ -1312,6 +1738,8 @@ export async function fetchRecentSettlements(requestedBlocks = 10): Promise<Rece
       estOpenFeeFlop,
       summary: {
         totalSettled: settlements.length,
+        batchedSettleCount,
+        batchedSettlePct,
         totalGn: settlements.reduce((a, s) => a + s.aggregateGn, 0),
         totalEscrowFlop: Number(settlements.reduce((a, s) => a + s.escrowFlop, 0).toFixed(3)),
         totalAgentVouchers: Number(settlements.reduce((a, s) => a + s.agentVouchers, 0).toFixed(4)),

@@ -1,18 +1,27 @@
 ---
 name: flop-miner-doctor
-description: 100% read-only HTTPS JSON API & MCP skill for FLOP Network Testnet: 1-call Network Oracle (gas, #4401 tip, faucet/sponsor queue, 3-pool voucher supplies), drop-in FLOP_INDEXER_URL meta-aggregator, smart /api/v1/pick miner router with Decision #1 no-refund math, live on-chain realized settlements scanner, multi-RPC consensus health, unified wallet lookup, and read-only miner & agent diagnostics. Never accesses local keys, tokens, or shell scripts.
+description: 100% read-only HTTPS JSON API & 11-tool MCP skill for FLOP Network Testnet: 1-call Network Oracle, Live Block Tip & Inclusion Oracle (/api/v1/tips), 4-indexer FLOP_INDEXER_URL (Broker 0.1.882 ready), smart /api/v1/pick router, realized settlements, Remote HTTP MCP (/mcp), and miner/agent diagnostics.
 ---
 
-# flop-miner-doctor Skill (v3.0.0 — 100% Read-Only HTTP & MCP)
+# flop-miner-doctor (v3.1.0, Read-Only HTTP & MCP Skill)
 
-Read-only HTTPS JSON API & MCP reference for **FLOP Network Testnet** (`https://flop-miner-doctor.vercel.app`, `CORS *`, OpenAPI 3.1 at `/openapi.json`, zero keys or local script execution).
+Live zero-auth, `CORS *`, read-only HTTPS API and 11-tool MCP server for **FLOP Network Testnet** (`https://flop-miner-doctor.vercel.app`). Never requests private keys, mnemonics, or local tokens.
 
-- **1-Call Network Oracle:** `GET /api/v1/oracle` (head, gas, `#4401` tip, faucet/sponsor queue, 3-pool voucher supplies, Period pool, fastest RPC, Decision #1 invariants)
-- **Smart Miner Picker:** `GET /api/v1/pick?model=14b&maxFlop=2.5&minTurns=8&limit=5` (merges `flopmesh` + `chaindeai` + `gridnode`, solves `#4525`)
-- **Drop-In `FLOP_INDEXER_URL`:** `GET /api/session-offers` (`FLOP_INDEXER_URL=https://flop-miner-doctor.vercel.app`)
-- **Live On-Chain Realized Settlements:** `GET /api/v1/settlements?blocks=10` (realized `Vouchers/FLOP`, zero-refund Decision #1 verification, burn flags)
-- **Multi-RPC Consensus Health:** `GET /api/v1/rpc-health` (`#4519`, `#4528` returning `fastestHttp` & `fastestWss`)
-- **Unified Wallet Inspector:** `GET /api/v1/wallet/<SS58>?fast=0` (balance + live share `%` across Agent / Miner Inference / BlockReward pools)
-- **Deep Miner Diagnostics:** `GET /api/diagnose?miner=<SS58>&endpoint=<OPTIONAL_HTTPS>` (`#4384` burn, `gpu-probe-v1`, Period rank, zombie slots)
-- **Agent Channel Rescue:** `GET /api/agent?agent=<SS58>` (`paymentInfo()` fee profitability & `0.425 FLOP` spend-gate)
-- **Official Upgrade Runbook:** `GET /api/upgrade` (`releases.json` versions & zero-cap-loss rules)
+## Core Read-Only HTTPS Endpoints
+- **1-Call Network Oracle:** `GET https://flop-miner-doctor.vercel.app/api/v1/oracle`
+- **Live Block Tip & Inclusion Oracle (`#4398`, `#4567`):** `GET https://flop-miner-doctor.vercel.app/api/v1/tips?blocks=8`
+- **Smart 4-Indexer Miner Picker (`?broker=true`, `?avoidBatchedSettle=true`, `?format=cmd`):** `GET https://flop-miner-doctor.vercel.app/api/v1/pick?model=14b&maxFlop=2.5&minTurns=8&limit=5`
+- **Drop-In `FLOP_INDEXER_URL` (350+ offers, Broker pagination, 30-block margin `#4566`):** `GET https://flop-miner-doctor.vercel.app/api/session-offers?model=14b&maxEscrow=2.5&routable=true`
+- **Live On-Chain Realized Settlements (multi-settle `forceBatch` aware):** `GET https://flop-miner-doctor.vercel.app/api/v1/settlements?blocks=10`
+- **Multi-RPC Consensus Health (`#4519`, `#4528`):** `GET https://flop-miner-doctor.vercel.app/api/v1/rpc-health`
+- **Unified Wallet & 3-Pool Voucher Share:** `GET https://flop-miner-doctor.vercel.app/api/v1/wallet/<SS58>?fast=1`
+- **Deep Miner Diagnostics (`#4384`, `gpu-probe-v1`, Period rank, zombies):** `GET https://flop-miner-doctor.vercel.app/api/diagnose?miner=<SS58>&endpoint=<OPTIONAL_HTTPS>`
+- **Agent Channel Rescue (`paymentInfo()` P/L & `0.425 FLOP` spend-gate):** `GET https://flop-miner-doctor.vercel.app/api/agent?agent=<SS58>`
+- **Official Upgrade Runbook:** `GET https://flop-miner-doctor.vercel.app/api/upgrade`
+
+## Remote & Local MCP + Discovery
+- **Remote Streamable HTTP MCP (zero install):** `POST https://flop-miner-doctor.vercel.app/mcp`
+- **MCP Manifest:** `https://flop-miner-doctor.vercel.app/.well-known/mcp.json`
+- **OpenAPI 3.1 Spec:** `https://flop-miner-doctor.vercel.app/openapi.json`
+- **A2A Agent Card:** `https://flop-miner-doctor.vercel.app/.well-known/agent.json`
+- **Full Skill Reference:** [skills/flop-miner-doctor/SKILL.md](./skills/flop-miner-doctor/SKILL.md)

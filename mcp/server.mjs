@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * flop-miner-doctor MCP Server (v3.0.0) — Zero-dependency stdio Model Context Protocol server.
+ * flop-miner-doctor MCP Server (v3.1.0) - Zero-dependency stdio Model Context Protocol server.
  *
- * Exposes 10 read-only FLOP Network Testnet Oracle, Smart Router, Realized Settlements,
- * RPC Consensus, Unified Wallet, and Miner/Agent Diagnostics tools to Claude Code,
- * Cursor, Codex, Antigravity, OpenClaw, and any MCP-compatible AI agent:
+ * Exposes 11 read-only FLOP Network Testnet Oracle, Live Tip Oracle, Smart Router,
+ * Realized Settlements, RPC Consensus, Unified Wallet, and Miner/Agent Diagnostics tools:
  *   - get_network_oracle
+ *   - get_live_tip_oracle
  *   - pick_best_flop_miner
  *   - get_recent_settlements
  *   - get_fastest_rpc
@@ -16,13 +16,13 @@
  *   - get_healthy_flop_miners
  *   - get_flop_upgrade_runbook
  *
- * Zero external dependencies — runs on plain Node.js 18+.
+ * Zero external dependencies - runs on plain Node.js 18+.
  */
 
 import { createInterface } from 'node:readline';
 
 const SERVER_NAME = 'flop-miner-doctor';
-const SERVER_VERSION = '3.0.1';
+const SERVER_VERSION = '3.1.0';
 const PROTOCOL_VERSION = '2024-11-05';
 const API_BASE = (process.env.FLOP_DOCTOR_API_BASE || 'https://flop-miner-doctor.vercel.app').replace(/\/+$/, '');
 
@@ -30,7 +30,7 @@ const TOOLS = [
   {
     name: 'get_network_oracle',
     description:
-      '1-call edge-cached FLOP Network Testnet Oracle: live chain head/finalized/TPS/avgBlockTimeMs, feeMultiplier & gas regime, #4401 priority-saturation tip advice (+0.10 FLOP), Agent Faucet & Miner Sponsor queue depth, live 3-pool on-chain voucher supplies & holder counts (Agent, Miner Inference, MinerBlockReward), Period BlockReward pool, fastest healthy RPC endpoint, and verified protocol invariants (Decision #1 no-refund escrow rule, VerifiedWorkExceedsEscrow cap).',
+      '1-call edge-cached FLOP Network Testnet Oracle: live chain head/finalized/TPS/avgBlockTimeMs, feeMultiplier & gas regime, live block-verified tip telemetry & untipped inclusion %, Agent Faucet & Miner Sponsor queue depth, live 3-pool on-chain voucher supplies & holder counts, Period BlockReward pool, fastest healthy RPC endpoint, and verified protocol invariants (Decision #1 no-refund escrow rule, VerifiedWorkExceedsEscrow cap, 30-block inclusion margin).',
     inputSchema: {
       type: 'object',
       properties: {},
@@ -38,15 +38,30 @@ const TOOLS = [
     },
   },
   {
+    name: 'get_live_tip_oracle',
+    description:
+      'Scan recent finalized FLOP Testnet blocks directly from RPC to measure real untipped inclusion %, global tip percentiles (min/p10/p50/p90/max), per-call recommended minimum winning tips (openChannel, settle, registerSessionEvidence, timeout), and live utility.forceBatch settlement share (#3583 / #4398 / #4567).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        blocks: {
+          type: 'integer',
+          description: 'Number of recent finalized blocks to scan (3-12, default 8).',
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'pick_best_flop_miner',
     description:
-      'Smart live FLOP Testnet miner router aggregating fresh routable signed offers across flopmesh, feed.chaindeai.org, and gridnode-ops.net (solves #4525 unroutable offers). Returns ranked candidates with Decision #1 no-refund economics, VerifiedWorkExceedsEscrow G_n ceiling, #4401 priority tip, ready-to-run CLI command, and signed offer payloads.',
+      'Smart live FLOP Testnet miner router aggregating 350+ fresh routable signed offers across hayesfloptribe, flopmesh, feed.chaindeai.org, and gridnode-ops.net with 30-block inclusion margin (#4566), on-chain zombie-slot timeout filtering, Decision #1 economics, optional Testnet Broker 0.1.882 mode (broker=true), and optional stock SDK #3583 batched-settle filter (avoidBatchedSettle=true).',
     inputSchema: {
       type: 'object',
       properties: {
         model: {
           type: 'string',
-          description: 'Optional case-insensitive model filter (e.g. "14b", "32b", "8b", "deepseek").',
+          description: 'Optional case-insensitive model filter (e.g. "14b", "32b", "8b", "4b").',
         },
         maxFlop: {
           type: 'number',
@@ -63,6 +78,14 @@ const TOOLS = [
         skipTimeouts: {
           type: 'boolean',
           description: 'Auto-skip miners with live on-chain expired zombie channels (default true). Set false to inspect unfiltered.',
+        },
+        broker: {
+          type: 'boolean',
+          description: 'Enforce official Testnet Broker 0.1.882 limits (<=10 FLOP, bare HTTPS origin) and emit static-miner.mjs admit command.',
+        },
+        avoidBatchedSettle: {
+          type: 'boolean',
+          description: 'Skip miners observed settling via utility.forceBatch (protects unmodified @flop-labs/sdk@0.19.0 against #3583).',
         },
         limit: {
           type: 'integer',
@@ -229,6 +252,11 @@ async function handleToolCall(name, args = {}) {
     return fetchJson(`${API_BASE}/api/v1/oracle`, 20_000);
   }
 
+  if (name === 'get_live_tip_oracle') {
+    const blocks = typeof args.blocks === 'number' && Number.isFinite(args.blocks) ? Math.floor(args.blocks) : 8;
+    return fetchJson(`${API_BASE}/api/v1/tips?blocks=${blocks}`, 25_000);
+  }
+
   if (name === 'pick_best_flop_miner') {
     const qs = new URLSearchParams();
     if (typeof args.model === 'string' && args.model.trim()) qs.set('model', args.model.trim());
@@ -236,6 +264,8 @@ async function handleToolCall(name, args = {}) {
     if (typeof args.minTurns === 'number' && Number.isFinite(args.minTurns)) qs.set('minTurns', String(args.minTurns));
     if (typeof args.minDuration === 'number' && Number.isFinite(args.minDuration)) qs.set('minDuration', String(args.minDuration));
     if (args.skipTimeouts === false) qs.set('skipTimeouts', 'false');
+    if (args.broker === true) qs.set('broker', 'true');
+    if (args.avoidBatchedSettle === true) qs.set('avoidBatchedSettle', 'true');
     if (typeof args.limit === 'number' && Number.isFinite(args.limit)) qs.set('limit', String(args.limit));
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
     return fetchJson(`${API_BASE}/api/v1/pick${suffix}`, 25_000);

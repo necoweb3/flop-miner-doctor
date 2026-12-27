@@ -23,16 +23,43 @@ export async function GET(req: NextRequest) {
     const minTurnsRaw = sp.get('minTurns');
     const minDurationRaw = sp.get('minDuration');
     const skipTimeoutsRaw = sp.get('skipTimeouts');
+    const brokerRaw = sp.get('broker');
+    const avoidBatchedRaw = sp.get('avoidBatchedSettle') ?? sp.get('avoidBatched');
+    const format = sp.get('format')?.trim().toLowerCase() || 'json';
     const limitRaw = sp.get('limit') ?? sp.get('count');
+
+    const broker = brokerRaw === 'true' || brokerRaw === '1';
+    const avoidBatchedSettle = avoidBatchedRaw === 'true' || avoidBatchedRaw === '1';
 
     const data = await pickBestMiners({
       model,
       maxFlop: maxFlopRaw ? Number(maxFlopRaw) : null,
-      minTurns: minTurnsRaw ? Number(minTurnsRaw) : 4,
-      minDuration: minDurationRaw ? Number(minDurationRaw) : 600,
+      minTurns: minTurnsRaw ? Number(minTurnsRaw) : undefined,
+      minDuration: minDurationRaw ? Number(minDurationRaw) : undefined,
       skipTimeouts: skipTimeoutsRaw !== 'false' && skipTimeoutsRaw !== '0',
+      broker,
+      avoidBatchedSettle,
       limit: limitRaw ? Number(limitRaw) : 5,
     });
+
+    if (format === 'cmd' || format === 'sh' || format === 'broker-sh') {
+      const rec = data.recommended;
+      if (!rec) {
+        return new NextResponse('# No matching live FLOP miner found for the given filters.\n', {
+          status: 404,
+          headers: { ...CORS_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' },
+        });
+      }
+      const line = format === 'broker-sh' || broker ? rec.brokerAdmitCommand : rec.cliCommand;
+      return new NextResponse(`${line}\n`, {
+        status: 200,
+        headers: {
+          ...CORS_HEADERS,
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Cache-Control': 'public, s-maxage=20, stale-while-revalidate=60',
+        },
+      });
+    }
 
     return NextResponse.json(data, {
       headers: {

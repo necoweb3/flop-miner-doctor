@@ -1,0 +1,322 @@
+import { NextRequest, NextResponse } from 'next/server';
+import {
+  SERVICE_VERSION,
+  fetchLiveTipOracle,
+  fetchNetworkOracle,
+  fetchRecentSettlements,
+  fetchRpcHealth,
+  fetchUnifiedWallet,
+  pickBestMiners,
+} from '@/lib/flop-oracle';
+import {
+  diagnoseAgent,
+  diagnoseMiner,
+  fetchHealthyMiners,
+  fetchNetworkSummary,
+  fetchUpgradeRunbook,
+} from '@/lib/flop-rpc';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+export const maxDuration = 30;
+
+const PROTOCOL_VERSION = '2024-11-05';
+const API_BASE = 'https://flop-miner-doctor.vercel.app';
+
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Accept, Mcp-Session-Id',
+};
+
+const MCP_TOOLS = [
+  {
+    name: 'get_network_oracle',
+    description:
+      '1-call edge-cached FLOP Network Testnet Oracle: live chain head/finalized/TPS/avgBlockTimeMs, feeMultiplier & gas regime, live block-verified tip telemetry & untipped inclusion %, Agent Faucet & Miner Sponsor queue depth, live 3-pool on-chain voucher supplies & holder counts, Period BlockReward pool, fastest healthy RPC endpoint, and verified protocol invariants (Decision #1 no-refund escrow rule, VerifiedWorkExceedsEscrow cap, 30-block inclusion margin).',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'get_live_tip_oracle',
+    description:
+      'Scan recent finalized FLOP Testnet blocks directly from RPC to measure real untipped inclusion %, global tip percentiles (min/p10/p50/p90/max), per-call recommended minimum winning tips (openChannel, settle, registerSessionEvidence, timeout), and live utility.forceBatch settlement share (#3583 / #4398 / #4567).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        blocks: { type: 'integer', description: 'Number of recent finalized blocks to scan (3-12, default 8).' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'pick_best_flop_miner',
+    description:
+      'Smart live FLOP Testnet miner router aggregating 350+ fresh routable signed offers across hayesfloptribe, flopmesh, chaindeai, and gridnode with 30-block inclusion margin (#4566), on-chain zombie-slot timeout filtering, Decision #1 economics, optional Testnet Broker 0.1.882 mode (broker=true), and optional stock SDK #3583 batched-settle filter (avoidBatchedSettle=true).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        model: { type: 'string', description: 'Optional case-insensitive model filter (e.g. "14b", "32b", "8b", "4b").' },
+        maxFlop: { type: 'number', description: 'Optional upper limit on minEscrowFlop (e.g. 2.5 for faucet agents).' },
+        minTurns: { type: 'integer', description: 'Minimum maxTurns required on the signed offer (default 4).' },
+        minDuration: { type: 'integer', description: 'Minimum channel window in blocks (default 600).' },
+        skipTimeouts: { type: 'boolean', description: 'Auto-skip miners with expired on-chain zombie channels (default true).' },
+        broker: { type: 'boolean', description: 'Enforce official Testnet Broker 0.1.882 limits (<=10 FLOP, bare HTTPS origin) and emit static-miner.mjs admit command.' },
+        avoidBatchedSettle: { type: 'boolean', description: 'Skip miners observed settling via utility.forceBatch (stock @flop-labs/sdk@0.19.0 #3583 safety).' },
+        limit: { type: 'integer', description: 'Max candidates to return (1-25, default 5).' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'get_recent_settlements',
+    description:
+      'Scan recent finalized FLOP Testnet blocks directly from RPC to decode all on-chain computeChannel.Settled events (including multi-settle utility.forceBatch calls): actual escrow paid, zero-refund Decision #1 verification, batched settle %, aggregate G_n, minted vouchers, realized Vouchers/FLOP, overpaid whale burn flags, and per-miner efficiency rollups.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        blocks: { type: 'integer', description: 'Number of recent finalized blocks to scan (3-14, default 10).' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'get_fastest_rpc',
+    description:
+      'Benchmark public FLOP Testnet RPC nodes concurrently for HTTP latency, head block, finalized lag, genesis hash verification, and cross-node head skew (#4519 / #4528). Returns fastestHttp and fastestWss.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'inspect_flop_wallet',
+    description:
+      'Unified FLOP Testnet wallet lookup for ANY SS58 address (agent, miner, or both): free/reserved FLOP balance, exact holdings and live pool share % across all 3 official voucher assets (Agent, Miner Inference, MinerBlockReward), auto-detected roles, plus miner Period/lease summary and agent channel rescue / 0.425 FLOP spend-gate summary.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        address: { type: 'string', description: 'FLOP Testnet SS58 address (starts with 5...).' },
+        fast: { type: 'boolean', description: 'Set true to skip deep miner/agent sub-diagnostics for sub-second balance + voucher share lookups.' },
+      },
+      required: ['address'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'get_flop_testnet_status',
+    description:
+      'Fetch live FLOP Network Testnet chain head block, runtime specVersion, transaction fee multiplier, live Agent Faucet queue & Miner Sponsor status, Runtime 1.14.58 gpu-probe-v1 live TFLOP/s distribution, and MinerBlockReward Period Top-10 leaderboard & payout countdown.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'diagnose_flop_miner',
+    description:
+      'Run live read-only on-chain and optional public HTTPS /session/offer diagnostics for a FLOP Testnet miner SS58 address (gpu-probe-v1 cap, lease expiry, #4384 settle-burn scan, Period cooperative G_n rank, zombie reservation slots, operating-fee balance).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        miner: { type: 'string', description: 'FLOP Testnet miner SS58 address (starts with 5...).' },
+        endpoint: { type: 'string', description: 'Optional public HTTPS miner endpoint URL to probe POST /session/offer.' },
+      },
+      required: ['miner'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'diagnose_flop_agent',
+    description:
+      'Run live read-only Agent Channel Rescue & Spend-Gate diagnostics for a FLOP Testnet agent SS58 address (locked escrow, live paymentInfo() timeout profitability, break-even gas multiplier, 0.425 FLOP spend-gate shortfall).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        agent: { type: 'string', description: 'FLOP Testnet agent SS58 address (starts with 5...).' },
+        channels: { type: 'string', description: 'Optional comma-separated list of 0x... 32-byte channel IDs.' },
+      },
+      required: ['agent'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'get_healthy_flop_miners',
+    description:
+      'Fetch live on-chain vetted healthy FLOP Network Testnet miners with per-slot G_n/s ceilings, operating balances, and Period cooperative G_n rank.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        maxEscrowFlop: { type: 'number', description: 'Optional upper limit on miner minEscrowFlop.' },
+        modelContains: { type: 'string', description: 'Optional case-insensitive model substring filter.' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'get_flop_upgrade_runbook',
+    description:
+      'Fetch live official FLOP Testnet miner image versions from https://flop.network/releases.json and Runtime 1.14.58 gpu-probe-v1 cap-preservation rules.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+];
+
+async function executeTool(name: string, args: Record<string, any> = {}) {
+  switch (name) {
+    case 'get_network_oracle':
+      return fetchNetworkOracle();
+    case 'get_live_tip_oracle':
+      return fetchLiveTipOracle(typeof args.blocks === 'number' ? args.blocks : 8);
+    case 'pick_best_flop_miner':
+      return pickBestMiners({
+        model: typeof args.model === 'string' ? args.model : null,
+        maxFlop: typeof args.maxFlop === 'number' ? args.maxFlop : null,
+        minTurns: typeof args.minTurns === 'number' ? args.minTurns : undefined,
+        minDuration: typeof args.minDuration === 'number' ? args.minDuration : undefined,
+        skipTimeouts: args.skipTimeouts !== false,
+        broker: Boolean(args.broker),
+        avoidBatchedSettle: Boolean(args.avoidBatchedSettle),
+        limit: typeof args.limit === 'number' ? args.limit : 5,
+      });
+    case 'get_recent_settlements':
+      return fetchRecentSettlements(typeof args.blocks === 'number' ? args.blocks : 10);
+    case 'get_fastest_rpc':
+      return fetchRpcHealth();
+    case 'inspect_flop_wallet': {
+      const address = typeof args.address === 'string' ? args.address.trim() : '';
+      if (!address) throw new Error('Parameter "address" (SS58 address) is required.');
+      return fetchUnifiedWallet(address, !args.fast);
+    }
+    case 'get_flop_testnet_status':
+      return fetchNetworkSummary();
+    case 'diagnose_flop_miner': {
+      const miner = typeof args.miner === 'string' ? args.miner.trim() : '';
+      const endpoint = typeof args.endpoint === 'string' ? args.endpoint.trim() : undefined;
+      if (!miner) throw new Error('Parameter "miner" (SS58 address) is required.');
+      const report = await diagnoseMiner(miner, endpoint);
+      const qs = new URLSearchParams({ miner });
+      if (endpoint) qs.set('endpoint', endpoint);
+      return { shareableUrl: `${API_BASE}/?${qs.toString()}`, ...report };
+    }
+    case 'diagnose_flop_agent': {
+      const agent = typeof args.agent === 'string' ? args.agent.trim() : '';
+      const channels =
+        typeof args.channels === 'string' && args.channels.trim()
+          ? args.channels.trim()
+          : undefined;
+      if (!agent) throw new Error('Parameter "agent" (SS58 address) is required.');
+      const report = await diagnoseAgent(agent, channels);
+      return { shareableUrl: `${API_BASE}/?tab=agent&agent=${encodeURIComponent(agent)}`, ...report };
+    }
+    case 'get_healthy_flop_miners': {
+      const data = await fetchHealthyMiners();
+      let miners = Array.isArray(data.miners) ? data.miners : [];
+      if (typeof args.maxEscrowFlop === 'number' && Number.isFinite(args.maxEscrowFlop)) {
+        miners = miners.filter((m) => m.minEscrowFlop !== null && m.minEscrowFlop <= args.maxEscrowFlop);
+      }
+      if (typeof args.modelContains === 'string' && args.modelContains.trim()) {
+        const q = args.modelContains.trim().toLowerCase();
+        miners = miners.filter((m) => String(m.model || '').toLowerCase().includes(q));
+      }
+      return { ...data, miners };
+    }
+    case 'get_flop_upgrade_runbook':
+      return fetchUpgradeRunbook();
+    default:
+      throw new Error(`Unknown tool: ${name}`);
+  }
+}
+
+export async function OPTIONS() {
+  return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
+}
+
+export async function GET() {
+  return NextResponse.json(
+    {
+      name: 'flop-miner-doctor',
+      version: SERVICE_VERSION,
+      transport: 'streamable-http',
+      protocolVersion: PROTOCOL_VERSION,
+      endpoint: `${API_BASE}/mcp`,
+      readOnly: true,
+      toolCount: MCP_TOOLS.length,
+      tools: MCP_TOOLS.map((t) => t.name),
+      stdioCommand: 'npx -y -p flop-miner-doctor flop-miner-doctor-mcp',
+      docs: `${API_BASE}/llms.txt`,
+    },
+    {
+      headers: {
+        ...CORS_HEADERS,
+        'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
+      },
+    }
+  );
+}
+
+export async function POST(req: NextRequest) {
+  let payload: any;
+  try {
+    payload = await req.json();
+  } catch {
+    return NextResponse.json(
+      { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error: invalid JSON body' } },
+      { status: 400, headers: CORS_HEADERS }
+    );
+  }
+
+  const handleOne = async (msg: any) => {
+    if (!msg || typeof msg !== 'object') {
+      return { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request' } };
+    }
+    const { id, method, params } = msg;
+    if (method === 'notifications/initialized' || method === 'notifications/cancelled') {
+      return null;
+    }
+    if (method === 'initialize') {
+      return {
+        jsonrpc: '2.0',
+        id: id ?? null,
+        result: {
+          protocolVersion: PROTOCOL_VERSION,
+          capabilities: { tools: {} },
+          serverInfo: { name: 'flop-miner-doctor', version: SERVICE_VERSION },
+        },
+      };
+    }
+    if (method === 'ping') {
+      return { jsonrpc: '2.0', id: id ?? null, result: {} };
+    }
+    if (method === 'tools/list') {
+      return { jsonrpc: '2.0', id: id ?? null, result: { tools: MCP_TOOLS } };
+    }
+    if (method === 'tools/call') {
+      try {
+        const data = await executeTool(params?.name, params?.arguments ?? {});
+        return {
+          jsonrpc: '2.0',
+          id: id ?? null,
+          result: { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] },
+        };
+      } catch (err: unknown) {
+        return {
+          jsonrpc: '2.0',
+          id: id ?? null,
+          result: {
+            isError: true,
+            content: [{ type: 'text', text: err instanceof Error ? err.message : String(err) }],
+          },
+        };
+      }
+    }
+    if (id === undefined) return null;
+    return {
+      jsonrpc: '2.0',
+      id,
+      error: { code: -32601, message: `Method not found: ${String(method)}` },
+    };
+  };
+
+  if (Array.isArray(payload)) {
+    const results = (await Promise.all(payload.map(handleOne))).filter(Boolean);
+    if (results.length === 0) return new NextResponse(null, { status: 202, headers: CORS_HEADERS });
+    return NextResponse.json(results, { headers: CORS_HEADERS });
+  }
+
+  const res = await handleOne(payload);
+  if (res === null) return new NextResponse(null, { status: 202, headers: CORS_HEADERS });
+  return NextResponse.json(res, { headers: CORS_HEADERS });
+}

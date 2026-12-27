@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "2025-06-18",
+  "serverInfo": {
+    "name": "flop-miner-doctor",
+    "title": "FLOP Testnet Oracle, Live Tip Oracle, Smart Router & Diagnostics",
+    "version": "3.1.0",
+    "description": "Zero-dependency, 100% read-only 11-tool MCP server (Remote Streamable HTTP + stdio), OpenAPI 3.1 REST Oracle, Live Block Tip Oracle, 4-indexer FLOP_INDEXER_URL meta-aggregator (Broker 0.1.882 compatible), and diagnostic CLI for FLOP Network Testnet."
+  },
+  "websiteUrl": "https://flop-miner-doctor.vercel.app",
+  "repository": "https://github.com/necoweb3/flop-miner-doctor",
+  "authentication": {
+    "required": false,
+    "readOnly": true,
+    "note": "Never requests private keys, mnemonics, or wallet signing."
+  },
+  "transports": [
+    {
+      "type": "streamable-http",
+      "url": "https://flop-miner-doctor.vercel.app/mcp",
+      "note": "Zero-install remote JSON-RPC 2.0 MCP endpoint"
+    },
+    {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "-p", "flop-miner-doctor", "flop-miner-doctor-mcp"]
+    }
+  ],
+  "documentation": {
+    "openapi": "https://flop-miner-doctor.vercel.app/openapi.json",
+    "agentCard": "https://flop-miner-doctor.vercel.app/.well-known/agent.json",
+    "serverCard": "https://flop-miner-doctor.vercel.app/.well-known/mcp/server-card.json",
+    "llmsTxt": "https://flop-miner-doctor.vercel.app/llms.txt",
+    "llmsFullTxt": "https://flop-miner-doctor.vercel.app/llms-full.txt",
+    "skillMd": "https://raw.githubusercontent.com/necoweb3/flop-miner-doctor/main/skills/flop-miner-doctor/SKILL.md"
+  },
+  "tools": [
+    "get_network_oracle",
+    "get_live_tip_oracle",
+    "pick_best_flop_miner",
+    "get_recent_settlements",
+    "get_fastest_rpc",
+    "inspect_flop_wallet",
+    "get_flop_testnet_status",
+    "diagnose_flop_miner",
+    "diagnose_flop_agent",
+    "get_healthy_flop_miners",
+    "get_flop_upgrade_runbook"
+  ]
+}

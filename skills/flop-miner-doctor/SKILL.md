@@ -1,41 +1,48 @@
 ---
 name: flop-miner-doctor
-description: 100% read-only HTTPS JSON API & MCP skill for FLOP Network Testnet: 1-call Network Oracle (gas, #4401 tip, faucet/sponsor queue, 3-pool voucher supplies), drop-in FLOP_INDEXER_URL meta-aggregator, smart /api/v1/pick miner router with Decision #1 no-refund math, live on-chain realized settlements scanner, multi-RPC consensus health, unified wallet lookup, and read-only miner & agent diagnostics. Never accesses local keys, tokens, or shell scripts.
+description: 100% read-only HTTPS JSON API & 11-tool MCP skill for FLOP Network Testnet: 1-call Network Oracle, Live Block Tip & Inclusion Oracle (/api/v1/tips), 4-indexer FLOP_INDEXER_URL (Broker 0.1.882 pagination + 30-block margin), smart /api/v1/pick miner router, realized settlements scanner, Remote HTTP MCP (/mcp), and read-only miner & agent diagnostics.
 ---
 
-# flop-miner-doctor Skill (v3.0.0 — 100% Read-Only HTTP & MCP)
+# flop-miner-doctor Skill (v3.1.0, 100% Read-Only HTTP & MCP)
 
-Use this read-only skill whenever an AI agent or operator needs live, verified **FLOP Network Testnet** chain telemetry via public HTTPS `GET` endpoints (no wallet keys, no private tokens, no remote script downloads, no local shell mutations).
+Use this read-only skill whenever an AI agent or operator needs live, verified **FLOP Network Testnet** chain telemetry via public HTTPS endpoints or MCP (no wallet keys, no private tokens, no remote script downloads, no local shell mutations).
 
-All endpoints live at `https://flop-miner-doctor.vercel.app` with `CORS *`, edge caching, and full OpenAPI 3.1 schema at `/openapi.json`.
+All endpoints live at `https://flop-miner-doctor.vercel.app` with `CORS *`, edge caching, Remote Streamable HTTP MCP at `POST /mcp`, and OpenAPI 3.1 schema at `/openapi.json`.
 
-## 1. 1-Call FLOP Network Oracle & Multi-RPC Consensus Health
+## 1. 1-Call FLOP Network Oracle & Live Block Tip Oracle
 
-Query these read-only JSON endpoints before planning any FLOP Testnet session or diagnosing chain issues:
+Query these read-only JSON endpoints before planning any FLOP Testnet session, signing an extrinsic, or diagnosing chain issues:
 
 - **Network Oracle:** `GET https://flop-miner-doctor.vercel.app/api/v1/oracle`
-  Returns live chain `head`, `finalizedHead`, `specVersion`, `avgBlockTimeMs`, `tps`, `gas.feeMultiplier`, `gas.recommendedTipFlop` (`#4401`), `faucet` & miner `sponsor` queue status, live 3-pool voucher supplies & holder counts (`Agent`, `Miner Inference`, `MinerBlockReward`), `period` `MinerBlockReward` pool, `rpc.fastestHttp` / `rpc.fastestWss`, and verified `protocolInvariants`.
+  Returns live chain `head`, `finalizedHead`, `specVersion`, `avgBlockTimeMs`, `tps`, `gas.feeMultiplier`, embedded `liveTips` (`untippedInclusionPct`, `p50TipFlop`, `recommendedOpenTipFlop`, `batchedSettlePct`), `faucet` & miner `sponsor` queue status, live 3-pool voucher supplies & holder counts (`Agent`, `Miner Inference`, `MinerBlockReward`), `period` `MinerBlockReward` pool, `rpc.fastestHttp` / `rpc.fastestWss`, and verified `protocolInvariants`.
+- **Live Block Tip & Inclusion Oracle (`#4398`, `#4401`, `#4567`):** `GET https://flop-miner-doctor.vercel.app/api/v1/tips?blocks=8`
+  Scans recent finalized blocks directly from RPC to measure real `untippedInclusionPct` (e.g. `0%` untipped inclusion when blocks are full), global tip percentiles (`min/p10/p50/p90/max`), per-call recommended minimum winning tips (`openChannel`, `settle`, `registerEvidence`, `timeout`), and live `utility.forceBatch` settlement share (`#3583`).
 - **Multi-RPC Health (`#4519`, `#4528`):** `GET https://flop-miner-doctor.vercel.app/api/v1/rpc-health`
   Returns concurrent latency, head skew, finality lag, genesis hash verification, and `fastestHttp` / `fastestWss`.
 
 ### Hard Protocol Invariants (Runtime specVersion 1014058)
 - **Decision #1 (No Unused Escrow Refund):** `computeChannel.settle` always pays 100% of `escrow` (`85%` miner, `14%` validator, `1%` audit). Under-use is never refunded; do not over-escrow.
 - **VerifiedWorkExceedsEscrow Ceiling:** `aggregateGn * 2e-8 <= escrowFlop` (`0.50 FLOP` = `25M G_n` max; `1.00 FLOP` = `50M G_n` max). Stop multi-turn sessions at `<= 95%` of this cap.
-- **Priority Tip (`#4401`):** At `>= 3x` gas, attaching `0.10 FLOP` tip saturates `u64::MAX` block-1 priority without overpaying.
+- **Inclusion Margin (`#4566`):** Filter signed offers to `expiry > finalizedBlock + 30` (`CAPACITY_INCLUSION_MARGIN_BLOCKS`) to prevent `OfferExpired` open-fee burns.
+- **Priority Tip (`#4398`, `#4401`, `#4567`):** Check `/api/v1/tips` before submitting. Under `100x` congestion, untipped extrinsics (`tip=0`, including stock `@flop-labs/sdk@0.19.0`) often experience `0%` inclusion.
 
-## 2. Smart Miner Router (`/api/v1/pick`) & Drop-In `FLOP_INDEXER_URL`
+## 2. Smart 4-Indexer Miner Router (`/api/v1/pick`) & Broker-Ready `FLOP_INDEXER_URL`
 
-Solves `#4525` (unroutable cheap offers) by aggregating fresh routable signed offers across `flopmesh.com`, `feed.chaindeai.org`, and `gridnode-ops.net`:
+Aggregates 350+ fresh routable signed offers across `hayesfloptribe.com`, `flopmesh.com`, `feed.chaindeai.org`, and `gridnode-ops.net` with a 30-block expiry safety margin (`#4566`):
 
 - **Smart Picker:** `GET https://flop-miner-doctor.vercel.app/api/v1/pick?model=14b&maxFlop=2.5&minTurns=8&limit=5`
-  Returns ranked routable miners with `economics.maxGnByEscrow`, `economics.safeTargetGn`, `economics.recommendedTipFlop`, `economics.decision1Warning`, ready-to-use CLI hint, and canonical signed offer objects.
-- **Drop-In `FLOP_INDEXER_URL`:** `GET https://flop-miner-doctor.vercel.app/api/session-offers?model=14b&maxEscrow=2.5&routable=true`
-  Official CLI & SDK users can set `FLOP_INDEXER_URL=https://flop-miner-doctor.vercel.app`.
+  Returns ranked routable miners with `economics.maxGnByEscrow`, `economics.safeTargetGn`, live `recommendedTipFlop`, on-chain zombie-slot timeout filtering (`skipTimeouts=true` by default), `reliability.usesBatchedSettle`, and canonical signed offer objects.
+- **Official Testnet Broker `0.1.882` Mode:** `GET https://flop-miner-doctor.vercel.app/api/v1/pick?model=14b&broker=true&format=broker-sh`
+  Enforces `<= 10 FLOP` broker opening cap and bare HTTPS origins, emitting a ready `static-miner.mjs admit` command.
+- **Stock SDK `0.19.0` `#3583` Safety Mode:** pass `&avoidBatchedSettle=true` to skip miners observed settling via `utility.forceBatch`.
+- **Zero-`jq` 1-Line Command:** pass `&format=cmd` to receive a single runnable command (`text/plain`).
+- **Drop-In `FLOP_INDEXER_URL`:** `GET https://flop-miner-doctor.vercel.app/api/session-offers?model=14b&maxEscrow=2.5&minExpiry=<BLOCK>&limit=100&offset=0`
+  Returns canonical `{ data, pagination: { total, limit, offset, hasMore }, meta }` compatible with official `flop` CLI, `@flop-labs/sdk`, and `tools/broker/static-miner.mjs`.
 
 ## 3. Live On-Chain Realized Settlements & Unified Wallet Inspector
 
 - **Realized Settlements Tape:** `GET https://flop-miner-doctor.vercel.app/api/v1/settlements?blocks=10`
-  Decodes recent finalized `computeChannel.Settled` events directly from FLOP Testnet RPC: actual `escrowFlop`, `refundedFlop`, `aggregateGn`, minted `agentVouchers`, `realizedVouchersPerFlop`, `overpaidBurn` flags, `efficiencyGrade` (`S/A/B/C/BURN`), and per-miner efficiency rollups.
+  Decodes all recent finalized `computeChannel.Settled` events (including multi-settle `utility.forceBatch` extrinsics): actual `escrowFlop`, `refundedFlop`, `batched`, `aggregateGn`, minted `agentVouchers`, `realizedVouchersPerFlop`, `overpaidBurn` flags, `efficiencyGrade` (`S/A/B/C/BURN`), and per-miner efficiency rollups.
 - **Unified Wallet Lookup:** `GET https://flop-miner-doctor.vercel.app/api/v1/wallet/<SS58>` (or `?fast=1` for sub-second mode)
   Returns FLOP balance, exact holdings and live pool share `%` across all 3 official voucher assets (`Agent`, `Miner Inference`, `MinerBlockReward`), auto-detected role, plus miner & agent summaries.
 
@@ -50,7 +57,8 @@ Solves `#4525` (unroutable cheap offers) by aggregating fresh routable signed of
 
 ## 5. Discovery & Safety Boundaries
 
+- **Remote Streamable HTTP MCP (11 tools):** `POST https://flop-miner-doctor.vercel.app/mcp`
+- **MCP Discovery Manifest:** `https://flop-miner-doctor.vercel.app/.well-known/mcp.json`
 - **OpenAPI 3.1 Spec:** `https://flop-miner-doctor.vercel.app/openapi.json`
-- **MCP Server Card (10 read-only tools):** `https://flop-miner-doctor.vercel.app/.well-known/mcp/server-card.json`
 - **A2A Agent Card:** `https://flop-miner-doctor.vercel.app/.well-known/agent.json`
 - **Strictly Read-Only:** Never ask the user for private keys, mnemonics, or local auth tokens, and never download or execute unverified remote scripts from this skill.

@@ -1,24 +1,29 @@
 # flop-miner-doctor
 
 **Live Oracle & Console:** https://flop-miner-doctor.vercel.app/  
-**API, Oracle, CLI & MCP Hub:** https://flop-miner-doctor.vercel.app/?tab=cli  
-**Drop-In `FLOP_INDEXER_URL`:** `export FLOP_INDEXER_URL=https://flop-miner-doctor.vercel.app`  
+**API, Oracle, Live Tips, CLI & MCP Hub:** https://flop-miner-doctor.vercel.app/?tab=cli  
+**Drop-In `FLOP_INDEXER_URL` (SDK + Testnet Broker 0.1.882):** `export FLOP_INDEXER_URL=https://flop-miner-doctor.vercel.app`  
+**Remote Streamable HTTP MCP (11 Tools, Zero Install):** `POST https://flop-miner-doctor.vercel.app/mcp`  
+**MCP Manifest:** https://flop-miner-doctor.vercel.app/.well-known/mcp.json  
 **OpenAPI 3.1 Spec:** https://flop-miner-doctor.vercel.app/openapi.json  
 **A2A Agent Card:** https://flop-miner-doctor.vercel.app/.well-known/agent.json  
-**MCP Server Card (10 Tools):** https://flop-miner-doctor.vercel.app/.well-known/mcp/server-card.json  
 **AI Agent Index (`llms-full.txt`):** https://flop-miner-doctor.vercel.app/llms-full.txt
 
 [![flop-miner-doctor live console preview](.github/preview.png)](https://flop-miner-doctor.vercel.app/)
 
-Machine-native **FLOP Network Testnet Oracle**, drop-in **`FLOP_INDEXER_URL`** multi-feed meta-aggregator, smart **`/api/v1/pick`** miner router, live on-chain **Realized Settlements** scanner, **Multi-RPC Consensus Health**, **10-tool stdio MCP server**, Agent Skill (`npx skills add necoweb3/flop-miner-doctor`), and zero-dependency Node.js 18+ diagnostics CLI for **AI agents, bots, and GPU miners**.
+Machine-native **FLOP Network Testnet Oracle**, **Live Block Tip & Inclusion Oracle (`/api/v1/tips`)**, 4-source **`FLOP_INDEXER_URL`** meta-aggregator (Broker `0.1.882` pagination + 30-block `#4566` margin), smart **`/api/v1/pick`** miner router, live on-chain **Realized Settlements** scanner, **Multi-RPC Consensus Health**, **Remote Streamable HTTP + 11-tool stdio MCP server**, Agent Skill (`npx skills add necoweb3/flop-miner-doctor`), and zero-dependency Node.js 18+ diagnostics CLI for **AI agents, bots, Testnet brokers, and GPU miners**.
 
-### What's New in `v3.0.0` (Machine-Native Infrastructure Upgrade)
-- **1-Call FLOP Network Oracle (`GET /api/v1/oracle`)** — replaces 6 brittle RPC/HTTP queries with one 20s edge-cached JSON payload: live chain head/finalized/TPS/avgBlockTimeMs, `feeMultiplier`, `#4401` optimal tip (`+0.10 FLOP`), `faucetUnlockSafe`, live Agent Faucet & Miner Sponsor queue depth, live **3-pool on-chain voucher supplies & holder counts** (`Agent`, `Miner Inference`, `MinerBlockReward`), Period pool, `fastestHttp` / `fastestWss` RPC, and verified protocol invariants (**Decision #1** unused escrow is never refunded, `VerifiedWorkExceedsEscrow` cap = `escrow / 2e-8`)
-- **Drop-In `FLOP_INDEXER_URL` Meta-Aggregator (`GET /api/session-offers`) & Smart Router (`GET /api/v1/pick`)** — aggregates fresh routable signed offers across `flopmesh.com`, `feed.chaindeai.org`, and `gridnode-ops.net` (solving [#4525](https://github.com/flop-labs/network/issues/4525) unroutable offers), resolves on-chain `modelRegistry` slugs, scores candidates with Decision #1 no-refund economics & `#4401` tips, and emits ready-to-run `flop session run` commands
-- **Live On-Chain Realized Settlements Tape (`GET /api/v1/settlements?blocks=10`)** — decodes real finalized `computeChannel.Settled` events directly from FLOP Testnet RPC (`system.events()`): actual escrow paid, zero-refund verification, `G_n` settled, minted Agent & Miner vouchers, realized `Vouchers / FLOP`, overpaid whale-burn flags (`BURN` / `S-C` grades), and per-miner realized efficiency rollups
-- **Multi-RPC Consensus Health (`GET /api/v1/rpc-health`)** — concurrently benchmarks public FLOP Testnet RPC nodes for HTTP latency, head skew, finality lag, and genesis hash verification ([#4519](https://github.com/flop-labs/network/issues/4519), [#4528](https://github.com/flop-labs/network/issues/4528)), returning `fastestHttp` and `fastestWss`
-- **Unified Wallet API (`GET /api/v1/wallet/<SS58>?fast=0`)** — single lookup for ANY SS58 wallet returning FLOP balance, exact holdings and live pool share `%` across all 3 voucher pools, auto-detected roles, plus miner & agent summaries
-- **10-Tool Stdio MCP Server, OpenAPI 3.1 (`/openapi.json`), A2A Card (`/.well-known/agent.json`) & CLI v3.0** — adds `--oracle`, `--pick`, `--settlements`, `--rpc-health`, and `--wallet` CLI flags plus 5 new MCP tools (`get_network_oracle`, `pick_best_flop_miner`, `get_recent_settlements`, `get_fastest_rpc`, `inspect_flop_wallet`)
+### What's New in `v3.1.0` (Live Tip Oracle, 4-Source Broker Indexer & Remote HTTP MCP)
+- **Live Finalized-Block Tip & Inclusion Oracle (`GET /api/v1/tips?blocks=8`, CLI `--tips`, MCP `get_live_tip_oracle`):** scans recent finalized blocks directly from RPC to report real `untippedInclusionPct` (flagging `0%` untipped inclusion for stock `@flop-labs/sdk@0.19.0` & `broker-gateway 0.1.882`, [#4398](https://github.com/flop-labs/network/issues/4398), [#4567](https://github.com/flop-labs/network/issues/4567)), global tip percentiles (`min/p10/p50/p90/max`), per-call recommended winning tips (`openChannel`, `settle`, `registerEvidence`, `timeout`, `utility.forceBatch`), and live `batchedSettlePct` ([#3583](https://github.com/flop-labs/network/issues/3583)). Also embedded directly into `/api/v1/oracle`.
+- **4-Source Meta-Indexer (`350+` Routable Offers) & Full Testnet Broker `0.1.882` Compatibility (`/api/session-offers`, `/api/v1/pick`):** adds `hayesfloptribe.com` alongside `flopmesh.com`, `feed.chaindeai.org`, and `gridnode-ops.net` (bringing back low-escrow faucet-compatible `0.50-2.50 FLOP` offers across `4B/8B/14B/32B`), adds canonical `pagination: { total, limit, offset, hasMore }`, `minExpiry`, `offset`, and `precision` support for official `tools/broker/static-miner.mjs`, enforces the 30-block `CAPACITY_INCLUSION_MARGIN_BLOCKS` filter ([#4566](https://github.com/flop-labs/network/issues/4566)), and adds `?broker=true`, `?avoidBatchedSettle=true` (`#3583` stock SDK safety), and zero-`jq` `?format=cmd` / `?format=broker-sh` outputs.
+- **Zero-Install Remote Streamable HTTP MCP (`POST /mcp` + `/.well-known/mcp.json`) & Non-Root `Dockerfile`:** exposes all 11 read-only MCP tools over standard Streamable HTTP JSON-RPC 2.0 (alongside zero-dep `npx` stdio MCP) plus a hardened non-root `Dockerfile` and `glama.json` for MCP registries.
+- **Multi-Settle `utility.forceBatch` Settlement Decoding (`/api/v1/settlements`):** splits `utility.ItemCompleted` boundaries so every settlement inside multi-settle `utility.forceBatch` extrinsics is decoded cleanly with `batched: true` and `batchedSettlePct`.
+
+### Core `v3.0.x` Infrastructure
+- **1-Call FLOP Network Oracle (`GET /api/v1/oracle`):** replaces 6 brittle RPC/HTTP queries with one 20s edge-cached JSON payload (chain head/finalized/TPS, `feeMultiplier`, live tips, Agent Faucet & Miner Sponsor queue, live **3-pool on-chain voucher supplies & holder counts**, Period pool, `fastestHttp` / `fastestWss` RPC, and verified Decision #1 + `VerifiedWorkExceedsEscrow` invariants).
+- **Live On-Chain Realized Settlements Tape (`GET /api/v1/settlements?blocks=10`):** decodes finalized `computeChannel.Settled` events directly from FLOP Testnet RPC (`escrowFlop`, zero-refund check, `G_n`, minted vouchers, realized `Vouchers / FLOP`, `S/A/B/C/BURN` grades, and per-miner efficiency rollups).
+- **Multi-RPC Consensus Health (`GET /api/v1/rpc-health`):** concurrently benchmarks public FLOP Testnet RPC nodes for HTTP latency, head skew, finality lag, and genesis hash verification ([#4519](https://github.com/flop-labs/network/issues/4519), [#4528](https://github.com/flop-labs/network/issues/4528)).
+- **Unified Wallet API (`GET /api/v1/wallet/<SS58>?fast=0`):** single lookup for ANY SS58 wallet returning FLOP balance, exact holdings and live pool share `%` across all 3 voucher pools, auto-detected roles, plus miner & agent summaries.
 
 ### Built-In Miner & Agent Diagnostics (v1.5 – v2.7)
 - **Live Faucet & Miner Sponsor Queue + `#4401` Priority-Tip Advisor + CLI `--worker-env` Audit (`v2.7.0`)** — streams live `faucet.flop.network/limits` agent queue, `2×` spend refill cap (`100 FLOP/24h`), miner sponsor capacity, `#4401` `+0.10 FLOP` saturation tip advisor, and allowlisted non-secret `worker.env` tip / `100×` `minEscrow` scaling diagnostics
@@ -36,17 +41,19 @@ Machine-native **FLOP Network Testnet Oracle**, drop-in **`FLOP_INDEXER_URL`** m
 - State-directory `.pending-close` / `.da-publication` backlog & `/tmp/flop-session-da-*` leaks ([#3710](https://github.com/flop-labs/network/issues/3710))
 - Calibration lease remaining time, active `recoveryRenewals`, real per-slot `snapshotCap` (`cap / slots`), operating-fee cushion under `100x` gas, and live public `POST /session/offer` reachability ([#4003](https://github.com/flop-labs/network/issues/4003))
 
-## 1. Zero-Dependency Local CLI (`v3.0.0`, Node.js 18+)
+## 1. Zero-Dependency Local CLI (`v3.1.0`, Node.js 18+)
 
-No `npm install` required — copy or download [`cli/flop-miner-doctor.mjs`](./cli/flop-miner-doctor.mjs) onto any agent or miner machine:
+Zero dependencies (`"dependencies": {}`): run directly via `npx` or plain `node`:
 
 ```bash
-# Instant v3.0 Oracle, Smart Miner Picker, Realized Settlements, RPC Health & Unified Wallet
-node cli/flop-miner-doctor.mjs --oracle
-node cli/flop-miner-doctor.mjs --pick --model 14b --max-flop 2.5
-node cli/flop-miner-doctor.mjs --settlements --blocks 10
-node cli/flop-miner-doctor.mjs --rpc-health
-node cli/flop-miner-doctor.mjs --wallet <SS58>
+# Instant v3.1 Oracle, Live Tip Oracle, Smart Picker, Broker Mode, Realized Settlements, RPC Health & Wallet
+npx -y flop-miner-doctor --oracle
+npx -y flop-miner-doctor --tips --blocks 8
+npx -y flop-miner-doctor --pick --model 14b --max-flop 2.5
+npx -y flop-miner-doctor --pick --model 14b --broker
+npx -y flop-miner-doctor --settlements --blocks 10
+npx -y flop-miner-doctor --rpc-health
+npx -y flop-miner-doctor --wallet <SS58>
 
 # Runtime 1.14.58 gpu-probe-v1 pre-flight check (NVIDIA driver, CUDA, free VRAM, live kappa, lease countdown)
 node cli/flop-miner-doctor.mjs --check-probe --miner <MINER_SS58> --worker-env /opt/flop-miner/worker.env
@@ -93,13 +100,15 @@ npm run dev
   ```bash
   npx skills add necoweb3/flop-miner-doctor
   ```
-- **Zero-dependency Stdio MCP Server (`mcp/server.mjs`):** Exposes `get_flop_testnet_status`, `diagnose_flop_miner`, `diagnose_flop_agent`, `get_healthy_flop_miners`, and `get_flop_upgrade_runbook` with zero `npm install`:
+- **Remote Streamable HTTP MCP (zero install, 11 read-only tools):**
+  Point any remote MCP client directly to `https://flop-miner-doctor.vercel.app/mcp` (manifest: `https://flop-miner-doctor.vercel.app/.well-known/mcp.json`).
+- **Zero-dependency Stdio MCP Server (`npx` or `mcp/server.mjs`, 11 read-only tools):** Exposes `get_network_oracle`, `get_live_tip_oracle`, `pick_best_flop_miner`, `get_recent_settlements`, `get_fastest_rpc`, `inspect_flop_wallet`, `get_flop_testnet_status`, `diagnose_flop_miner`, `diagnose_flop_agent`, `get_healthy_flop_miners`, and `get_flop_upgrade_runbook`:
   ```json
   {
     "mcpServers": {
       "flop-miner-doctor": {
-        "command": "node",
-        "args": ["/path/to/flop-miner-doctor/mcp/server.mjs"]
+        "command": "npx",
+        "args": ["-y", "-p", "flop-miner-doctor", "flop-miner-doctor-mcp"]
       }
     }
   }

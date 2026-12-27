@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 /**
- * flop-miner-doctor v3.0.0 — Zero-dependency FLOP Testnet Oracle, Smart Router,
- * Realized Settlements, RPC Health, and Miner/Agent Diagnostics CLI.
+ * flop-miner-doctor v3.1.0 - Zero-dependency FLOP Testnet Oracle, Live Tip Oracle,
+ * Smart Router, Realized Settlements, RPC Health, and Miner/Agent Diagnostics CLI.
  *
- * Read-only by default. Instant v3.0 machine-native query modes:
- *   --oracle         1-call FLOP Testnet Network Oracle (gas, #4401 tip, faucet, voucher pools)
- *   --pick           Smart live miner picker across flopmesh + chaindeai + gridnode (--model, --max-flop)
+ * Read-only by default. Instant v3.1 machine-native query modes:
+ *   --oracle         1-call FLOP Testnet Network Oracle (gas, live tips, faucet, voucher pools)
+ *   --tips           Live finalized-block Tip & Inclusion Oracle (untipped %, p50/p90, per-call minTip)
+ *   --pick           Smart live miner picker across 4 indexers (--model, --max-flop, --broker, --avoid-batched)
  *   --settlements    Live on-chain realized computeChannel.Settled Vouchers/FLOP scanner (--blocks)
  *   --rpc-health     Multi-RPC latency, head skew & genesis consensus check
  *   --wallet <SS58>  Unified wallet lookup (balance, 3-pool voucher share %, miner & agent summary)
@@ -17,14 +18,14 @@
  *   --print-systemd  Print ready-to-install systemd service + 5m timer units
  *   --json           Machine-readable JSON output (exit codes: 0/1/2)
  *
- * Zero external dependencies — runs on plain Node.js 18+.
+ * Zero external dependencies - runs on plain Node.js 18+.
  */
 
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const VERSION = '3.0.1';
+const VERSION = '3.1.0';
 const DEFAULT_API_BASE = 'https://flop-miner-doctor.vercel.app';
 const DEFAULT_RPCS = [
   'https://flop-testnet-rpc.publicnode.com',
@@ -47,6 +48,7 @@ function parseArgs(argv) {
     miner: process.env.FLOP_MINER_ADDRESS || '',
     apiBase: process.env.FLOP_DOCTOR_API_BASE || DEFAULT_API_BASE,
     oracle: false,
+    tips: false,
     pick: false,
     settlements: false,
     rpcHealth: false,
@@ -57,6 +59,8 @@ function parseArgs(argv) {
     blocks: '',
     limit: '',
     noSkipTimeouts: false,
+    broker: false,
+    avoidBatched: false,
     fast: false,
     checkProbe: false,
     hasWorkerUrl: Boolean(process.env.FLOP_WORKER_URL),
@@ -73,6 +77,7 @@ function parseArgs(argv) {
     if (k === '--help' || k === '-h') args.help = true;
     else if (k === '--json') args.json = true;
     else if (k === '--oracle') args.oracle = true;
+    else if (k === '--tips') args.tips = true;
     else if (k === '--pick') args.pick = true;
     else if (k === '--settlements') args.settlements = true;
     else if (k === '--rpc-health') args.rpcHealth = true;
@@ -83,6 +88,8 @@ function parseArgs(argv) {
     else if (k === '--blocks') args.blocks = next();
     else if (k === '--limit') args.limit = next();
     else if (k === '--no-skip-timeouts') args.noSkipTimeouts = true;
+    else if (k === '--broker') args.broker = true;
+    else if (k === '--avoid-batched' || k === '--avoid-batched-settle') args.avoidBatched = true;
     else if (k === '--fast') args.fast = true;
     else if (k === '--check-probe') args.checkProbe = true;
     else if (k === '--fix') args.fix = true;
@@ -130,12 +137,16 @@ OPTIONS:
   --miner <SS58>             Optional miner SS58 address to include live gpu-probe-v1 & Block Rewards
   --api-base <url>           Optional API base (default: https://flop-miner-doctor.vercel.app)
 
-V3.0 ORACLE, ROUTER & WALLET MODES:
-  --oracle                   1-call live Testnet Oracle (gas, #4401 tip, faucet, 3-pool vouchers, RPC)
-  --pick                     Pick best live routable miner across flopmesh + chaindeai + gridnode
-    --model <slug>           Optional model filter for --pick (e.g. 14b, 32b, 8b)
+V3.1 ORACLE, TIP ORACLE, ROUTER & WALLET MODES:
+  --oracle                   1-call live Testnet Oracle (gas, live tips, faucet, 3-pool vouchers, RPC)
+  --tips                     Live finalized-block Tip & Inclusion Oracle (--blocks <n>, untipped %, per-call minTip)
+  --pick                     Pick best live routable miner across 4 indexers (hayesfloptribe + flopmesh + chaindeai + gridnode)
+    --model <slug>           Optional model filter for --pick (e.g. 14b, 32b, 8b, 4b)
     --max-flop <n>           Optional max minEscrow FLOP for --pick (e.g. 2.5)
     --min-turns <n>          Optional minimum maxTurns for --pick (default 4)
+    --broker                 Enforce official Testnet Broker 0.1.882 limits & print static-miner.mjs admit command
+    --avoid-batched          Skip miners settling via utility.forceBatch (stock SDK #3583 safety)
+    --no-skip-timeouts       Include timeout-prone miners with expired zombie slots
     --limit <n>              Optional max candidates for --pick (default 5)
   --settlements              Scan recent finalized computeChannel.Settled Vouchers/FLOP (--blocks <n>)
   --rpc-health               Benchmark public FLOP Testnet RPC nodes & print fastestHttp / fastestWss
@@ -1055,13 +1066,35 @@ async function runV3Mode(opts) {
   if (opts.oracle) {
     const d = await fetchV3('/api/v1/oracle');
     if (opts.json) { console.log(JSON.stringify(d, null, 2)); return 0; }
-    console.log(`\nflop-miner-doctor v${VERSION} — FLOP Testnet Oracle (${d.checkedAt})`);
+    console.log(`\nflop-miner-doctor v${VERSION} - FLOP Testnet Oracle (${d.checkedAt})`);
     console.log(`  Chain    : #${d.chain?.head?.toLocaleString?.('en-US')} (spec ${d.chain?.specVersion}, ${d.chain?.avgBlockTimeMs}ms/blk, TPS ${d.chain?.tps ?? '?'})`);
-    console.log(`  Gas/Tip  : ${d.gas?.feeMultiplier}x (${d.gas?.regime}) | tip >= +${d.gas?.recommendedTipFlop} FLOP | open ~${d.gas?.estOpenFeeFlop} FLOP | timeout ~${d.gas?.estTimeoutFeeFlop} FLOP`);
+    console.log(`  Gas/Tip  : ${d.gas?.feeMultiplier}x (${d.gas?.regime}) | open tip >= +${d.gas?.recommendedTipFlop} FLOP | open ~${d.gas?.estOpenFeeFlop} FLOP | timeout ~${d.gas?.estTimeoutFeeFlop} FLOP`);
+    if (d.liveTips) {
+      console.log(`  LiveTips : untipped=${d.liveTips.untippedInclusionPct}% (${d.liveTips.inclusionVerdict}) | p50=${d.liveTips.p50TipFlop}F | batchedSettle=${d.liveTips.batchedSettlePct}%`);
+    }
     if (d.faucet) console.log(`  Faucet   : ${d.faucet.status.toUpperCase()} (${d.faucet.agentQueueWaiting}/${d.faucet.agentQueueCapacity}) | Sponsor: ${d.faucet.minerSponsorStatus} (${d.faucet.minerSponsorFreePositions} free)`);
     if (d.vouchers) console.log(`  Vouchers : Agent ${d.vouchers.agent.supply.toLocaleString('en-US')} (${d.vouchers.agent.holders.toLocaleString('en-US')} holders) | Miner ${d.vouchers.minerInference.supply.toLocaleString('en-US')} | BR ${d.vouchers.minerBlockReward.supply.toLocaleString('en-US')}`);
     console.log(`  Fast RPC : ${d.rpc?.fastestHttp} (${d.rpc?.consensusStatus})`);
-    console.log(`  Indexer  : export FLOP_INDEXER_URL=${d.service?.indexerUrl}\n`);
+    console.log(`  Indexer  : export FLOP_INDEXER_URL=${d.service?.indexerUrl}`);
+    if (d.service?.mcpHttpUrl) console.log(`  MCP HTTP : ${d.service.mcpHttpUrl}\n`);
+    else console.log('');
+    return 0;
+  }
+
+  if (opts.tips) {
+    const qs = opts.blocks ? `?blocks=${encodeURIComponent(opts.blocks)}` : '';
+    const d = await fetchV3(`/api/v1/tips${qs}`);
+    if (opts.json) { console.log(JSON.stringify(d, null, 2)); return 0; }
+    console.log(`\nflop-miner-doctor v${VERSION} - Live Block Tip & Inclusion Oracle (#${d.fromBlock}..#${d.toBlock}, ${d.scannedBlocks} blks, gas ${d.feeMultiplier}x)`);
+    console.log(`  Verdict  : ${d.inclusionVerdict} | untipped=${d.untippedCount}/${d.totalSignedExtrinsics} (${d.untippedInclusionPct}%)`);
+    console.log(`  Global   : min=${d.globalTipsFlop.min}F | p10=${d.globalTipsFlop.p10}F | p50=${d.globalTipsFlop.p50}F | p90=${d.globalTipsFlop.p90}F | max=${d.globalTipsFlop.max}F`);
+    console.log(`  Rec Tips : open=${d.recommendedTipsFlop.openChannel}F | settle=${d.recommendedTipsFlop.settle}F | evidence=${d.recommendedTipsFlop.registerEvidence}F | timeout=${d.recommendedTipsFlop.timeout}F`);
+    console.log(`  Batched  : ${d.batchedSettleTelemetry.batchedSettlePct}% (${d.batchedSettleTelemetry.batchedSettleCount}/${d.batchedSettleTelemetry.batchedSettleCount + d.batchedSettleTelemetry.standaloneSettleCount} settles via utility.forceBatch)`);
+    if (d.sdk0190BlockedWarning) console.log(`  WARN     : ${d.sdk0190BlockedWarning}`);
+    for (const c of (d.byCall || []).slice(0, 10)) {
+      console.log(`  ${c.call.padEnd(42)} n=${String(c.count).padEnd(5)} untipped=${String(c.untipped).padEnd(4)} min=${c.minTipFlop}F p50=${c.p50TipFlop}F rec=${c.recommendedTipFlop}F`);
+    }
+    console.log('');
     return 0;
   }
 
@@ -1084,16 +1117,23 @@ async function runV3Mode(opts) {
     if (opts.maxFlop) qs.set('maxFlop', opts.maxFlop);
     if (opts.minTurns) qs.set('minTurns', opts.minTurns);
     if (opts.noSkipTimeouts) qs.set('skipTimeouts', 'false');
+    if (opts.broker) qs.set('broker', 'true');
+    if (opts.avoidBatched) qs.set('avoidBatchedSettle', 'true');
     if (opts.limit) qs.set('limit', opts.limit);
     const d = await fetchV3(`/api/v1/pick${qs.toString() ? `?${qs.toString()}` : ''}`);
     if (opts.json) { console.log(JSON.stringify(d, null, 2)); return 0; }
-    console.log(`\nflop-miner-doctor v${VERSION} — Smart Miner Picker (#${d.headBlock}, gas ${d.feeMultiplier}x, tip +${d.recommendedTipFlop} FLOP, matches=${d.totalMatching}, skippedTimeouts=${d.skippedTimeoutProneCount ?? 0})`);
+    console.log(`\nflop-miner-doctor v${VERSION} - Smart Miner Picker (#${d.headBlock}, gas ${d.feeMultiplier}x, tip +${d.recommendedTipFlop} FLOP, matches=${d.totalMatching}, skippedTimeouts=${d.skippedTimeoutProneCount ?? 0}, skippedBatched=${d.skippedBatchedSettleCount ?? 0})`);
     for (const p of d.picks || []) {
-      const rel = p.reliability ? ` [${p.reliability.status} ${p.reliability.expiredZombies}z]` : '';
+      const batchTag = p.reliability?.usesBatchedSettle ? ' BATCH#3583' : '';
+      const rel = p.reliability ? ` [${p.reliability.status} ${p.reliability.expiredZombies}z${batchTag}]` : '';
       console.log(`  #${p.rank} [${p.tier}]${rel} ${p.model} | ${p.minEscrowFlop} FLOP | ${p.maxTurns}t / ${p.maxDurationBlocks}blks | maxV/F=${p.economics.maxVouchersPerFlop} | src=${p.source} | ${p.miner}`);
       if (p.economics.decision1Warning) console.log(`     WARN: ${p.economics.decision1Warning}`);
     }
-    if (d.recommended?.cliCommand) console.log(`\n  Quick CLI:\n  ${d.recommended.cliCommand}\n`);
+    if (opts.broker && d.recommended?.brokerAdmitCommand) {
+      console.log(`\n  Broker Admit (0.1.882):\n  ${d.recommended.brokerAdmitCommand}\n`);
+    } else if (d.recommended?.cliCommand) {
+      console.log(`\n  Quick CLI:\n  ${d.recommended.cliCommand}\n`);
+    }
     return d.picks?.length ? 0 : 1;
   }
 
@@ -1101,9 +1141,9 @@ async function runV3Mode(opts) {
     const qs = opts.blocks ? `?blocks=${encodeURIComponent(opts.blocks)}` : '';
     const d = await fetchV3(`/api/v1/settlements${qs}`);
     if (opts.json) { console.log(JSON.stringify(d, null, 2)); return 0; }
-    console.log(`\nflop-miner-doctor v${VERSION} — Realized On-Chain Settlements (#${d.fromBlock}..#${d.toBlock}, settled=${d.summary?.totalSettled}, median=${d.summary?.medianVouchersPerFlop} v/FLOP, burns=${d.summary?.overpaidBurnCount})`);
+    console.log(`\nflop-miner-doctor v${VERSION} - Realized On-Chain Settlements (#${d.fromBlock}..#${d.toBlock}, settled=${d.summary?.totalSettled}, batched=${d.summary?.batchedSettlePct ?? 0}%, median=${d.summary?.medianVouchersPerFlop} v/FLOP, burns=${d.summary?.overpaidBurnCount})`);
     for (const s of (d.settlements || []).slice(0, 15)) {
-      console.log(`  #${s.blockNumber} [${s.efficiencyGrade}] escrow=${s.escrowFlop}F refund=${s.refundedFlop}F G_n=${s.aggregateGn.toLocaleString('en-US')} v=${s.agentVouchers.toFixed(4)} (${s.realizedVouchersPerFlop} v/F) miner=${(s.miner || '?').slice(0, 12)}`);
+      console.log(`  #${s.blockNumber} [${s.efficiencyGrade}]${s.batched ? '[BATCH]' : '       '} escrow=${s.escrowFlop}F refund=${s.refundedFlop}F G_n=${s.aggregateGn.toLocaleString('en-US')} v=${s.agentVouchers.toFixed(4)} (${s.realizedVouchersPerFlop} v/F) miner=${(s.miner || '?').slice(0, 12)}`);
     }
     console.log('');
     return 0;
@@ -1134,7 +1174,7 @@ if (opts.printSystemd) {
   printSystemdUnits(opts);
   process.exit(0);
 }
-if (opts.oracle || opts.rpcHealth || opts.pick || opts.settlements || opts.wallet) {
+if (opts.oracle || opts.tips || opts.rpcHealth || opts.pick || opts.settlements || opts.wallet) {
   try {
     const code = await runV3Mode(opts);
     process.exit(code ?? 0);

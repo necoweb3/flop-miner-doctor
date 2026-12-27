@@ -22,9 +22,9 @@ export const metadata: Metadata = {
   alternates: {
     canonical: 'https://flop-miner-doctor.vercel.app',
   },
-  title: 'flop-miner-doctor — FLOP Testnet Oracle, Smart Router, Diagnostics & MCP',
+  title: 'flop-miner-doctor | FLOP Testnet Oracle, Live Tip Oracle, Smart Router & MCP',
   description:
-    'Machine-native FLOP Network Testnet Oracle, drop-in FLOP_INDEXER_URL meta-aggregator, smart /api/v1/pick miner router, live realized settlements scanner, multi-RPC consensus monitor, 10-tool stdio MCP server, and read-only miner/agent diagnostics.',
+    'Machine-native FLOP Network Testnet Oracle, live finalized-block Tip Oracle (/api/v1/tips), 4-indexer FLOP_INDEXER_URL meta-aggregator (Broker 0.1.882 ready), smart /api/v1/pick router, live realized settlements scanner, multi-RPC consensus monitor, Remote HTTP + 11-tool stdio MCP server, and read-only miner/agent diagnostics.',
   keywords: [
     'FLOP Network',
     'FLOP Testnet',
@@ -44,15 +44,15 @@ export const metadata: Metadata = {
     type: 'website',
     siteName: 'flop-miner-doctor',
     url: 'https://flop-miner-doctor.vercel.app',
-    title: 'flop-miner-doctor v3.0 — FLOP Testnet Oracle, Smart Router & Diagnostics',
+    title: 'flop-miner-doctor v3.1 | FLOP Testnet Oracle, Live Tips, Smart Router & MCP',
     description:
-      '100% read-only FLOP Testnet infrastructure: 1-call Oracle, drop-in FLOP_INDEXER_URL, smart /pick router, live realized settlements, multi-RPC health, 10-tool MCP & zero-dep CLI.',
+      '100% read-only FLOP Testnet infrastructure: 1-call Oracle, Live Block Tip Oracle, 4-indexer FLOP_INDEXER_URL (Broker ready), smart /pick router, live realized settlements, Remote HTTP + 11-tool stdio MCP & zero-dep CLI.',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'flop-miner-doctor v3.0 — FLOP Testnet Oracle, Router & Diagnostics',
+    title: 'flop-miner-doctor v3.1 | FLOP Testnet Oracle, Live Tips & Router',
     description:
-      'FLOP Testnet machine-native Oracle, multi-indexer FLOP_INDEXER_URL, live realized Vouchers/FLOP settlements, multi-RPC health, Agent Rescue & Miner Doctor.',
+      'FLOP Testnet machine-native Oracle, live winning tips (/api/v1/tips), 4-indexer FLOP_INDEXER_URL, realized Vouchers/FLOP settlements, Remote HTTP MCP, Agent Rescue & Miner Doctor.',
   },
 };
 
@@ -62,13 +62,13 @@ const JSON_LD = {
   name: 'flop-miner-doctor',
   applicationCategory: 'DeveloperApplication',
   operatingSystem: 'Web, Linux, macOS, Windows (Node.js 18+)',
-  softwareVersion: '3.0.0',
+  softwareVersion: '3.1.0',
   license: 'https://opensource.org/licenses/MIT',
   isAccessibleForFree: true,
   url: 'https://flop-miner-doctor.vercel.app',
   codeRepository: 'https://github.com/necoweb3/flop-miner-doctor',
   description:
-    'Machine-native FLOP Network Testnet Oracle, drop-in FLOP_INDEXER_URL meta-aggregator, smart /api/v1/pick miner router, live realized settlements scanner, multi-RPC consensus monitor, OpenAPI 3.1 REST API, 10-tool stdio MCP server, and zero-dependency Node.js 18+ CLI.',
+    'Machine-native FLOP Network Testnet Oracle, Live Block Tip Oracle, 4-indexer FLOP_INDEXER_URL meta-aggregator, smart /api/v1/pick miner router, live realized settlements scanner, multi-RPC consensus monitor, OpenAPI 3.1 REST API, Remote Streamable HTTP + 11-tool stdio MCP server, and zero-dependency Node.js 18+ CLI.',
   offers: {
     '@type': 'Offer',
     price: '0',

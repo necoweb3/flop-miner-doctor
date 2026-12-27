@@ -2,14 +2,15 @@
   "schemaVersion": "2025-06-18",
   "serverInfo": {
     "name": "flop-miner-doctor",
-    "title": "FLOP Testnet Oracle, Smart Router & Miner/Agent Diagnostics",
-    "version": "3.0.1",
-    "description": "Zero-dependency, 100% read-only 10-tool MCP server, OpenAPI 3.1 REST Oracle, drop-in FLOP_INDEXER_URL meta-aggregator, and diagnostic CLI for FLOP Network Testnet AI agents, bots, and GPU miners."
+    "title": "FLOP Testnet Oracle, Live Tip Oracle, Smart Router & Diagnostics",
+    "version": "3.1.0",
+    "description": "Zero-dependency, 100% read-only 11-tool MCP server (Remote Streamable HTTP + stdio), OpenAPI 3.1 REST Oracle, Live Block Tip Oracle, 4-indexer FLOP_INDEXER_URL meta-aggregator (Broker 0.1.882 ready), and diagnostic CLI for FLOP Network Testnet."
   },
   "websiteUrl": "https://flop-miner-doctor.vercel.app",
   "repository": "https://github.com/necoweb3/flop-miner-doctor",
   "documentation": {
     "openapi": "https://flop-miner-doctor.vercel.app/openapi.json",
+    "mcpJson": "https://flop-miner-doctor.vercel.app/.well-known/mcp.json",
     "agentCard": "https://flop-miner-doctor.vercel.app/.well-known/agent.json",
     "llmsTxt": "https://flop-miner-doctor.vercel.app/llms.txt",
     "llmsFullTxt": "https://flop-miner-doctor.vercel.app/llms-full.txt",
@@ -22,9 +23,14 @@
   },
   "transports": [
     {
+      "type": "streamable-http",
+      "url": "https://flop-miner-doctor.vercel.app/mcp",
+      "note": "Zero-install remote Streamable HTTP JSON-RPC 2.0 MCP endpoint"
+    },
+    {
       "type": "stdio",
       "command": "npx",
-      "args": ["-y", "flop-miner-doctor-mcp"]
+      "args": ["-y", "-p", "flop-miner-doctor", "flop-miner-doctor-mcp"]
     },
     {
       "type": "stdio",
@@ -40,11 +46,14 @@
     "indexerEnv": "FLOP_INDEXER_URL=https://flop-miner-doctor.vercel.app",
     "endpoints": [
       "GET /api/v1/oracle",
+      "GET /api/v1/tips?blocks=8",
       "GET /api/v1/pick?model=14b&maxFlop=2.5&limit=5",
+      "GET /api/v1/pick?model=14b&broker=true&format=broker-sh",
       "GET /api/session-offers",
       "GET /api/v1/settlements?blocks=10",
       "GET /api/v1/rpc-health",
       "GET /api/v1/wallet/<SS58>?fast=0",
+      "POST /mcp",
       "GET /api/network",
       "GET /api/diagnose?miner=<SS58>&endpoint=<OPTIONAL_HTTPS>",
       "GET /api/agent?agent=<SS58>&channels=<OPTIONAL_0X_IDS>",
@@ -55,15 +64,19 @@
   "tools": [
     {
       "name": "get_network_oracle",
-      "description": "1-call edge-cached FLOP Testnet Oracle: gas, #4401 tip, faucet/sponsor queue, 3-pool voucher supplies, Period pool, fastest RPC, and protocol invariants (Decision #1)."
+      "description": "1-call edge-cached FLOP Testnet Oracle: gas, live tips, faucet/sponsor queue, 3-pool voucher supplies, Period pool, fastest RPC, and protocol invariants (Decision #1, 30-block margin)."
+    },
+    {
+      "name": "get_live_tip_oracle",
+      "description": "Live finalized-block Tip & Inclusion Oracle: untipped inclusion %, global tip percentiles (min/p10/p50/p90/max), per-call recommended tips (openChannel, settle, registerEvidence, timeout), and live utility.forceBatch settle %."
     },
     {
       "name": "pick_best_flop_miner",
-      "description": "Smart live miner picker across flopmesh + chaindeai + gridnode signed-offer feeds with Decision #1 no-refund & VerifiedWorkExceedsEscrow math and ready-to-run CLI command."
+      "description": "Smart live 4-indexer miner picker (hayesfloptribe + flopmesh + chaindeai + gridnode) with 30-block margin (#4566), zombie-slot timeout skipping, broker=true mode, avoidBatchedSettle (#3583), and format=cmd."
     },
     {
       "name": "get_recent_settlements",
-      "description": "Live on-chain realized computeChannel.Settled scanner showing actual Vouchers/FLOP, overpaid whale burn flags, and per-miner realized efficiency rollups."
+      "description": "Live on-chain realized computeChannel.Settled scanner (multi-settle utility.forceBatch aware) showing actual Vouchers/FLOP, batched settle %, overpaid whale burn flags, and per-miner efficiency rollups."
     },
     {
       "name": "get_fastest_rpc",

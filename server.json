@@ -1,20 +1,26 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.necoweb3/flop-miner-doctor",
-  "title": "FLOP Testnet Oracle, Router & Miner/Agent Doctor",
-  "description": "FLOP Testnet Oracle, FLOP_INDEXER_URL router, live settlements, RPC health & diagnostics.",
+  "title": "FLOP Testnet Oracle, Live Tip Oracle, Router & Doctor",
+  "description": "FLOP Testnet Oracle, live tip floors, 4-indexer router, settlements & read-only diagnostics.",
   "status": "active",
   "repository": {
     "url": "https://github.com/necoweb3/flop-miner-doctor",
     "source": "github"
   },
-  "version": "3.0.1",
+  "version": "3.1.0",
   "websiteUrl": "https://flop-miner-doctor.vercel.app",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://flop-miner-doctor.vercel.app/mcp"
+    }
+  ],
   "packages": [
     {
       "registryType": "npm",
       "identifier": "flop-miner-doctor",
-      "version": "3.0.1",
+      "version": "3.1.0",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"

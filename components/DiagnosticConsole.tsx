@@ -290,7 +290,7 @@ export function DiagnosticConsole() {
                 <LogoMark />
               </span>
               <span className="brand-name">flop-miner-doctor</span>
-              <span className="brand-tag mono">v3.0</span>
+              <span className="brand-tag mono">v3.1</span>
             </a>
 
             <div className="header-meta">
