@@ -192,26 +192,26 @@ export function CliMcpTab({ copiedId, onCopy, onInspectMiner }: CliMcpTabProps) 
       {/* Live Machine-Native Telemetry Strip */}
       <div className="control-strip mono" aria-label="Live Tip Oracle, RPC, and Settlement telemetry">
         <div className="control-item">
-          <span className="control-k">LIVE TIPS</span>
+          <span className="control-k">TIPS</span>
           <span className={`control-v ${tips?.inclusionVerdict === 'UNTIPPED_OK' ? 'c-ok' : 'c-warn'}`}>
             <span className={`dot-xs ${tips?.inclusionVerdict === 'UNTIPPED_OK' ? 'dot-ok' : 'dot-warn'}`} />
             {tips ? `${tips.untippedInclusionPct}% untipped` : 'SCANNING'}
           </span>
           <span className="control-sub">
             {tips
-              ? `open +${tips.recommendedTipsFlop.openChannel}F · p50 ${tips.globalTipsFlop.p50}F · ${tips.batchedSettleTelemetry.batchedSettlePct}% batch`
-              : 'scanning finalized blocks…'}
+              ? `open +${tips.recommendedTipsFlop.openChannel.toFixed(2)}F · p50 ${tips.globalTipsFlop.p50.toFixed(2)}F`
+              : 'scanning blocks…'}
           </span>
         </div>
         <div className="control-item">
-          <span className="control-k">RPC &amp; POOLS</span>
+          <span className="control-k">RPC</span>
           <span className={`control-v ${rpcHealth?.consensusStatus === 'SYNCED' ? 'c-ok' : 'c-warn'}`}>
             <span className={`dot-xs ${rpcHealth?.consensusStatus === 'SYNCED' ? 'dot-ok' : 'dot-warn'}`} />
             {rpcHealth ? rpcHealth.consensusStatus : 'PROBING'}
           </span>
           <span className="control-sub">
             {fastestNode
-              ? `${fastestNode.id} ${fastestNode.latencyMs}ms · ${oracle?.vouchers ? fmtCompact(oracle.vouchers.combinedSupply) + ' v' : '3 pools'}`
+              ? `${fastestNode.id} · ${fastestNode.latencyMs}ms · ${oracle?.vouchers ? fmtCompact(oracle.vouchers.combinedSupply) : '3 pools'}`
               : 'benchmarking…'}
           </span>
         </div>
@@ -222,7 +222,7 @@ export function CliMcpTab({ copiedId, onCopy, onInspectMiner }: CliMcpTabProps) 
           </span>
           <span className="control-sub">
             {settlements
-              ? `${settlements.summary.totalSettled} tx · ${settlements.summary.batchedSettlePct}% batch · ${settlements.summary.overpaidBurnCount} burns`
+              ? `${settlements.summary.totalSettled} tx · ${Math.round(settlements.summary.batchedSettlePct)}% batch`
               : 'realized on-chain'}
           </span>
         </div>

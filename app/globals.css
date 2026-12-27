@@ -1389,7 +1389,10 @@ input:focus-visible {
   color: var(--white);
 }
 
-.chip-btn-active {
+.chip-btn-active,
+.chip-btn-active:hover,
+.chip-btn-active:focus,
+.chip-btn-active:focus-visible {
   background: var(--white);
   border-color: var(--white);
   color: var(--ink);
