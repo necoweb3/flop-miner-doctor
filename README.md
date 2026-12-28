@@ -14,7 +14,11 @@
 
 Machine-native **FLOP Network Testnet Oracle**, **Zero-Parse Markdown AI Briefing (`/summary.md`)**, **Live Block Tip & Inclusion Oracle (`/api/v1/tips`)**, **Archive-State RPC Health (`/api/v1/rpc-health`, `#4592`)**, 4-source 2-page **`FLOP_INDEXER_URL`** meta-aggregator (Broker `0.1.882` pagination + 30-block `#4566` margin), smart **`/api/v1/pick`** miner router, live on-chain **Realized Settlements** scanner, **Remote Streamable HTTP + 11-tool stdio MCP server**, Agent Skill (`npx skills add necoweb3/flop-miner-doctor`), and zero-dependency Node.js 18+ diagnostics CLI for **AI agents, bots, Testnet brokers, and GPU miners**.
 
-### What's New in `v3.2.0` (Archive-State RPC Probe, `/summary.md`, 2-Page Indexer & Helper 0.2.8)
+### What's New in `v3.3.0` (`D-0542` Dead-Slot Detector, Short Mortal Era & Multi-Turn Settle Tip Oracle)
+- **Live Idle 0-Work Dead-Slot Detector (`D-0542` `computeChannel.dropCapacityReservation`, `/api/diagnose` & UI):** goes beyond expired `timeout()` zombies by flagging active `Open` slots with `lockedComputeConsumed === 0` after `>= 150` blocks (`~3-5+ min`, common after turn-0 rejections or abandoned opens) and generating 1-click copyable `computeChannel.dropCapacityReservation("<channelId>")` extrinsics (reclaim concurrency immediately without waiting `maxDuration`, leaving agent refund paths unchanged).
+- **Dynamic Mortal-Era & Multi-Turn Settle Tip Oracle (`/api/v1/tips`, `/api/v1/oracle`, `/summary.md`, CLI `--tips`):** adds `dropCapacityReservation` recommended tip, computes live finality lag (`head - finalized`) to recommend short `16`-block mortal era when lag `<= 6` blocks (`32` for `7-12`, `64` above) for faster `#4401` `u64::MAX` longevity tie-breaking and 4x faster signer-fence recovery, and surfaces the `30+` turn settle tip scaling rule (`turns * 0.008 FLOP`, cap `1.0 FLOP`).
+
+### Highlight Features from `v3.2.0` (Archive-State RPC Probe, `/summary.md`, 2-Page Indexer & Helper 0.2.8)
 - **Archive-State RPC Consistency Probe (`GET /api/v1/rpc-health`, embedded in `/api/v1/oracle`, CLI `--rpc-health`, MCP `get_fastest_rpc`):** runs 3 parallel historical state lookups (`head - 40,000` blocks) per public RPC to catch pruned or load-balanced replicas causing `4003 State already discarded` during signer-fence reconciliation ([#4592](https://github.com/flop-labs/network/issues/4592)), returning `archiveStateOk`, `archivePassCount`, `fastestArchiveHttp`, and `fastestArchiveWss`.
 - **Zero-Parse AI Markdown Briefing (`GET /summary.md`, CLI `--summary`):** single edge-cached Markdown briefing combining live chain head/TPS/gas, finalized-block priority tips (`untipped %`, `batchedSettlePct`), archive-state RPC health, faucet/sponsor queue, 3-pool voucher supplies, top 5 routable picks, and protocol invariants.
 - **2-Page `hayesfloptribe` Aggregation (`/api/session-offers`, `/api/v1/pick`):** fetches pages 1 and 2 (`offset=0` + `offset=100`) concurrently alongside `flopmesh`, `chaindeai`, and `gridnode`, raising live routable offers past upstream 100-row caps at zero added latency.
@@ -48,7 +52,7 @@ Machine-native **FLOP Network Testnet Oracle**, **Zero-Parse Markdown AI Briefin
 - State-directory `.pending-close` / `.da-publication` backlog & `/tmp/flop-session-da-*` leaks ([#3710](https://github.com/flop-labs/network/issues/3710))
 - Calibration lease remaining time, active `recoveryRenewals`, real per-slot `snapshotCap` (`cap / slots`), operating-fee cushion under `100x` gas, and live public `POST /session/offer` reachability ([#4003](https://github.com/flop-labs/network/issues/4003))
 
-## 1. Zero-Dependency Local CLI (`v3.2.0`, Node.js 18+)
+## 1. Zero-Dependency Local CLI (`v3.3.0`, Node.js 18+)
 
 Zero dependencies (`"dependencies": {}`): run directly via `npx` or plain `node`:
 

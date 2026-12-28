@@ -48,7 +48,8 @@ export async function GET() {
         `## Live Block Tip & Inclusion Oracle (#${tips.fromBlock.toLocaleString('en-US')}..#${tips.toBlock.toLocaleString('en-US')})`,
         `- **Verdict:** \`${tips.inclusionVerdict}\` (${tips.untippedCount}/${tips.totalSignedExtrinsics} untipped = **${tips.untippedInclusionPct}%**)`,
         `- **Global Tips (FLOP):** min ${tips.globalTipsFlop.min} | p10 ${tips.globalTipsFlop.p10} | p50 ${tips.globalTipsFlop.p50} | p90 ${tips.globalTipsFlop.p90} | max ${tips.globalTipsFlop.max}`,
-        `- **Recommended Minimum Winning Tips:** openChannel \`+${tips.recommendedTipsFlop.openChannel} FLOP\` | settle \`+${tips.recommendedTipsFlop.settle} FLOP\` | registerEvidence \`+${tips.recommendedTipsFlop.registerEvidence} FLOP\` | timeout \`+${tips.recommendedTipsFlop.timeout} FLOP\``,
+        `- **Recommended Minimum Winning Tips:** openChannel \`+${tips.recommendedTipsFlop.openChannel} FLOP\` | settle \`+${tips.recommendedTipsFlop.settle} FLOP\` | registerEvidence \`+${tips.recommendedTipsFlop.registerEvidence} FLOP\` | timeout \`+${tips.recommendedTipsFlop.timeout} FLOP\` | dropCapacityReservation \`+${tips.recommendedTipsFlop.dropCapacityReservation} FLOP\``,
+        `- **Mortal Era & Multi-Turn Settle (#4401):** recommended mortal era \`${tips.mortalEraAdvice.recommendedPeriodBlocks} blocks\` (finality lag ${tips.mortalEraAdvice.finalityLagBlocks} blks; shorter longevity breaks u64::MAX ties & clears fences faster). ${tips.mortalEraAdvice.multiTurnSettleTipRule}`,
         `- **Batched Settlements (#3583):** ${tips.batchedSettleTelemetry.batchedSettlePct}% (${tips.batchedSettleTelemetry.batchedSettleCount}/${tips.batchedSettleTelemetry.batchedSettleCount + tips.batchedSettleTelemetry.standaloneSettleCount} settles via \`utility.forceBatch\`)`,
         ''
       );

@@ -290,7 +290,7 @@ export function DiagnosticConsole() {
                 <LogoMark />
               </span>
               <span className="brand-name">flop-miner-doctor</span>
-              <span className="brand-tag mono">v3.2</span>
+              <span className="brand-tag mono">v3.3</span>
             </a>
 
             <div className="header-meta">
@@ -464,7 +464,7 @@ export function DiagnosticConsole() {
 
         <footer className="footer">
           <div className="footer-left">
-            <span className="mono">flop-miner-doctor v3.2.0</span>
+            <span className="mono">flop-miner-doctor v3.3.0</span>
             <span className="sep">·</span>
             <span>MIT License · Unofficial FLOP Testnet Oracle &amp; Diagnostics</span>
           </div>

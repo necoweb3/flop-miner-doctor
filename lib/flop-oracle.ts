@@ -16,7 +16,7 @@ import {
   type NetworkBlockRewardsSummary,
 } from './flop-rpc';
 
-export const SERVICE_VERSION = '3.2.0';
+export const SERVICE_VERSION = '3.3.0';
 export const FLOP_TESTNET_GENESIS =
   '0x918abd58fb16306b30ef3886514cfaebffecb4de43e82b6f8ec4795c43cfd800';
 export const EPOCH_PRICE_PER_GFLOP_FLOP = 2e-8;
@@ -149,6 +149,15 @@ export interface LiveTipOracleReport {
     settle: number;
     registerEvidence: number;
     timeout: number;
+    dropCapacityReservation: number;
+  };
+  mortalEraAdvice: {
+    headBlock: number;
+    finalizedBlock: number;
+    finalityLagBlocks: number;
+    recommendedPeriodBlocks: 16 | 32 | 64;
+    multiTurnSettleTipRule: string;
+    reason: string;
   };
   batchedSettleTelemetry: {
     standaloneSettleCount: number;
@@ -200,6 +209,8 @@ export interface NetworkOracleReport {
     recommendedOpenTipFlop: number;
     recommendedSettleTipFlop: number;
     recommendedTimeoutTipFlop: number;
+    recommendedDropCapTipFlop: number;
+    recommendedMortalEraBlocks: 16 | 32 | 64;
     batchedSettlePct: number;
     sdk0190BlockedWarning: string | null;
   } | null;
@@ -498,12 +509,17 @@ async function scanLiveTipOracleWithApi(
     return tipOracleCache.data;
   }
 
-  const [finHash, fmRaw] = await Promise.all([
+  const [bestHdr, finHash, fmRaw] = await Promise.all([
+    api.rpc.chain.getHeader(),
     api.rpc.chain.getFinalizedHead(),
     api.query.transactionPayment.nextFeeMultiplier(),
   ]);
   const finHdr = await api.rpc.chain.getHeader(finHash);
+  const headBlock = bestHdr.number.toNumber();
   const toBlock = finHdr.number.toNumber();
+  const finalityLagBlocks = Math.max(0, headBlock - toBlock);
+  const recommendedPeriodBlocks: 16 | 32 | 64 =
+    finalityLagBlocks <= 6 ? 16 : finalityLagBlocks <= 12 ? 32 : 64;
   const fromBlock = Math.max(1, toBlock - blocks + 1);
   const feeMultiplier = Number((Number(BigInt(fmRaw.toString())) / 1e18).toFixed(2));
 
@@ -661,9 +677,22 @@ async function scanLiveTipOracleWithApi(
         ['computeChannel.openChannelWithProfiledOffer', 'computeChannel.openChannel', 'computeChannel.forceOpen'],
         globalFallback
       ),
-      settle: pickCallTip(['computeChannel.settle', 'utility.forceBatch'], Math.max(globalFallback, 0.1)),
+      settle: pickCallTip(['computeChannel.settle', 'utility.forceBatch'], Math.max(globalFallback, 0.12)),
       registerEvidence: pickCallTip(['computeChannel.registerSessionEvidence', 'utility.forceBatch'], globalFallback),
       timeout: pickCallTip(['computeChannel.timeout', 'computeChannel.expireForceOpen'], globalFallback),
+      dropCapacityReservation: pickCallTip(['computeChannel.dropCapacityReservation'], 0.03),
+    },
+    mortalEraAdvice: {
+      headBlock,
+      finalizedBlock: toBlock,
+      finalityLagBlocks,
+      recommendedPeriodBlocks,
+      multiTurnSettleTipRule:
+        '30+ turn settlements carry higher tx weight: scale settle tip by turns * 0.008 FLOP (cap 1.0 FLOP) so priority still saturates u64::MAX.',
+      reason:
+        finalityLagBlocks <= 6
+          ? `Finality lag is low (${finalityLagBlocks} blks). Under #4401 u64::MAX priority ties, shorter mortal era (period=16 blks) improves tie-breaking and releases expired signer fences 4x faster than period=64.`
+          : `Finality lag is elevated (${finalityLagBlocks} blks). Use mortal era period=${recommendedPeriodBlocks} blks so extrinsics do not expire before finality.`,
     },
     batchedSettleTelemetry: {
       standaloneSettleCount,
@@ -1049,6 +1078,8 @@ export async function fetchNetworkOracle(): Promise<NetworkOracleReport> {
             recommendedOpenTipFlop: liveTipReport.recommendedTipsFlop.openChannel,
             recommendedSettleTipFlop: liveTipReport.recommendedTipsFlop.settle,
             recommendedTimeoutTipFlop: liveTipReport.recommendedTipsFlop.timeout,
+            recommendedDropCapTipFlop: liveTipReport.recommendedTipsFlop.dropCapacityReservation,
+            recommendedMortalEraBlocks: liveTipReport.mortalEraAdvice.recommendedPeriodBlocks,
             batchedSettlePct: liveTipReport.batchedSettleTelemetry.batchedSettlePct,
             sdk0190BlockedWarning: liveTipReport.sdk0190BlockedWarning,
           }

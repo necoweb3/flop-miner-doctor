@@ -77,10 +77,15 @@ export interface ReservedSlot {
   channelId: string;
   state: string;
   openedAt: number;
+  ageBlocks: number;
   maxDuration: number;
   deadlineBlock: number;
   blocksDelta: number; // positive = remaining, negative = expired blocks ago
   isExpired: boolean;
+  lockedComputeConsumed: number;
+  isIdleDeadCandidate: boolean;
+  reclaimAction: 'timeout' | 'dropCapacityReservation' | 'keep';
+  extrinsicHint: string | null;
   escrowFlop: string;
   snapshotCap: number | null;
 }
@@ -324,6 +329,7 @@ export interface MinerDiagnosticReport {
       total: number;
       activeLive: number;
       expiredZombies: number;
+      idleDeadCandidates: number;
       effectivePerSlotCap: number | null;
       slots: ReservedSlot[];
     };
@@ -1592,21 +1598,42 @@ export async function diagnoseMiner(
               ? stObj
               : Object.keys(stObj)[0] || 'unknown';
           const openedAt = Number(ch?.openedAt ?? ch?.opened_at ?? 0);
+          const ageBlocks = openedAt > 0 ? Math.max(0, headBlock - openedAt) : 0;
           const maxDuration = Number(ch?.sla?.maxDuration ?? ch?.sla?.max_duration ?? 1200);
           const deadlineBlock = openedAt + maxDuration;
           const blocksDelta = deadlineBlock - headBlock;
           const isOpen = /^open$/i.test(state);
           const isExpired = isOpen && blocksDelta < 0;
+          const lockedComputeConsumed = Number(
+            ch?.lockedComputeConsumed ?? ch?.locked_compute_consumed ?? 0
+          );
+          const isIdleDeadCandidate =
+            !isExpired && isOpen && lockedComputeConsumed === 0 && ageBlocks >= 150;
+          const reclaimAction: ReservedSlot['reclaimAction'] = isExpired
+            ? 'timeout'
+            : isIdleDeadCandidate
+              ? 'dropCapacityReservation'
+              : 'keep';
+          const extrinsicHint = isExpired
+            ? `computeChannel.timeout("${channelId}")`
+            : isIdleDeadCandidate
+              ? `computeChannel.dropCapacityReservation("${channelId}")`
+              : null;
           const escrowFlop = ch?.escrow ? formatPlancksFlop(String(ch.escrow)).toFixed(3) : '0.000';
           const snapshotCap = snap?.capGflopsPerSec != null ? Number(snap.capGflopsPerSec) : null;
           return {
             channelId,
             state,
             openedAt,
+            ageBlocks,
             maxDuration,
             deadlineBlock,
             blocksDelta,
             isExpired,
+            lockedComputeConsumed,
+            isIdleDeadCandidate,
+            reclaimAction,
+            extrinsicHint,
             escrowFlop,
             snapshotCap,
           };
@@ -1617,8 +1644,14 @@ export async function diagnoseMiner(
     ]);
     const blockRewards = blockRewardsCtx?.minerStats ?? null;
 
-    slotDetails.sort((a, b) => Number(b.isExpired) - Number(a.isExpired) || a.blocksDelta - b.blocksDelta);
+    slotDetails.sort(
+      (a, b) =>
+        Number(b.isExpired) - Number(a.isExpired) ||
+        Number(b.isIdleDeadCandidate) - Number(a.isIdleDeadCandidate) ||
+        a.blocksDelta - b.blocksDelta
+    );
     const expiredZombies = slotDetails.filter((s) => s.isExpired).length;
+    const idleDeadCandidates = slotDetails.filter((s) => s.isIdleDeadCandidate).length;
     const activeLive = slotDetails.length - expiredZombies;
     const configuredSlotRate =
       rateOpt && (rateOpt as any)?.isSome ? Number((rateOpt as any).unwrap().toString()) : null;
@@ -1748,17 +1781,28 @@ export async function diagnoseMiner(
       });
     }
 
-    // 3. Expired Zombie Reservation Slots
+    // 3. Expired Zombie & Idle 0-Work Reservation Slots (#3813 & D-0542 dropCapacityReservation)
     if (expiredZombies > 0) {
       checks.push({
         id: 'zombie_slots',
         status: expiredZombies >= 4 ? 'FAIL' : 'WARN',
         title: 'Capacity Reservations & Zombie Slots',
         issueRef: '#3813',
-        value: `${expiredZombies} expired / ${slotDetails.length} reserved`,
-        detail: `${expiredZombies} channel(s) passed openedAt + maxDuration while still Open, blocking miner concurrency slots.`,
+        value: `${expiredZombies} expired${idleDeadCandidates > 0 ? ` · ${idleDeadCandidates} idle` : ''} / ${slotDetails.length} reserved`,
+        detail: `${expiredZombies} channel(s) passed openedAt + maxDuration while still Open${idleDeadCandidates > 0 ? `, plus ${idleDeadCandidates} open slot(s) with 0 consumed compute for >=150 blocks` : ''}.`,
         remediation:
-          'Submit computeChannel.timeout(channelId) for each expired channel below (or deploy automated timeout reclamation).',
+          'Submit computeChannel.timeout(channelId) for expired channels. For non-expired 0-work dead slots (verify 0 local turns/pending-close first), release immediately via computeChannel.dropCapacityReservation(channelId) (D-0542).',
+      });
+    } else if (idleDeadCandidates > 0) {
+      checks.push({
+        id: 'zombie_slots',
+        status: 'WARN',
+        title: 'Capacity Reservations & Idle 0-Work Slots',
+        issueRef: '#3813',
+        value: `${activeLive} live · ${idleDeadCandidates} idle 0-work`,
+        detail: `${idleDeadCandidates} active Open slot(s) have lockedComputeConsumed=0 after >=150 blocks (~3-5+ min), which often indicates an abandoned open or turn-0 rejection locking concurrency.`,
+        remediation:
+          'Confirm locally that no turn is queued or pending close (dropping sets pinned rate to 0 permanently); if confirmed empty, reclaim immediately via computeChannel.dropCapacityReservation(channelId) (D-0542, agent refund paths unchanged).',
       });
     } else {
       checks.push({
@@ -1768,7 +1812,7 @@ export async function diagnoseMiner(
         value: `${activeLive} live · 0 expired`,
         detail:
           slotDetails.length > 0
-            ? 'All currently reserved capacity slots are within their active SLA maxDuration window.'
+            ? 'All currently reserved capacity slots are within their active SLA maxDuration window with no stale 0-work dead locks.'
             : 'Zero stuck reservations; full capacity available.',
       });
     }
@@ -1820,7 +1864,7 @@ export async function diagnoseMiner(
           value: `${recentSettleHealth.failedSettles} failed / ${recentSettleHealth.totalSettles} settles (~${recentSettleHealth.estBurnedFlop} FLOP burned)`,
           detail:
             recentSettleHealth.repeatedFailChannels > 0
-              ? `Detected ${recentSettleHealth.repeatedFailChannels} channel(s) with repeated failed computeChannel.settle* extrinsics in the last ${recentSettleHealth.scannedTxs} FLOPScan txs — classic #4384 SettlementExceedsCalibrationCap retry-burn loop (estimated ~${recentSettleHealth.estBurnedFlop} FLOP gas burned at ${feeMultiplier}x).`
+              ? `Detected ${recentSettleHealth.repeatedFailChannels} channel(s) with repeated failed computeChannel.settle* extrinsics in the last ${recentSettleHealth.scannedTxs} FLOPScan txs: classic #4384 SettlementExceedsCalibrationCap retry-burn loop (estimated ~${recentSettleHealth.estBurnedFlop} FLOP gas burned at ${feeMultiplier}x).`
               : `${recentSettleHealth.failedSettles} reverted computeChannel.settle* extrinsics in the last ${recentSettleHealth.scannedTxs} FLOPScan txs (~${recentSettleHealth.estBurnedFlop} FLOP burned at ${feeMultiplier}x).`,
           remediation:
             'Raise per-channel allowance by lowering MINER_MAX_CONCURRENT_SESSIONS (e.g. 4) and setting SESSION_OFFER_MAX_DURATION_BLOCKS=3600 so G_n per session stays under reservationRate * maxDuration. Inspect worker logs for stuck retry loops.',
@@ -1873,7 +1917,7 @@ export async function diagnoseMiner(
           title: `Miner Block Rewards (Period #${blockRewards.periodIndex})`,
           value: `0 G_n credited (0 / ${blockRewards.activeEarningMiners.toLocaleString('en-US')})`,
           detail:
-            'Miner is active/calibrated but has 0 cooperative G_n credited in the current 86,400-block period. Only cooperative settlements (both agent and miner sign) earn block rewards — timeouts, force-settles, and self-dealing earn 0.',
+            'Miner is active/calibrated but has 0 cooperative G_n credited in the current 86,400-block period. Only cooperative settlements (both agent and miner sign) earn block rewards; timeouts, force-settles, and self-dealing earn 0.',
           remediation:
             'Check DA submit health, cooperative close latency, and expired zombie slots so sessions settle cooperatively before maxDuration.',
         });
@@ -2028,6 +2072,7 @@ export async function diagnoseMiner(
           total: slotDetails.length,
           activeLive,
           expiredZombies,
+          idleDeadCandidates,
           effectivePerSlotCap: sampledSnapCap,
           slots: slotDetails,
         },

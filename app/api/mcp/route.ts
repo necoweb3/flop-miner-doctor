@@ -39,7 +39,7 @@ const MCP_TOOLS = [
   {
     name: 'get_live_tip_oracle',
     description:
-      'Scan recent finalized FLOP Testnet blocks directly from RPC to measure real untipped inclusion %, global tip percentiles (min/p10/p50/p90/max), per-call recommended minimum winning tips (openChannel, settle, registerSessionEvidence, timeout), and live utility.forceBatch settlement share (#3583 / #4398 / #4567).',
+      'Scan recent finalized FLOP Testnet blocks directly from RPC to measure real untipped inclusion %, global tip percentiles (min/p10/p50/p90/max), per-call recommended minimum winning tips (openChannel, settle, registerSessionEvidence, timeout, dropCapacityReservation), live mortal-era recommendation (16/32/64 blks, #4401), 30+ turn settle tip rule, and utility.forceBatch settlement share (#3583 / #4398 / #4567).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -108,7 +108,7 @@ const MCP_TOOLS = [
   {
     name: 'diagnose_flop_miner',
     description:
-      'Run live read-only on-chain and optional public HTTPS /session/offer diagnostics for a FLOP Testnet miner SS58 address (gpu-probe-v1 cap, lease expiry, #4384 settle-burn scan, Period cooperative G_n rank, zombie reservation slots, operating-fee balance).',
+      'Run live read-only on-chain and optional public HTTPS /session/offer diagnostics for a FLOP Testnet miner SS58 address (gpu-probe-v1 cap, lease expiry, #4384 settle-burn scan, Period cooperative G_n rank, expired zombie slots + D-0542 idle 0-work dropCapacityReservation detector, operating-fee balance).',
     inputSchema: {
       type: 'object',
       properties: {

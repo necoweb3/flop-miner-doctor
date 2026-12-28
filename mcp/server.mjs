@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * flop-miner-doctor MCP Server (v3.2.0) - Zero-dependency stdio Model Context Protocol server.
+ * flop-miner-doctor MCP Server (v3.3.0) - Zero-dependency stdio Model Context Protocol server.
  *
  * Exposes 11 read-only FLOP Network Testnet Oracle, Live Tip Oracle, Smart Router,
  * Realized Settlements, RPC Consensus, Unified Wallet, and Miner/Agent Diagnostics tools:
@@ -22,7 +22,7 @@
 import { createInterface } from 'node:readline';
 
 const SERVER_NAME = 'flop-miner-doctor';
-const SERVER_VERSION = '3.2.0';
+const SERVER_VERSION = '3.3.0';
 const PROTOCOL_VERSION = '2024-11-05';
 const API_BASE = (process.env.FLOP_DOCTOR_API_BASE || 'https://flop-miner-doctor.vercel.app').replace(/\/+$/, '');
 
@@ -40,7 +40,7 @@ const TOOLS = [
   {
     name: 'get_live_tip_oracle',
     description:
-      'Scan recent finalized FLOP Testnet blocks directly from RPC to measure real untipped inclusion %, global tip percentiles (min/p10/p50/p90/max), per-call recommended minimum winning tips (openChannel, settle, registerSessionEvidence, timeout), and live utility.forceBatch settlement share (#3583 / #4398 / #4567).',
+      'Scan recent finalized FLOP Testnet blocks directly from RPC to measure real untipped inclusion %, global tip percentiles (min/p10/p50/p90/max), per-call recommended minimum winning tips (openChannel, settle, registerSessionEvidence, timeout, dropCapacityReservation), live mortal-era recommendation (16/32/64 blks, #4401), 30+ turn settle tip rule, and utility.forceBatch settlement share (#3583 / #4398 / #4567).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -153,7 +153,7 @@ const TOOLS = [
   {
     name: 'diagnose_flop_miner',
     description:
-      'Run live read-only on-chain and optional public HTTPS /session/offer diagnostics for a FLOP Network Testnet miner SS58 address. Checks Runtime 1.14.58 gpu-probe-v1 measured TFLOP/s & effective cap vs. legacy retained lease, recent #4384 failed-settle FLOP gas burn scan, live MinerBlockReward period cooperative G_n credit, rank, settled vouchers & estimated payout, per-slot snapshotCap, expired zombie reservation slots needing timeout(), operating-fee cushion under current gas multiplier, and silent readiness deadlocks.',
+      'Run live read-only on-chain and optional public HTTPS /session/offer diagnostics for a FLOP Network Testnet miner SS58 address. Checks Runtime 1.14.58 gpu-probe-v1 measured TFLOP/s & effective cap vs. legacy retained lease, recent #4384 failed-settle FLOP gas burn scan, live MinerBlockReward period cooperative G_n credit, rank, settled vouchers & estimated payout, per-slot snapshotCap, expired zombie reservation slots needing timeout(), idle 0-work dead slots reclaimable via D-0542 dropCapacityReservation(), operating-fee cushion under current gas multiplier, and silent readiness deadlocks.',
     inputSchema: {
       type: 'object',
       properties: {

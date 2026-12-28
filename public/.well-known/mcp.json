@@ -3,7 +3,7 @@
   "serverInfo": {
     "name": "flop-miner-doctor",
     "title": "FLOP Testnet Oracle, Live Tip Oracle, Smart Router & Diagnostics",
-    "version": "3.2.0",
+    "version": "3.3.0",
     "description": "Zero-dependency, 100% read-only 11-tool MCP server (Remote Streamable HTTP + stdio), OpenAPI 3.1 REST Oracle, Live Block Tip Oracle, Archive-State RPC Probe (#4592), Markdown /summary.md briefing, 4-indexer FLOP_INDEXER_URL meta-aggregator (Broker 0.1.882 compatible), and diagnostic CLI for FLOP Network Testnet."
   },
   "websiteUrl": "https://flop-miner-doctor.vercel.app",

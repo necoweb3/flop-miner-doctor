@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * flop-miner-doctor v3.2.0 - Zero-dependency FLOP Testnet Oracle, Live Tip Oracle,
+ * flop-miner-doctor v3.3.0 - Zero-dependency FLOP Testnet Oracle, Live Tip Oracle,
  * Smart Router, Realized Settlements, Archive RPC Health, and Miner/Agent Diagnostics CLI.
  *
  * Read-only by default. Instant v3.2 machine-native query modes:
@@ -26,7 +26,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameS
 import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const VERSION = '3.2.0';
+const VERSION = '3.3.0';
 const DEFAULT_API_BASE = 'https://flop-miner-doctor.vercel.app';
 const DEFAULT_RPCS = [
   'https://flop-testnet-rpc.publicnode.com',
@@ -1100,7 +1100,10 @@ async function runV3Mode(opts) {
     console.log(`\nflop-miner-doctor v${VERSION} - Live Block Tip & Inclusion Oracle (#${d.fromBlock}..#${d.toBlock}, ${d.scannedBlocks} blks, gas ${d.feeMultiplier}x)`);
     console.log(`  Verdict  : ${d.inclusionVerdict} | untipped=${d.untippedCount}/${d.totalSignedExtrinsics} (${d.untippedInclusionPct}%)`);
     console.log(`  Global   : min=${d.globalTipsFlop.min}F | p10=${d.globalTipsFlop.p10}F | p50=${d.globalTipsFlop.p50}F | p90=${d.globalTipsFlop.p90}F | max=${d.globalTipsFlop.max}F`);
-    console.log(`  Rec Tips : open=${d.recommendedTipsFlop.openChannel}F | settle=${d.recommendedTipsFlop.settle}F | evidence=${d.recommendedTipsFlop.registerEvidence}F | timeout=${d.recommendedTipsFlop.timeout}F`);
+    console.log(`  Rec Tips : open=${d.recommendedTipsFlop.openChannel}F | settle=${d.recommendedTipsFlop.settle}F | evidence=${d.recommendedTipsFlop.registerEvidence}F | timeout=${d.recommendedTipsFlop.timeout}F | dropCap=${d.recommendedTipsFlop.dropCapacityReservation ?? 0.03}F`);
+    if (d.mortalEraAdvice) {
+      console.log(`  MortalEra: period=${d.mortalEraAdvice.recommendedPeriodBlocks} blks (finalityLag=${d.mortalEraAdvice.finalityLagBlocks} blks) | 30+ turn settle: 0.008F/turn (cap 1F)`);
+    }
     console.log(`  Batched  : ${d.batchedSettleTelemetry.batchedSettlePct}% (${d.batchedSettleTelemetry.batchedSettleCount}/${d.batchedSettleTelemetry.batchedSettleCount + d.batchedSettleTelemetry.standaloneSettleCount} settles via utility.forceBatch)`);
     if (d.sdk0190BlockedWarning) console.log(`  WARN     : ${d.sdk0190BlockedWarning}`);
     for (const c of (d.byCall || []).slice(0, 10)) {

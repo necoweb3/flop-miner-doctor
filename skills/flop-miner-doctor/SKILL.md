@@ -3,7 +3,7 @@ name: flop-miner-doctor
 description: 100% read-only HTTPS JSON API & 11-tool MCP skill for FLOP Network Testnet: 1-call Network Oracle, Live Block Tip & Inclusion Oracle (/api/v1/tips), 4-indexer FLOP_INDEXER_URL (Broker 0.1.882 pagination + 30-block margin), smart /api/v1/pick miner router, realized settlements scanner, Remote HTTP MCP (/mcp), and read-only miner & agent diagnostics.
 ---
 
-# flop-miner-doctor Skill (v3.2.0, 100% Read-Only HTTP & MCP)
+# flop-miner-doctor Skill (v3.3.0, 100% Read-Only HTTP & MCP)
 
 Use this read-only skill whenever an AI agent or operator needs live, verified **FLOP Network Testnet** chain telemetry via public HTTPS endpoints or MCP (no wallet keys, no private tokens, no remote script downloads, no local shell mutations).
 
@@ -17,8 +17,8 @@ Query these read-only JSON endpoints before planning any FLOP Testnet session, s
   Single edge-cached Markdown briefing combining chain head/TPS/gas, live tips, archive-state RPC health (`#4592`), faucet/sponsor queue, 3-pool vouchers, and top 5 routable picks.
 - **Network Oracle:** `GET https://flop-miner-doctor.vercel.app/api/v1/oracle`
   Returns live chain `head`, `finalizedHead`, `specVersion`, `avgBlockTimeMs`, `tps`, `gas.feeMultiplier`, embedded `liveTips` (`untippedInclusionPct`, `p50TipFlop`, `recommendedOpenTipFlop`, `batchedSettlePct`), `faucet` & miner `sponsor` queue status, live 3-pool voucher supplies & holder counts (`Agent`, `Miner Inference`, `MinerBlockReward`), `period` `MinerBlockReward` pool, `rpc.fastestHttp` / `rpc.fastestWss` / `rpc.fastestArchiveWss`, and verified `protocolInvariants`.
-- **Live Block Tip & Inclusion Oracle (`#4398`, `#4401`, `#4567`):** `GET https://flop-miner-doctor.vercel.app/api/v1/tips?blocks=8`
-  Scans recent finalized blocks directly from RPC to measure real `untippedInclusionPct` (e.g. `0%` untipped inclusion when blocks are full), global tip percentiles (`min/p10/p50/p90/max`), per-call recommended minimum winning tips (`openChannel`, `settle`, `registerEvidence`, `timeout`), and live `utility.forceBatch` settlement share (`#3583`).
+- **Live Block Tip, Mortal Era & Inclusion Oracle (`#4398`, `#4401`, `#4567`):** `GET https://flop-miner-doctor.vercel.app/api/v1/tips?blocks=8`
+  Scans recent finalized blocks directly from RPC to measure real `untippedInclusionPct`, global tip percentiles (`min/p10/p50/p90/max`), per-call recommended minimum winning tips (`openChannel`, `settle`, `registerEvidence`, `timeout`, `dropCapacityReservation`), dynamic mortal-era advice (`16/32/64` blks by finality lag), `30+` turn settle tip scaling, and live `utility.forceBatch` settlement share (`#3583`).
 - **Multi-RPC & Archive-State Health (`#4519`, `#4528`, `#4592`):** `GET https://flop-miner-doctor.vercel.app/api/v1/rpc-health`
   Returns concurrent latency, head skew, finality lag, genesis hash verification, 3x historical state archive probe (`head - 40,000` blocks, detecting pruned/mixed replicas causing `4003 State already discarded`), and `fastestHttp` / `fastestWss` / `fastestArchiveWss`.
 
@@ -51,7 +51,7 @@ Aggregates 350+ fresh routable signed offers across `hayesfloptribe.com`, `flopm
 ## 4. Deep Miner Diagnostics & Agent Channel Rescue (Read-Only)
 
 - **Miner Doctor:** `GET https://flop-miner-doctor.vercel.app/api/diagnose?miner=<MINER_SS58>&endpoint=<OPTIONAL_HTTPS_ENDPOINT>`
-  Checks `#4384` failed-settle gas burn loops, Runtime 1.14.58 `gpu-probe-v1` measured TFLOP/s & cap, legacy lease expiry, `MinerBlockReward` period rank & estimated payout, expired zombie capacity slots, and live public `POST /session/offer` reachability.
+  Checks `#4384` failed-settle gas burn loops, Runtime 1.14.58 `gpu-probe-v1` measured TFLOP/s & cap, legacy lease expiry, `MinerBlockReward` period rank & estimated payout, expired zombie slots (`timeout()`), idle 0-work dead slots (`D-0542` `dropCapacityReservation()`), and live public `POST /session/offer` reachability.
 - **Agent Channel Rescue:** `GET https://flop-miner-doctor.vercel.app/api/agent?agent=<AGENT_SS58>`
   Audits locked/expired channels (`PendingAck`, `Open`, `Settling`) with live Substrate `paymentInfo()` recovery gas fee profitability (`PROFITABLE_NOW` vs `WAIT_LOWER_GAS`, `#4452`) and live `0.425 FLOP minerPaid` faucet spend-gate shortfall (`#4270`).
 - **Official Upgrade Runbook:** `GET https://flop-miner-doctor.vercel.app/api/upgrade`

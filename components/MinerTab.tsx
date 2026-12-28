@@ -929,6 +929,9 @@ export function MinerTab({
                 {report.miner.reservations.expiredZombies > 0 && (
                   <span className="val-fail"> · {report.miner.reservations.expiredZombies} exp</span>
                 )}
+                {(report.miner.reservations.idleDeadCandidates ?? 0) > 0 && (
+                  <span className="val-warn"> · {report.miner.reservations.idleDeadCandidates} idle</span>
+                )}
               </span>
               <span className="metric-sub mono">
                 {report.miner.offerProbe
@@ -1057,6 +1060,9 @@ export function MinerTab({
                 <span className="panel-meta mono">
                   {report.miner.reservations.activeLive} live ·{' '}
                   {report.miner.reservations.expiredZombies} expired
+                  {(report.miner.reservations.idleDeadCandidates ?? 0) > 0
+                    ? ` · ${report.miner.reservations.idleDeadCandidates} idle 0-work`
+                    : ''}
                 </span>
               </div>
               <div className="table-wrap">
@@ -1075,11 +1081,29 @@ export function MinerTab({
                       <tr key={s.channelId}>
                         <td className="mono" title={s.channelId}>{shortHex(s.channelId)}</td>
                         <td>
-                          <span className={`tag mono ${s.isExpired ? 'tag-fail' : 'tag-ok'}`}>
+                          <span
+                            className={`tag mono ${
+                              s.isExpired
+                                ? 'tag-fail'
+                                : s.isIdleDeadCandidate
+                                  ? 'tag-warn'
+                                  : 'tag-ok'
+                            }`}
+                          >
                             <span
-                              className={`status-dot ${s.isExpired ? 'status-dot-fail' : ''}`}
+                              className={`status-dot ${
+                                s.isExpired
+                                  ? 'status-dot-fail'
+                                  : s.isIdleDeadCandidate
+                                    ? 'status-dot-warn'
+                                    : ''
+                              }`}
                             />
-                            {s.isExpired ? 'EXPIRED' : s.state}
+                            {s.isExpired
+                              ? 'EXPIRED'
+                              : s.isIdleDeadCandidate
+                                ? `IDLE 0-WORK (${s.ageBlocks}b)`
+                                : s.state}
                           </span>
                         </td>
                         <td className="mono">{s.escrowFlop} FLOP</td>
@@ -1104,6 +1128,27 @@ export function MinerTab({
                               )}
                               <span>
                                 {copiedId === `z-${s.channelId}` ? 'Copied' : 'Copy timeout()'}
+                              </span>
+                            </button>
+                          ) : s.isIdleDeadCandidate ? (
+                            <button
+                              type="button"
+                              className="btn btn-xs"
+                              title="D-0542: verify locally that 0 turns are queued/pending before dropping capacity reservation"
+                              onClick={() =>
+                                onCopy(
+                                  `d-${s.channelId}`,
+                                  `computeChannel.dropCapacityReservation("${s.channelId}")`
+                                )
+                              }
+                            >
+                              {copiedId === `d-${s.channelId}` ? (
+                                <Check size={12} />
+                              ) : (
+                                <Copy size={12} />
+                              )}
+                              <span>
+                                {copiedId === `d-${s.channelId}` ? 'Copied' : 'Copy dropCap()'}
                               </span>
                             </button>
                           ) : (

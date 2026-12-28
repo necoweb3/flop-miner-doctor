@@ -1,4 +1,4 @@
-# flop-miner-doctor | Full AI Agent Reference & FLOP Testnet Oracle/Router Index (v3.2.0)
+# flop-miner-doctor | Full AI Agent Reference & FLOP Testnet Oracle/Router Index (v3.3.0)
 
 > Canonical URL: https://flop-miner-doctor.vercel.app/
 > Zero-Parse Markdown Live Briefing: `GET https://flop-miner-doctor.vercel.app/summary.md`
@@ -12,7 +12,7 @@
 > Agent Skill Install: `npx skills add necoweb3/flop-miner-doctor`
 > Zero-Dependency CLI & Stdio MCP: Node.js 18+ (`"dependencies": {}`, 100% read-only web API, zero keys/wallet connect)
 
-## 0. v3.2.0 Machine-Native Endpoints (Use FIRST for Any FLOP Bot, Broker, or AI Agent)
+## 0. v3.3.0 Machine-Native Endpoints (Use FIRST for Any FLOP Bot, Broker, or AI Agent)
 
 - `GET /summary.md` : Zero-parse Markdown AI briefing (chain, gas, finalized-block tips, archive RPC `#4592`, faucet/sponsor, 3-pool vouchers, top 5 routable picks, protocol invariants).
 - `GET /api/v1/oracle` : 1-call 20s-cached Network Oracle (head, finalized, TPS, avgBlockTimeMs, feeMultiplier, embedded live tip telemetry, live Faucet/Sponsor queue, live 3-pool voucher supplies & holder counts, Period pool, `fastestHttp`/`fastestWss`/`fastestArchiveWss` RPC, verified protocol invariants).
@@ -51,7 +51,7 @@ When a user asks an AI coding assistant (Claude Code, Cursor, Antigravity, OpenC
 | `GPU probe shadow entry skipped because backend may already be loaded` | `#4198` : vLLM holding VRAM during 60s `gpu-probe-v1` entry test | `GET /api/upgrade` + host CLI `--check-probe --miner <SS58>` |
 | Legacy cap cleared without on-chain `acceptGpuProbeCap` or stuck `recoveryRenewals` | `#4203` / `#4601` : old `v0.1.745` image or pending recovery blocking helper `0.2.8` | `GET /api/upgrade` (check `recoveryPending` before running upgrade helper `0.2.8`) |
 | `upgrade-worker.sh` fails preflight on 6/8/12 GB or Turing (`CC 7.5`) GPU | Official helper `0.2.8` hard-requires `CC >= 8.0` and `>= 16,000 MiB` VRAM | Do NOT stop an active legacy retained-cap lease; verify remaining lease days via `GET /api/diagnose?miner=<SS58>` |
-| Capacity slots permanently stuck `Open` past `openedAt + maxDuration` | `#3813` : expired zombie reservations blocking concurrency | `GET /api/diagnose?miner=<SS58>` -> read `miner.reservations.slots` (`isExpired: true`) for exact `computeChannel.timeout("<channelId>")` |
+| Capacity slots stuck `Open` past expiry OR idle `0-work` (`lockedComputeConsumed=0` >=150 blks) | `#3813` / `D-0542` : expired zombies or abandoned/turn-0-rejected slots blocking concurrency | `GET /api/diagnose?miner=<SS58>` -> use `computeChannel.timeout("<id>")` for expired slots or `computeChannel.dropCapacityReservation("<id>")` (`D-0542`) for confirmed 0-work dead slots |
 | `vLLM /health` returns HTTP 200 while GPU inference is hung at 100% | `#3937` : false-200 wedged `miner-vllm-toploc` | Run host CLI `--backend-url ... --backend-service ... --fix --dry-run` |
 | Mortal-expired `.signer-fence.json` or `.da-publication` / `/tmp/flop-session-da-*` backlog | `#3647` / `#3710` | Run host CLI `--state-dir ... --fix --dry-run` |
 | `0 G_n` in current `MinerBlockReward` period | Only cooperative settlements earn block rewards (timeouts, force-settles, self-dealing earn 0) | `GET /api/diagnose?miner=<SS58>` -> check `miner.blockRewards` (`creditedGn`, `rank`, `estPayoutFlop`) |

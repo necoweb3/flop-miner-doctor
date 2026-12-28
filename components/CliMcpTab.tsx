@@ -201,7 +201,7 @@ export function CliMcpTab({ copiedId, onCopy, onInspectMiner }: CliMcpTabProps) 
           </span>
           <span className="control-sub">
             {tips
-              ? `open +${tips.recommendedTipsFlop.openChannel.toFixed(2)}F · p50 ${tips.globalTipsFlop.p50.toFixed(2)}F`
+              ? `open +${tips.recommendedTipsFlop.openChannel.toFixed(2)}F · era ${tips.mortalEraAdvice?.recommendedPeriodBlocks ?? 16}b`
               : 'scanning blocks…'}
           </span>
         </div>
@@ -266,7 +266,7 @@ export function CliMcpTab({ copiedId, onCopy, onInspectMiner }: CliMcpTabProps) 
             <h2 className="panel-title">Live Block Tip &amp; Inclusion Oracle</h2>
             <span className="panel-meta mono">
               {tips
-                ? `Blocks #${tips.fromBlock.toLocaleString('en-US')}..#${tips.toBlock.toLocaleString('en-US')} · ${tips.tippedCount}/${tips.totalSignedExtrinsics} tipped (${tips.untippedInclusionPct}% untipped) · ${tips.batchedSettleTelemetry.batchedSettlePct}% forceBatch settles`
+                ? `Blocks #${tips.fromBlock.toLocaleString('en-US')}..#${tips.toBlock.toLocaleString('en-US')} · ${tips.tippedCount}/${tips.totalSignedExtrinsics} tipped (${tips.untippedInclusionPct}% untipped) · era ${tips.mortalEraAdvice?.recommendedPeriodBlocks ?? 16} blks · ${tips.batchedSettleTelemetry.batchedSettlePct}% forceBatch`
                 : 'Scanning recent finalized blocks for live winning tip floors…'}
             </span>
           </div>
