@@ -12,14 +12,21 @@ const OPENAPI_SPEC = {
   openapi: '3.1.0',
   info: {
     title: 'flop-miner-doctor FLOP Testnet Oracle, Live Tip Oracle, Smart Router & Diagnostics API',
-    version: '3.1.0',
+    version: '3.2.0',
     description:
-      'Zero-auth, read-only, edge-cached FLOP Network Testnet machine-native infrastructure API for AI agents, trading/farming bots, Testnet brokers, CLI tools, and miner operators. Includes 1-call Network Oracle, Live Block Tip & Inclusion Oracle (/api/v1/tips), 4-source FLOP_INDEXER_URL meta-aggregator (/api/session-offers with full Testnet Broker pagination + 30-block margin #4566), smart /api/v1/pick miner router with Decision #1 & broker/SDK filters, live on-chain realized settlement tape (/api/v1/settlements with multi-settle utility.forceBatch decoding), multi-RPC consensus health (/api/v1/rpc-health), unified 3-pool voucher wallet lookup (/api/v1/wallet/{address}), remote Streamable HTTP MCP (/mcp), and deep miner/agent diagnostics.',
+      'Zero-auth, read-only, edge-cached FLOP Network Testnet machine-native infrastructure API for AI agents, trading/farming bots, Testnet brokers, CLI tools, and miner operators. Includes 1-call Network Oracle, zero-parse Markdown AI Briefing (/summary.md), Live Block Tip & Inclusion Oracle (/api/v1/tips), 4-source 2-page FLOP_INDEXER_URL meta-aggregator (/api/session-offers with full Testnet Broker pagination + 30-block margin #4566), smart /api/v1/pick miner router with Decision #1 & broker/SDK filters, live on-chain realized settlement tape (/api/v1/settlements with multi-settle utility.forceBatch decoding), multi-RPC consensus & -40k block archive-state health (/api/v1/rpc-health, #4592), unified 3-pool voucher wallet lookup (/api/v1/wallet/{address}), remote Streamable HTTP MCP (/mcp), and deep miner/agent diagnostics.',
     license: { name: 'MIT', url: 'https://github.com/necoweb3/flop-miner-doctor/blob/main/LICENSE' },
     contact: { name: 'necoweb3', url: 'https://github.com/necoweb3/flop-miner-doctor' },
   },
   servers: [{ url: 'https://flop-miner-doctor.vercel.app', description: 'Production Vercel Edge-Cached API' }],
   paths: {
+    '/summary.md': {
+      get: {
+        operationId: 'getMarkdownSummary',
+        summary: 'Zero-parse Markdown AI briefing combining live chain, gas, finalized-block tips, archive RPC health (#4592), faucet/sponsor queue, 3-pool vouchers, and top 5 routable miner picks',
+        responses: { '200': { description: 'Markdown live FLOP Testnet briefing (20s cache).' } },
+      },
+    },
     '/api/v1/oracle': {
       get: {
         operationId: 'getNetworkOracle',
@@ -86,8 +93,8 @@ const OPENAPI_SPEC = {
     '/api/v1/rpc-health': {
       get: {
         operationId: 'getRpcHealth',
-        summary: 'Multi-RPC latency, head skew, finality lag, and genesis hash consensus check returning fastestHttp and fastestWss',
-        responses: { '200': { description: 'Live FLOP Testnet RPC consensus health report (15s cache).' } },
+        summary: 'Multi-RPC latency, head skew, finality lag, genesis hash consensus, and 3x historical archive-state probe (-40k blocks, #4592) returning fastestHttp, fastestWss, and fastestArchiveWss',
+        responses: { '200': { description: 'Live FLOP Testnet RPC consensus and archive-state health report (15s cache).' } },
       },
     },
     '/api/v1/wallet/{address}': {

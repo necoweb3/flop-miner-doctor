@@ -1,6 +1,7 @@
 # flop-miner-doctor
 
 **Live Oracle & Console:** https://flop-miner-doctor.vercel.app/  
+**Zero-Parse Markdown AI Briefing:** https://flop-miner-doctor.vercel.app/summary.md  
 **API, Oracle, Live Tips, CLI & MCP Hub:** https://flop-miner-doctor.vercel.app/?tab=cli  
 **Drop-In `FLOP_INDEXER_URL` (SDK + Testnet Broker 0.1.882):** `export FLOP_INDEXER_URL=https://flop-miner-doctor.vercel.app`  
 **Remote Streamable HTTP MCP (11 Tools, Zero Install):** `POST https://flop-miner-doctor.vercel.app/mcp`  
@@ -11,9 +12,15 @@
 
 [![flop-miner-doctor live console preview](.github/preview.png)](https://flop-miner-doctor.vercel.app/)
 
-Machine-native **FLOP Network Testnet Oracle**, **Live Block Tip & Inclusion Oracle (`/api/v1/tips`)**, 4-source **`FLOP_INDEXER_URL`** meta-aggregator (Broker `0.1.882` pagination + 30-block `#4566` margin), smart **`/api/v1/pick`** miner router, live on-chain **Realized Settlements** scanner, **Multi-RPC Consensus Health**, **Remote Streamable HTTP + 11-tool stdio MCP server**, Agent Skill (`npx skills add necoweb3/flop-miner-doctor`), and zero-dependency Node.js 18+ diagnostics CLI for **AI agents, bots, Testnet brokers, and GPU miners**.
+Machine-native **FLOP Network Testnet Oracle**, **Zero-Parse Markdown AI Briefing (`/summary.md`)**, **Live Block Tip & Inclusion Oracle (`/api/v1/tips`)**, **Archive-State RPC Health (`/api/v1/rpc-health`, `#4592`)**, 4-source 2-page **`FLOP_INDEXER_URL`** meta-aggregator (Broker `0.1.882` pagination + 30-block `#4566` margin), smart **`/api/v1/pick`** miner router, live on-chain **Realized Settlements** scanner, **Remote Streamable HTTP + 11-tool stdio MCP server**, Agent Skill (`npx skills add necoweb3/flop-miner-doctor`), and zero-dependency Node.js 18+ diagnostics CLI for **AI agents, bots, Testnet brokers, and GPU miners**.
 
-### What's New in `v3.1.0` (Live Tip Oracle, 4-Source Broker Indexer & Remote HTTP MCP)
+### What's New in `v3.2.0` (Archive-State RPC Probe, `/summary.md`, 2-Page Indexer & Helper 0.2.8)
+- **Archive-State RPC Consistency Probe (`GET /api/v1/rpc-health`, embedded in `/api/v1/oracle`, CLI `--rpc-health`, MCP `get_fastest_rpc`):** runs 3 parallel historical state lookups (`head - 40,000` blocks) per public RPC to catch pruned or load-balanced replicas causing `4003 State already discarded` during signer-fence reconciliation ([#4592](https://github.com/flop-labs/network/issues/4592)), returning `archiveStateOk`, `archivePassCount`, `fastestArchiveHttp`, and `fastestArchiveWss`.
+- **Zero-Parse AI Markdown Briefing (`GET /summary.md`, CLI `--summary`):** single edge-cached Markdown briefing combining live chain head/TPS/gas, finalized-block priority tips (`untipped %`, `batchedSettlePct`), archive-state RPC health, faucet/sponsor queue, 3-pool voucher supplies, top 5 routable picks, and protocol invariants.
+- **2-Page `hayesfloptribe` Aggregation (`/api/session-offers`, `/api/v1/pick`):** fetches pages 1 and 2 (`offset=0` + `offset=100`) concurrently alongside `flopmesh`, `chaindeai`, and `gridnode`, raising live routable offers past upstream 100-row caps at zero added latency.
+- **Dec 28 Upgrade Helper `0.2.8` & Spend-Gate Runbook Updates (`/api/upgrade`, `/api/agent`):** documents official upgrade helper `0.2.8` (`miner-worker v0.1.891`, auto-tipped calibration, 64-block self-clearing fences, 1h idle remeasure), `#4592` archive-RPC reconciliation, `#4601` pending `recoveryRenewals` guard, and `#4602` pre-grant channel spend-gate warning.
+
+### Highlight Features from `v3.1.0` (Live Tip Oracle, 4-Source Broker Indexer & Remote HTTP MCP)
 - **Live Finalized-Block Tip & Inclusion Oracle (`GET /api/v1/tips?blocks=8`, CLI `--tips`, MCP `get_live_tip_oracle`):** scans recent finalized blocks directly from RPC to report real `untippedInclusionPct` (flagging `0%` untipped inclusion for stock `@flop-labs/sdk@0.19.0` & `broker-gateway 0.1.882`, [#4398](https://github.com/flop-labs/network/issues/4398), [#4567](https://github.com/flop-labs/network/issues/4567)), global tip percentiles (`min/p10/p50/p90/max`), per-call recommended winning tips (`openChannel`, `settle`, `registerEvidence`, `timeout`, `utility.forceBatch`), and live `batchedSettlePct` ([#3583](https://github.com/flop-labs/network/issues/3583)). Also embedded directly into `/api/v1/oracle`.
 - **4-Source Meta-Indexer (`350+` Routable Offers) & Full Testnet Broker `0.1.882` Compatibility (`/api/session-offers`, `/api/v1/pick`):** adds `hayesfloptribe.com` alongside `flopmesh.com`, `feed.chaindeai.org`, and `gridnode-ops.net` (bringing back low-escrow faucet-compatible `0.50-2.50 FLOP` offers across `4B/8B/14B/32B`), adds canonical `pagination: { total, limit, offset, hasMore }`, `minExpiry`, `offset`, and `precision` support for official `tools/broker/static-miner.mjs`, enforces the 30-block `CAPACITY_INCLUSION_MARGIN_BLOCKS` filter ([#4566](https://github.com/flop-labs/network/issues/4566)), and adds `?broker=true`, `?avoidBatchedSettle=true` (`#3583` stock SDK safety), and zero-`jq` `?format=cmd` / `?format=broker-sh` outputs.
 - **Zero-Install Remote Streamable HTTP MCP (`POST /mcp` + `/.well-known/mcp.json`) & Non-Root `Dockerfile`:** exposes all 11 read-only MCP tools over standard Streamable HTTP JSON-RPC 2.0 (alongside zero-dep `npx` stdio MCP) plus a hardened non-root `Dockerfile` and `glama.json` for MCP registries.
@@ -41,12 +48,13 @@ Machine-native **FLOP Network Testnet Oracle**, **Live Block Tip & Inclusion Ora
 - State-directory `.pending-close` / `.da-publication` backlog & `/tmp/flop-session-da-*` leaks ([#3710](https://github.com/flop-labs/network/issues/3710))
 - Calibration lease remaining time, active `recoveryRenewals`, real per-slot `snapshotCap` (`cap / slots`), operating-fee cushion under `100x` gas, and live public `POST /session/offer` reachability ([#4003](https://github.com/flop-labs/network/issues/4003))
 
-## 1. Zero-Dependency Local CLI (`v3.1.0`, Node.js 18+)
+## 1. Zero-Dependency Local CLI (`v3.2.0`, Node.js 18+)
 
 Zero dependencies (`"dependencies": {}`): run directly via `npx` or plain `node`:
 
 ```bash
-# Instant v3.1 Oracle, Live Tip Oracle, Smart Picker, Broker Mode, Realized Settlements, RPC Health & Wallet
+# Instant v3.2 Markdown Briefing, Oracle, Live Tip Oracle, Smart Picker, Broker Mode, Settlements, Archive RPC & Wallet
+npx -y flop-miner-doctor --summary
 npx -y flop-miner-doctor --oracle
 npx -y flop-miner-doctor --tips --blocks 8
 npx -y flop-miner-doctor --pick --model 14b --max-flop 2.5

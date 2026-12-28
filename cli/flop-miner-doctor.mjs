@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 /**
- * flop-miner-doctor v3.1.0 - Zero-dependency FLOP Testnet Oracle, Live Tip Oracle,
- * Smart Router, Realized Settlements, RPC Health, and Miner/Agent Diagnostics CLI.
+ * flop-miner-doctor v3.2.0 - Zero-dependency FLOP Testnet Oracle, Live Tip Oracle,
+ * Smart Router, Realized Settlements, Archive RPC Health, and Miner/Agent Diagnostics CLI.
  *
- * Read-only by default. Instant v3.1 machine-native query modes:
+ * Read-only by default. Instant v3.2 machine-native query modes:
+ *   --summary        Zero-parse Markdown AI briefing (gas, live tips, archive RPC, top 5 picks)
  *   --oracle         1-call FLOP Testnet Network Oracle (gas, live tips, faucet, voucher pools)
  *   --tips           Live finalized-block Tip & Inclusion Oracle (untipped %, p50/p90, per-call minTip)
  *   --pick           Smart live miner picker across 4 indexers (--model, --max-flop, --broker, --avoid-batched)
  *   --settlements    Live on-chain realized computeChannel.Settled Vouchers/FLOP scanner (--blocks)
- *   --rpc-health     Multi-RPC latency, head skew & genesis consensus check
+ *   --rpc-health     Multi-RPC latency, head skew & -40k block archive-state consistency check (#4592)
  *   --wallet <SS58>  Unified wallet lookup (balance, 3-pool voucher share %, miner & agent summary)
  *
  * Host miner diagnostics & safe opt-in flags:
@@ -25,7 +26,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameS
 import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const VERSION = '3.1.0';
+const VERSION = '3.2.0';
 const DEFAULT_API_BASE = 'https://flop-miner-doctor.vercel.app';
 const DEFAULT_RPCS = [
   'https://flop-testnet-rpc.publicnode.com',
@@ -47,6 +48,7 @@ function parseArgs(argv) {
     rpc: process.env.FLOP_RPC_URL || '',
     miner: process.env.FLOP_MINER_ADDRESS || '',
     apiBase: process.env.FLOP_DOCTOR_API_BASE || DEFAULT_API_BASE,
+    summary: false,
     oracle: false,
     tips: false,
     pick: false,
@@ -76,6 +78,7 @@ function parseArgs(argv) {
     const next = () => argv[++i] ?? '';
     if (k === '--help' || k === '-h') args.help = true;
     else if (k === '--json') args.json = true;
+    else if (k === '--summary') args.summary = true;
     else if (k === '--oracle') args.oracle = true;
     else if (k === '--tips') args.tips = true;
     else if (k === '--pick') args.pick = true;
@@ -117,7 +120,7 @@ function parseArgs(argv) {
 }
 
 function printHelp() {
-  console.log(`flop-miner-doctor v${VERSION} — Zero-dependency diagnostics & safe remediation for FLOP miners
+  console.log(`flop-miner-doctor v${VERSION} - Zero-dependency diagnostics & safe remediation for FLOP miners
 
 USAGE:
   node flop-miner-doctor.mjs [options]
@@ -137,7 +140,8 @@ OPTIONS:
   --miner <SS58>             Optional miner SS58 address to include live gpu-probe-v1 & Block Rewards
   --api-base <url>           Optional API base (default: https://flop-miner-doctor.vercel.app)
 
-V3.1 ORACLE, TIP ORACLE, ROUTER & WALLET MODES:
+V3.2 ORACLE, TIP ORACLE, ARCHIVE RPC, ROUTER & WALLET MODES:
+  --summary                  Zero-parse Markdown AI briefing (gas, live tips, archive RPC, top 5 picks)
   --oracle                   1-call live Testnet Oracle (gas, live tips, faucet, 3-pool vouchers, RPC)
   --tips                     Live finalized-block Tip & Inclusion Oracle (--blocks <n>, untipped %, per-call minTip)
   --pick                     Pick best live routable miner across 4 indexers (hayesfloptribe + flopmesh + chaindeai + gridnode)
@@ -149,7 +153,7 @@ V3.1 ORACLE, TIP ORACLE, ROUTER & WALLET MODES:
     --no-skip-timeouts       Include timeout-prone miners with expired zombie slots
     --limit <n>              Optional max candidates for --pick (default 5)
   --settlements              Scan recent finalized computeChannel.Settled Vouchers/FLOP (--blocks <n>)
-  --rpc-health               Benchmark public FLOP Testnet RPC nodes & print fastestHttp / fastestWss
+  --rpc-health               Benchmark public RPCs + -40k block archive-state check (#4592) & print fastestArchiveWss
   --wallet <SS58>            Unified wallet balance, 3-pool voucher share %, miner & agent summary (--fast)
 
 HOST DIAGNOSTIC & REMEDIATION MODES:
@@ -1063,6 +1067,14 @@ async function runV3Mode(opts) {
     return data;
   };
 
+  if (opts.summary) {
+    const r = await fetch(`${base}/summary.md`, { signal: AbortSignal.timeout(25_000) });
+    const text = await r.text();
+    if (!r.ok) throw new Error(`HTTP ${r.status} from /summary.md`);
+    process.stdout.write(text);
+    return 0;
+  }
+
   if (opts.oracle) {
     const d = await fetchV3('/api/v1/oracle');
     if (opts.json) { console.log(JSON.stringify(d, null, 2)); return 0; }
@@ -1074,7 +1086,7 @@ async function runV3Mode(opts) {
     }
     if (d.faucet) console.log(`  Faucet   : ${d.faucet.status.toUpperCase()} (${d.faucet.agentQueueWaiting}/${d.faucet.agentQueueCapacity}) | Sponsor: ${d.faucet.minerSponsorStatus} (${d.faucet.minerSponsorFreePositions} free)`);
     if (d.vouchers) console.log(`  Vouchers : Agent ${d.vouchers.agent.supply.toLocaleString('en-US')} (${d.vouchers.agent.holders.toLocaleString('en-US')} holders) | Miner ${d.vouchers.minerInference.supply.toLocaleString('en-US')} | BR ${d.vouchers.minerBlockReward.supply.toLocaleString('en-US')}`);
-    console.log(`  Fast RPC : ${d.rpc?.fastestHttp} (${d.rpc?.consensusStatus})`);
+    console.log(`  Fast RPC : ${d.rpc?.fastestHttp} (${d.rpc?.consensusStatus}) | Archive WSS: ${d.rpc?.fastestArchiveWss ?? 'n/a'}`);
     console.log(`  Indexer  : export FLOP_INDEXER_URL=${d.service?.indexerUrl}`);
     if (d.service?.mcpHttpUrl) console.log(`  MCP HTTP : ${d.service.mcpHttpUrl}\n`);
     else console.log('');
@@ -1101,12 +1113,15 @@ async function runV3Mode(opts) {
   if (opts.rpcHealth) {
     const d = await fetchV3('/api/v1/rpc-health');
     if (opts.json) { console.log(JSON.stringify(d, null, 2)); return 0; }
-    console.log(`\nflop-miner-doctor v${VERSION} — Multi-RPC Consensus Health (${d.consensusStatus}, skew=${d.maxHeadSkewBlocks} blks)`);
+    console.log(`\nflop-miner-doctor v${VERSION} - Multi-RPC & Archive-State Health (${d.consensusStatus}, skew=${d.maxHeadSkewBlocks} blks)`);
     console.log(`  Fastest HTTP : ${d.fastestHttp}`);
     console.log(`  Fastest WSS  : ${d.fastestWss}`);
+    console.log(`  Archive WSS  : ${d.fastestArchiveWss ?? 'none'} (-40k block probe #4592)`);
     for (const n of d.nodes || []) {
-      console.log(`  [${n.ok ? 'OK' : 'ERR'}] ${n.id.padEnd(10)} ${String(n.latencyMs + 'ms').padEnd(8)} head=#${n.head ?? '?'} fin=#${n.finalizedHead ?? '?'} skew=${n.headSkew ?? '?'} ${n.error || ''}`);
+      const arch = n.archiveTotalCount ? `arch=${n.archivePassCount}/${n.archiveTotalCount}` : 'arch=?';
+      console.log(`  [${n.ok ? 'OK' : 'ERR'}] ${n.id.padEnd(10)} ${String(n.latencyMs + 'ms').padEnd(8)} head=#${n.head ?? '?'} fin=#${n.finalizedHead ?? '?'} skew=${n.headSkew ?? '?'} ${arch} ${n.error || ''}`);
     }
+    if (d.archiveNote) console.log(`  Note         : ${d.archiveNote}`);
     console.log('');
     return d.consensusStatus === 'DEGRADED' ? 1 : 0;
   }
@@ -1153,7 +1168,7 @@ async function runV3Mode(opts) {
     const qs = opts.fast ? '?fast=1' : '';
     const d = await fetchV3(`/api/v1/wallet/${encodeURIComponent(opts.wallet.trim())}${qs}`);
     if (opts.json) { console.log(JSON.stringify(d, null, 2)); return 0; }
-    console.log(`\nflop-miner-doctor v${VERSION} — Unified Wallet (${d.address})`);
+    console.log(`\nflop-miner-doctor v${VERSION} - Unified Wallet (${d.address})`);
     console.log(`  Balance  : ${d.balance.freeFlop} free / ${d.balance.reservedFlop} reserved FLOP (nonce ${d.balance.nonce})`);
     console.log(`  Vouchers : Agent ${d.vouchers.agent.balance} (${d.vouchers.agent.poolSharePct}%) | Miner ${d.vouchers.minerInference.balance} (${d.vouchers.minerInference.poolSharePct}%) | BlockReward ${d.vouchers.minerBlockReward.balance} (${d.vouchers.minerBlockReward.poolSharePct}%)`);
     if (d.minerSummary) console.log(`  Miner    : ${d.minerSummary.verdict} | ${d.minerSummary.calibrationMode} | cap=${d.minerSummary.capGflopsPerSec} | Period rank=#${d.minerSummary.periodRank ?? '?'} (~${d.minerSummary.periodEstPayoutFlop} FLOP)`);
@@ -1174,7 +1189,7 @@ if (opts.printSystemd) {
   printSystemdUnits(opts);
   process.exit(0);
 }
-if (opts.oracle || opts.tips || opts.rpcHealth || opts.pick || opts.settlements || opts.wallet) {
+if (opts.summary || opts.oracle || opts.tips || opts.rpcHealth || opts.pick || opts.settlements || opts.wallet) {
   try {
     const code = await runV3Mode(opts);
     process.exit(code ?? 0);

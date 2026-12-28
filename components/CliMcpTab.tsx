@@ -15,18 +15,18 @@ type SnippetKey = 'oracle' | 'indexer' | 'mcp' | 'preflight' | 'fix' | 'systemd'
 const SNIPPETS: Record<SnippetKey, { label: string; desc: string; code: string }> = {
   oracle: {
     label: 'Oracle & Live Tips',
-    desc: '1-call FLOP Network Oracle + Live Block Tip Oracle (untipped %, p10/p50/p90, per-call winning tips) + smart 4-indexer /pick router.',
-    code: `# 1-call edge-cached Network Oracle (gas, live tips, faucet, 3-pool vouchers, fastest RPC)
+    desc: '1-call FLOP Network Oracle, Live Block Tip Oracle, AI Markdown Briefing (/summary.md), and smart 4-indexer /pick router.',
+    code: `# 1-call edge-cached Network Oracle (gas, live tips, faucet, 3-pool vouchers, fastest + archive RPC)
 curl -sS "https://flop-miner-doctor.vercel.app/api/v1/oracle" | jq .
+
+# Zero-parse AI Markdown Briefing (chain, live tips, archive RPC, faucet, vouchers, top 5 picks)
+curl -sS "https://flop-miner-doctor.vercel.app/summary.md"
 
 # Live finalized-block Tip & Inclusion Oracle (per-call minTip, p50, untipped %, batched settle %)
 curl -sS "https://flop-miner-doctor.vercel.app/api/v1/tips?blocks=8" | jq .
 
-# Zero-jq 1-line runnable pick command across 4 indexers (hayesfloptribe + flopmesh + chaindeai + gridnode)
-curl -fsS "https://flop-miner-doctor.vercel.app/api/v1/pick?model=14b&maxFlop=2.5&format=cmd"
-
-# Unified wallet balance + live share % across all 3 voucher pools
-curl -sS "https://flop-miner-doctor.vercel.app/api/v1/wallet/<SS58>?fast=1" | jq .`,
+# Zero-jq 1-line runnable pick command across 4 indexers (hayesfloptribe 2-page + flopmesh + chaindeai + gridnode)
+curl -fsS "https://flop-miner-doctor.vercel.app/api/v1/pick?model=14b&maxFlop=2.5&format=cmd"`,
   },
   indexer: {
     label: 'Broker & Indexer',
@@ -67,15 +67,16 @@ curl -sS -X POST "https://flop-miner-doctor.vercel.app/mcp" \\
 npx skills add necoweb3/flop-miner-doctor`,
   },
   preflight: {
-    label: 'CLI v3.1 & Probe',
-    desc: 'Zero-dependency Node.js 18+ CLI for live tips, oracle, smart picker, broker mode, and GPU probe pre-flight.',
-    code: `# Instant CLI v3.1 query modes via npx (zero external dependencies)
+    label: 'CLI v3.2 & Probe',
+    desc: 'Zero-dependency Node.js 18+ CLI for live tips, oracle, Markdown summary, archive RPC health, smart picker, and GPU probe pre-flight.',
+    code: `# Instant CLI v3.2 query modes via npx (zero external dependencies)
+npx -y flop-miner-doctor --summary
 npx -y flop-miner-doctor --oracle
 npx -y flop-miner-doctor --tips --blocks 8
-npx -y flop-miner-doctor --pick --model 14b --max-flop 2.5
+npx -y flop-miner-doctor --rpc-health
 npx -y flop-miner-doctor --pick --model 14b --broker
 
-# Host GPU probe pre-flight + worker.env (#4401 tip & #4486 scaling) audit
+# Host GPU probe pre-flight (helper 0.2.8) + worker.env (#4401 tip & #4486 scaling) audit
 npx -y flop-miner-doctor --check-probe --miner <YOUR_MINER_SS58> --worker-env /opt/flop-miner/worker.env`,
   },
   fix: {
@@ -105,12 +106,13 @@ node flop-miner-doctor.mjs ... --fix`,
 };
 
 const ENDPOINTS = [
-  { method: 'GET', path: '/api/v1/oracle', href: '/api/v1/oracle', desc: '1-call Network Oracle: gas, live tips, faucet/sponsor queue, 3-pool vouchers, Period pool, fastest RPC & Decision #1 invariants' },
+  { method: 'GET', path: '/api/v1/oracle', href: '/api/v1/oracle', desc: '1-call Network Oracle: gas, live tips, faucet/sponsor queue, 3-pool vouchers, Period pool, fastest + archive RPC & Decision #1 invariants' },
+  { method: 'GET', path: '/summary.md', href: '/summary.md', desc: 'Zero-parse Markdown AI Briefing combining chain, live tips, archive RPC (#4592), faucet, 3-pool vouchers & top 5 routable picks' },
   { method: 'GET', path: '/api/v1/tips?blocks=8', href: '/api/v1/tips?blocks=8', desc: 'Live finalized-block Tip & Inclusion Oracle: untipped %, p10/p50/p90 tips, per-call minTip & batched settle % (#4398 / #4567)' },
-  { method: 'GET', path: '/api/v1/pick?model=14b&maxFlop=2.5', href: '/api/v1/pick?model=14b&maxFlop=2.5', desc: 'Smart 4-indexer miner router (hayesfloptribe + flopmesh + chaindeai + gridnode) with broker=true, avoidBatchedSettle & format=cmd' },
-  { method: 'GET', path: '/api/session-offers', href: '/api/session-offers', desc: 'Drop-in FLOP_INDEXER_URL meta-aggregator (350+ routable offers, 30-block margin #4566, full Testnet Broker pagination)' },
+  { method: 'GET', path: '/api/v1/pick?model=14b&maxFlop=2.5', href: '/api/v1/pick?model=14b&maxFlop=2.5', desc: 'Smart 4-indexer miner router (hayesfloptribe 2-page + flopmesh + chaindeai + gridnode) with broker=true, avoidBatchedSettle & format=cmd' },
+  { method: 'GET', path: '/api/session-offers', href: '/api/session-offers', desc: 'Drop-in FLOP_INDEXER_URL meta-aggregator (2-page hayesfloptribe + 3 feeds, 30-block margin #4566, full Testnet Broker pagination)' },
   { method: 'GET', path: '/api/v1/settlements?blocks=10', href: '/api/v1/settlements?blocks=10', desc: 'Direct finalized-block computeChannel.Settled scanner (multi-settle forceBatch aware): realized Vouchers/FLOP & burn flags' },
-  { method: 'GET', path: '/api/v1/rpc-health', href: '/api/v1/rpc-health', desc: 'Multi-RPC latency, head skew, finality lag & genesis hash consensus returning fastestHttp & fastestWss (#4519 / #4528)' },
+  { method: 'GET', path: '/api/v1/rpc-health', href: '/api/v1/rpc-health', desc: 'Multi-RPC latency, head skew, finality lag, genesis hash & 3x historical archive-state probe (-40k blks) returning fastestArchiveWss (#4592)' },
   { method: 'GET', path: '/api/v1/wallet/<SS58>?fast=0', href: null, desc: 'Unified wallet balance, live share % across Agent / Miner Inference / BlockReward pools + miner & agent summaries' },
   { method: 'POST', path: '/mcp', href: '/mcp', desc: 'Zero-install Remote Streamable HTTP MCP JSON-RPC 2.0 endpoint exposing all 11 read-only FLOP Testnet tools' },
   { method: 'GET', path: '/api/diagnose?miner=<SS58>', href: null, desc: 'Deep miner diagnostics: gpu-probe-v1, #4384 settle-burn detector, Period rank, zombie slots & /session/offer probe' },
@@ -211,7 +213,7 @@ export function CliMcpTab({ copiedId, onCopy, onInspectMiner }: CliMcpTabProps) 
           </span>
           <span className="control-sub">
             {fastestNode
-              ? `${fastestNode.id} · ${fastestNode.latencyMs}ms · ${oracle?.vouchers ? fmtCompact(oracle.vouchers.combinedSupply) : '3 pools'}`
+              ? `${fastestNode.id} · ${fastestNode.latencyMs}ms · arch ${fastestNode.archivePassCount}/${fastestNode.archiveTotalCount}`
               : 'benchmarking…'}
           </span>
         </div>

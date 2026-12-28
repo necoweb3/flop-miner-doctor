@@ -3,8 +3,8 @@
   "serverInfo": {
     "name": "flop-miner-doctor",
     "title": "FLOP Testnet Oracle, Live Tip Oracle, Smart Router & Diagnostics",
-    "version": "3.1.0",
-    "description": "Zero-dependency, 100% read-only 11-tool MCP server (Remote Streamable HTTP + stdio), OpenAPI 3.1 REST Oracle, Live Block Tip Oracle, 4-indexer FLOP_INDEXER_URL meta-aggregator (Broker 0.1.882 ready), and diagnostic CLI for FLOP Network Testnet."
+    "version": "3.2.0",
+    "description": "Zero-dependency, 100% read-only 11-tool MCP server (Remote Streamable HTTP + stdio), OpenAPI 3.1 REST Oracle, Live Block Tip Oracle, Archive-State RPC Health (#4592), Markdown /summary.md, 4-indexer FLOP_INDEXER_URL meta-aggregator (Broker 0.1.882 ready), and diagnostic CLI for FLOP Network Testnet."
   },
   "websiteUrl": "https://flop-miner-doctor.vercel.app",
   "repository": "https://github.com/necoweb3/flop-miner-doctor",
@@ -45,6 +45,7 @@
     "openapi": "https://flop-miner-doctor.vercel.app/openapi.json",
     "indexerEnv": "FLOP_INDEXER_URL=https://flop-miner-doctor.vercel.app",
     "endpoints": [
+      "GET /summary.md",
       "GET /api/v1/oracle",
       "GET /api/v1/tips?blocks=8",
       "GET /api/v1/pick?model=14b&maxFlop=2.5&limit=5",
@@ -80,7 +81,7 @@
     },
     {
       "name": "get_fastest_rpc",
-      "description": "Multi-RPC latency, head skew, finality lag, and genesis hash consensus monitor returning fastestHttp and fastestWss."
+      "description": "Multi-RPC latency, head skew, finality lag, genesis hash consensus, and 3x historical archive-state probe (-40k blks, #4592) returning fastestHttp, fastestWss, and fastestArchiveWss."
     },
     {
       "name": "inspect_flop_wallet",

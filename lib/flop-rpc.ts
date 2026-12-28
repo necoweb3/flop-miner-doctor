@@ -841,21 +841,29 @@ export async function fetchUpgradeRunbook(): Promise<UpgradeRunbook> {
         severity: 'CRITICAL',
         title: 'Verify official GPU floor first: Compute Capability >= 8.0 & >= 16,000 MiB VRAM',
         detail:
-          'Official upgrade-worker.sh (0.2.6, lines 97-103) hard-requires 1-8 whole NVIDIA GPUs with CC >= 8.0 (Ampere 30xx+) and >= 16,000 MiB total VRAM (MIG off). Sub-16 GB cards (6/8/12 GB) and Turing (CC 7.5) will fail preflight — do NOT stop an active retained-cap miner to attempt it.',
+          'Official upgrade helper 0.2.8 (Dec 28, pins miner-worker v0.1.891 with auto-tipped calibration txs, 64-block self-clearing fences, and 1h idle auto-remeasure) still hard-requires 1-8 whole NVIDIA GPUs with CC >= 8.0 (Ampere 30xx+) and >= 16,000 MiB total VRAM (MIG off). Sub-16 GB cards (6/8/12 GB) and Turing (CC 7.5) fail preflight: do NOT stop an active retained-cap miner to attempt it.',
+      },
+      {
+        id: 'archive_rpc_4592',
+        severity: 'CRITICAL',
+        title: 'Use an archive-verified RPC (PublicNode) when reconciling old signer fences',
+        detail:
+          'Miners upgrading to releases.json miner-worker v0.1.898 on pruned Cumulo / mixed testnet.flop.network replicas can hit 4003 State already discarded during fence replay (#4592). Check /api/v1/rpc-health (fastestArchiveWss) and prefer wss://flop-testnet-rpc.publicnode.com until reconciled.',
+        ref: '#4592',
       },
       {
         id: 'preserve_identity',
         severity: 'CRITICAL',
         title: 'Keep the exact same miner account, signing keys & directory',
         detail:
-          'Back up your .env, mnemonic/signer/enclave keys, and state directory first. Drain active jobs before restarting — never enroll a second account or wipe your sponsorship.',
+          'Back up your .env, mnemonic/signer/enclave keys, and state directory first. Drain active jobs before restarting, and never enroll a second account or wipe your sponsorship.',
       },
       {
         id: 'use_latest_worker',
         severity: 'CRITICAL',
-        title: `Use current miner-worker v${minerWorker.latest} + backend v${minerVllmToploc.latest} (NOT old v0.1.745)`,
+        title: `Use helper 0.2.8 (v0.1.891) or releases.json v${minerWorker.latest} + backend v${minerVllmToploc.latest} (NOT old v0.1.745)`,
         detail:
-          'Older v0.1.745 bundles can clear legacy benchmarkBurstCaps without auto-submitting acceptGpuProbeCap on-chain. Always pull the pinned digests from flop.network/releases.json.',
+          'Older v0.1.745 bundles can clear legacy benchmarkBurstCaps without auto-submitting acceptGpuProbeCap on-chain. Use official upgrade helper 0.2.8 or pinned digests from flop.network/releases.json (now also listing long-context Qwen4-35B-A3B).',
         ref: '#4203',
       },
       {
@@ -869,14 +877,14 @@ export async function fetchUpgradeRunbook(): Promise<UpgradeRunbook> {
       {
         id: 'timing_and_known_issues',
         severity: 'IMPORTANT',
-        title: 'Wait until after a MinerBlockReward period payout if you still have days left',
+        title: 'Check pending recoveryRenewals (#4601) and period payout timing first',
         detail:
-          'Legacy retained caps remain valid until expiry (604,800-block lease under Runtime 1.14.58). Avoid mid-period restarts and check flop-labs/network#4216 (retained-cap transition) and #4275 (abandoned session renewal postponements) before upgrading.',
-        ref: '#4216',
+          'Do NOT run helper 0.2.8 if your miner already has a pending recoveryRenewals record (#4601). Legacy retained caps remain valid until expiry (604,800-block lease under Runtime 1.14.58); avoid mid-period restarts and check #4216 and #4275 before upgrading.',
+        ref: '#4601',
       },
     ],
     preFlightCli:
-      'curl -sSL https://raw.githubusercontent.com/necoweb3/flop-miner-doctor/main/cli/flop-miner-doctor.mjs -o flop-miner-doctor.mjs && node flop-miner-doctor.mjs --check-probe --miner <YOUR_MINER_SS58>',
+      'npx -y flop-miner-doctor --check-probe --miner <YOUR_MINER_SS58>',
   };
 
   _releasesCache = { fetchedAt: now, runbook };
@@ -1243,7 +1251,7 @@ export async function diagnoseAgent(
       checks.push({
         id: 'agent_rescue',
         status: 'WARN',
-        title: 'Expired Channels — Profitable Reclaim Ready',
+        title: 'Expired Channels: Profitable Reclaim Ready',
         issueRef: '#4119',
         value: `${profitableNowCount} ready · ${recoverableEscrowFlop} FLOP locked`,
         detail: `${profitableNowCount} expired channel(s) have escrow exceeding the ~${estTimeoutFeeFlop} FLOP timeout fee at ${feeMultiplier}x gas.`,
@@ -1254,7 +1262,7 @@ export async function diagnoseAgent(
       checks.push({
         id: 'agent_rescue',
         status: 'FAIL',
-        title: 'Expired Channels — Fee Exceeds Escrow or Balance',
+        title: 'Expired Channels: Fee Exceeds Escrow or Balance',
         issueRef: '#4003',
         value: `${waitGasCount + insuffCount} stuck · ${recoverableEscrowFlop} FLOP locked`,
         detail: `At ${feeMultiplier}x gas (~${estTimeoutFeeFlop} FLOP timeout fee), reclaiming now would lose FLOP or exceed free balance (${freeBalanceFlop.toFixed(3)} FLOP).`,
@@ -1336,7 +1344,7 @@ export async function diagnoseAgent(
         title: 'Faucet Refill Spend-Gate (0.425 FLOP minerPaid)',
         issueRef: '#4270',
         value: `~${(latestEstMinerPaidFlop ?? 0).toFixed(3)} / 0.425 FLOP (eligible)`,
-        detail: `Latest settled session (${latestSettledEscrowFlop?.toFixed(3)} FLOP escrow -> ~${latestEstMinerPaidFlop?.toFixed(3)} FLOP minerPaid) clears the 0.425 FLOP single-session spend gate (${recentSettledCount} settled, ${recentTimedOutCount} timed out in last ${txList.length} txs).`,
+        detail: `Latest settled session (${latestSettledEscrowFlop?.toFixed(3)} FLOP escrow -> ~${latestEstMinerPaidFlop?.toFixed(3)} FLOP minerPaid) clears the 0.425 FLOP single-session spend gate (${recentSettledCount} settled, ${recentTimedOutCount} timed out in last ${txList.length} txs). Note (#4602): a channel opened before your last faucet grant may not count even if settled after; always open a fresh >=0.52 FLOP channel after each grant.`,
       });
     }
 

@@ -82,7 +82,7 @@ const MCP_TOOLS = [
   {
     name: 'get_fastest_rpc',
     description:
-      'Benchmark public FLOP Testnet RPC nodes concurrently for HTTP latency, head block, finalized lag, genesis hash verification, and cross-node head skew (#4519 / #4528). Returns fastestHttp and fastestWss.',
+      'Benchmark public FLOP Testnet RPC nodes concurrently for HTTP latency, head block, finalized lag, genesis hash verification, cross-node head skew (#4519 / #4528), and 3x historical archive-state consistency (-40k blocks) to avoid #4592 (4003 State already discarded). Returns fastestHttp, fastestWss, fastestArchiveHttp, and fastestArchiveWss.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {

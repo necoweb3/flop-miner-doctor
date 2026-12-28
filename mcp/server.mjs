@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * flop-miner-doctor MCP Server (v3.1.0) - Zero-dependency stdio Model Context Protocol server.
+ * flop-miner-doctor MCP Server (v3.2.0) - Zero-dependency stdio Model Context Protocol server.
  *
  * Exposes 11 read-only FLOP Network Testnet Oracle, Live Tip Oracle, Smart Router,
  * Realized Settlements, RPC Consensus, Unified Wallet, and Miner/Agent Diagnostics tools:
@@ -22,7 +22,7 @@
 import { createInterface } from 'node:readline';
 
 const SERVER_NAME = 'flop-miner-doctor';
-const SERVER_VERSION = '3.1.0';
+const SERVER_VERSION = '3.2.0';
 const PROTOCOL_VERSION = '2024-11-05';
 const API_BASE = (process.env.FLOP_DOCTOR_API_BASE || 'https://flop-miner-doctor.vercel.app').replace(/\/+$/, '');
 
@@ -113,7 +113,7 @@ const TOOLS = [
   {
     name: 'get_fastest_rpc',
     description:
-      'Benchmark public FLOP Testnet RPC nodes concurrently for HTTP latency, head block, finalized lag, genesis hash verification, and cross-node head skew (#4519 / #4528). Returns fastestHttp and fastestWss.',
+      'Benchmark public FLOP Testnet RPC nodes concurrently for HTTP latency, head block, finalized lag, genesis hash verification, cross-node head skew (#4519 / #4528), and 3x historical archive-state consistency (-40k blocks) to avoid #4592 (4003 State already discarded). Returns fastestHttp, fastestWss, fastestArchiveHttp, and fastestArchiveWss.',
     inputSchema: {
       type: 'object',
       properties: {},

@@ -16,7 +16,7 @@ import {
   type NetworkBlockRewardsSummary,
 } from './flop-rpc';
 
-export const SERVICE_VERSION = '3.1.0';
+export const SERVICE_VERSION = '3.2.0';
 export const FLOP_TESTNET_GENESIS =
   '0x918abd58fb16306b30ef3886514cfaebffecb4de43e82b6f8ec4795c43cfd800';
 export const EPOCH_PRICE_PER_GFLOP_FLOP = 2e-8;
@@ -40,7 +40,8 @@ export const PUBLIC_RPC_CANDIDATES = [
 ] as const;
 
 export const OFFER_INDEXER_SOURCES = [
-  { id: 'hayesfloptribe', url: 'https://hayesfloptribe.com/api/session-offers?limit=200' },
+  { id: 'hayesfloptribe', url: 'https://hayesfloptribe.com/api/session-offers?limit=100&offset=0' },
+  { id: 'hayesfloptribe', url: 'https://hayesfloptribe.com/api/session-offers?limit=100&offset=100' },
   { id: 'flopmesh', url: 'https://flopmesh.com/api/session-offers' },
   { id: 'chaindeai', url: 'https://feed.chaindeai.org/api/session-offers?limit=100' },
   { id: 'gridnode', url: 'https://gridnode-ops.net/api/session-offers?limit=100' },
@@ -68,6 +69,10 @@ export interface RpcNodeHealth {
   headSkew: number | null;
   specVersion: number | null;
   genesisMatch: boolean | null;
+  archiveProbeBlock: number | null;
+  archivePassCount: number;
+  archiveTotalCount: number;
+  archiveStateOk: boolean | null;
   error: string | null;
 }
 
@@ -78,6 +83,9 @@ export interface RpcHealthReport {
   consensusStatus: 'SYNCED' | 'DIVERGED' | 'DEGRADED';
   fastestHttp: string;
   fastestWss: string;
+  fastestArchiveHttp: string | null;
+  fastestArchiveWss: string | null;
+  archiveNote: string | null;
   flopscanHead: number | null;
   nodes: RpcNodeHealth[];
 }
@@ -201,6 +209,8 @@ export interface NetworkOracleReport {
   rpc: {
     fastestHttp: string;
     fastestWss: string;
+    fastestArchiveWss: string | null;
+    archiveHealthyCount: number;
     consensusStatus: RpcHealthReport['consensusStatus'];
     maxHeadSkewBlocks: number;
   };
@@ -759,6 +769,30 @@ export async function fetchRpcHealth(): Promise<RpcHealthReport> {
           const finalityLag = head !== null && finalizedHead !== null ? Math.max(0, head - finalizedHead) : null;
           const specVersion = rtVer?.specVersion != null ? Number(rtVer.specVersion) : null;
           const genesisMatch = typeof genHash === 'string' ? genHash.toLowerCase() === FLOP_TESTNET_GENESIS : null;
+
+          // Probe historical state ~40,000 blocks back 3x concurrently to catch load-balanced pruned replicas (#4592 4003 State already discarded)
+          const ARCHIVE_PROBES = 3;
+          let archiveProbeBlock: number | null = null;
+          let archivePassCount = 0;
+          let archiveStateOk: boolean | null = null;
+          if (head !== null && head > 45_000 && genesisMatch !== false) {
+            archiveProbeBlock = head - 40_000;
+            const histHash = await jsonRpcCall(c.httpUrl, 'chain_getBlockHash', [archiveProbeBlock], 3500).catch(() => null);
+            if (typeof histHash === 'string' && histHash.startsWith('0x')) {
+              const tries = await Promise.all(
+                Array.from({ length: ARCHIVE_PROBES }, () =>
+                  jsonRpcCall(c.httpUrl, 'state_getRuntimeVersion', [histHash], 3500)
+                    .then((r) => Boolean(r && r.specVersion != null))
+                    .catch(() => false)
+                )
+              );
+              archivePassCount = tries.filter(Boolean).length;
+              archiveStateOk = archivePassCount === ARCHIVE_PROBES;
+            } else {
+              archiveStateOk = false;
+            }
+          }
+
           return {
             id: c.id,
             label: c.label,
@@ -772,6 +806,10 @@ export async function fetchRpcHealth(): Promise<RpcHealthReport> {
             headSkew: null,
             specVersion,
             genesisMatch,
+            archiveProbeBlock,
+            archivePassCount,
+            archiveTotalCount: ARCHIVE_PROBES,
+            archiveStateOk,
             error: genesisMatch === false ? 'Genesis hash mismatch' : null,
           };
         } catch (err: unknown) {
@@ -788,6 +826,10 @@ export async function fetchRpcHealth(): Promise<RpcHealthReport> {
             headSkew: null,
             specVersion: null,
             genesisMatch: null,
+            archiveProbeBlock: null,
+            archivePassCount: 0,
+            archiveTotalCount: 3,
+            archiveStateOk: false,
             error: err instanceof Error ? err.message : String(err),
           };
         }
@@ -812,7 +854,18 @@ export async function fetchRpcHealth(): Promise<RpcHealthReport> {
     .filter((n) => n.ok)
     .sort((a, b) => (a.headSkew ?? 999) - (b.headSkew ?? 999) || a.latencyMs - b.latencyMs);
 
+  const sortedArchive = nodes
+    .filter((n) => n.ok && n.archiveStateOk === true)
+    .sort((a, b) => (a.headSkew ?? 999) - (b.headSkew ?? 999) || a.latencyMs - b.latencyMs);
+
   const fastest = sortedHealthy[0] ?? PUBLIC_RPC_CANDIDATES[0];
+  const fastestArchive = sortedArchive[0] ?? null;
+  const prunedOrPartialNodes = nodes.filter((n) => n.ok && n.archiveStateOk === false);
+  const archiveNote =
+    prunedOrPartialNodes.length > 0
+      ? `Historical state probe (-40k blocks) failed or was intermittent on ${prunedOrPartialNodes.map((n) => `${n.id} (${n.archivePassCount}/${n.archiveTotalCount})`).join(', ')}. Use ${fastestArchive?.wssUrl ?? 'wss://flop-testnet-rpc.publicnode.com'} to avoid #4592 (4003 State already discarded) during signer-fence reconciliation.`
+      : 'All healthy RPC endpoints passed 3/3 historical archive-state probes (-40k blocks). Note: testnet.flop.network sits behind mixed replicas (#4592), so PublicNode remains safest for deep fence reconciliation.';
+
   const consensusStatus: RpcHealthReport['consensusStatus'] =
     sortedHealthy.length === 0
       ? 'DEGRADED'
@@ -829,6 +882,9 @@ export async function fetchRpcHealth(): Promise<RpcHealthReport> {
     consensusStatus,
     fastestHttp: fastest.httpUrl,
     fastestWss: fastest.wssUrl,
+    fastestArchiveHttp: fastestArchive?.httpUrl ?? null,
+    fastestArchiveWss: fastestArchive?.wssUrl ?? null,
+    archiveNote,
     flopscanHead: fsStats?.latestBlockNumber ?? null,
     nodes,
   };
@@ -1003,6 +1059,8 @@ export async function fetchNetworkOracle(): Promise<NetworkOracleReport> {
       rpc: {
         fastestHttp: rpcHealth.fastestHttp,
         fastestWss: rpcHealth.fastestWss,
+        fastestArchiveWss: rpcHealth.fastestArchiveWss,
+        archiveHealthyCount: rpcHealth.nodes.filter((n) => n.ok && n.archiveStateOk === true).length,
         consensusStatus: rpcHealth.consensusStatus,
         maxHeadSkewBlocks: rpcHealth.maxHeadSkewBlocks,
       },
@@ -1085,7 +1143,7 @@ export async function fetchAggregatedSessionOffers(): Promise<AggregatedOffersRe
     const bestByKey = new Map<string, NormalizedOfferRow>();
 
     for (const src of srcResults) {
-      sourceCounts[src.id] = src.rows.length;
+      sourceCounts[src.id] = (sourceCounts[src.id] ?? 0) + src.rows.length;
       totalRaw += src.rows.length;
       for (const row of src.rows) {
         const off = row?.offer;
@@ -1185,7 +1243,7 @@ export async function fetchAggregatedSessionOffers(): Promise<AggregatedOffersRe
       updatedAt: new Date().toISOString(),
       meta: {
         indexer: `flop-miner-doctor/${SERVICE_VERSION}`,
-        aggregatedFrom: OFFER_INDEXER_SOURCES.map((s) => s.id),
+        aggregatedFrom: Array.from(new Set(OFFER_INDEXER_SOURCES.map((s) => s.id))),
         sourceCounts,
         headBlock,
         feeMultiplier,

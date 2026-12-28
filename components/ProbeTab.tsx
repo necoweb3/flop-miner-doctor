@@ -88,10 +88,8 @@ export function ProbeTab({
   const rb = network?.upgradeRunbook ?? null;
   const preFlightCopy =
     rb?.preFlightCli ||
-    'curl -sSL https://raw.githubusercontent.com/necoweb3/flop-miner-doctor/main/cli/flop-miner-doctor.mjs -o flop-miner-doctor.mjs && node flop-miner-doctor.mjs --check-probe --miner <YOUR_SS58>';
-  const preFlightDisplay = `curl -sSL https://raw.githubusercontent.com/necoweb3/flop-miner-doctor/main/cli/flop-miner-doctor.mjs \\
-  -o flop-miner-doctor.mjs \\
-  && node flop-miner-doctor.mjs --check-probe --miner <YOUR_MINER_SS58>`;
+    'npx -y flop-miner-doctor --check-probe --miner <YOUR_MINER_SS58>';
+  const preFlightDisplay = `npx -y flop-miner-doctor --check-probe --miner <YOUR_MINER_SS58>`;
 
   return (
     <>

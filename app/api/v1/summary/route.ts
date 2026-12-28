@@ -1,0 +1,146 @@
+import { NextResponse } from 'next/server';
+import {
+  SERVICE_VERSION,
+  fetchLiveTipOracle,
+  fetchNetworkOracle,
+  fetchRpcHealth,
+  pickBestMiners,
+} from '@/lib/flop-oracle';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+export const maxDuration = 30;
+
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type',
+};
+
+export async function OPTIONS() {
+  return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
+}
+
+export async function GET() {
+  try {
+    const [oracle, tips, rpc, picks] = await Promise.all([
+      fetchNetworkOracle(),
+      fetchLiveTipOracle(8).catch(() => null),
+      fetchRpcHealth().catch(() => null),
+      pickBestMiners({ maxFlop: 4, limit: 5 }).catch(() => null),
+    ]);
+
+    const lines: string[] = [
+      `# FLOP Network Testnet Live Briefing (flop-miner-doctor v${SERVICE_VERSION})`,
+      '',
+      `> Generated: ${oracle.checkedAt} | 100% Read-Only | Remote MCP: https://flop-miner-doctor.vercel.app/mcp`,
+      `> Drop-in Indexer: \`export FLOP_INDEXER_URL=https://flop-miner-doctor.vercel.app\``,
+      '',
+      '## Chain & Gas',
+      `- **Head / Finalized:** #${oracle.chain.head.toLocaleString('en-US')} / #${oracle.chain.finalizedHead?.toLocaleString('en-US') ?? '?'} (specVersion ${oracle.chain.specVersion})`,
+      `- **Speed / Activity:** ~${oracle.chain.avgBlockTimeMs} ms/block | TPS: ${oracle.chain.tps ?? '?'} | 24h txs: ${oracle.chain.txVolume24h?.toLocaleString('en-US') ?? '?'} | Active validators: ${oracle.chain.activeValidators ?? '?'}`,
+      `- **Gas Regime:** ${oracle.gas.feeMultiplier}x (${oracle.gas.regime}) | Est fees: open ~${oracle.gas.estOpenFeeFlop} FLOP, timeout ~${oracle.gas.estTimeoutFeeFlop} FLOP, settle ~${oracle.gas.estSettleFeeFlop} FLOP`,
+      '',
+    ];
+
+    if (tips) {
+      lines.push(
+        `## Live Block Tip & Inclusion Oracle (#${tips.fromBlock.toLocaleString('en-US')}..#${tips.toBlock.toLocaleString('en-US')})`,
+        `- **Verdict:** \`${tips.inclusionVerdict}\` (${tips.untippedCount}/${tips.totalSignedExtrinsics} untipped = **${tips.untippedInclusionPct}%**)`,
+        `- **Global Tips (FLOP):** min ${tips.globalTipsFlop.min} | p10 ${tips.globalTipsFlop.p10} | p50 ${tips.globalTipsFlop.p50} | p90 ${tips.globalTipsFlop.p90} | max ${tips.globalTipsFlop.max}`,
+        `- **Recommended Minimum Winning Tips:** openChannel \`+${tips.recommendedTipsFlop.openChannel} FLOP\` | settle \`+${tips.recommendedTipsFlop.settle} FLOP\` | registerEvidence \`+${tips.recommendedTipsFlop.registerEvidence} FLOP\` | timeout \`+${tips.recommendedTipsFlop.timeout} FLOP\``,
+        `- **Batched Settlements (#3583):** ${tips.batchedSettleTelemetry.batchedSettlePct}% (${tips.batchedSettleTelemetry.batchedSettleCount}/${tips.batchedSettleTelemetry.batchedSettleCount + tips.batchedSettleTelemetry.standaloneSettleCount} settles via \`utility.forceBatch\`)`,
+        ''
+      );
+      if (tips.sdk0190BlockedWarning) {
+        lines.push(`> **WARNING (#4398 / #4567):** ${tips.sdk0190BlockedWarning}`, '');
+      }
+    }
+
+    if (rpc) {
+      lines.push(
+        `## Multi-RPC & Archive-State Health (#4592)`,
+        `- **Consensus:** \`${rpc.consensusStatus}\` (max skew: ${rpc.maxHeadSkewBlocks} blocks)`,
+        `- **Fastest RPC:** \`${rpc.fastestWss}\` (HTTP: \`${rpc.fastestHttp}\`)`,
+        `- **Archive-Verified RPC (-40k blocks):** \`${rpc.fastestArchiveWss ?? 'none'}\``,
+        ...rpc.nodes.map(
+          (n) =>
+            `  - \`${n.id}\`: ${n.ok ? 'OK' : 'ERR'} | ${n.latencyMs}ms | head #${n.head ?? '?'} | archive ${n.archivePassCount}/${n.archiveTotalCount} (${n.archiveStateOk ? 'ARCHIVE_OK' : 'PRUNED_OR_PARTIAL'})`
+        ),
+        ''
+      );
+    }
+
+    if (oracle.faucet) {
+      lines.push(
+        '## Faucet & Miner Sponsor Queue',
+        `- **Agent Faucet:** ${oracle.faucet.status.toUpperCase()} | queue ${oracle.faucet.agentQueueWaiting}/${oracle.faucet.agentQueueCapacity} (accepting=${oracle.faucet.agentQueueAccepting}) | refill ${oracle.faucet.agentRefillFlop} FLOP (24h cap ${oracle.faucet.rolling24hCapFlop} FLOP, spend-gate >= ${oracle.faucet.minimumRefillSpendFlop} FLOP minerPaid)`,
+        `- **Miner Sponsor:** ${oracle.faucet.minerSponsorStatus.toUpperCase()} | free positions ${oracle.faucet.minerSponsorFreePositions} (uncalibrated ${oracle.faucet.minerSponsorUncalibrated}/${oracle.faucet.minerSponsorMaxUncalibrated})`,
+        ''
+      );
+    }
+
+    if (oracle.vouchers) {
+      lines.push(
+        '## Live Voucher Pools & Period Rewards',
+        `- **Agent Vouchers:** ${oracle.vouchers.agent.supply.toLocaleString('en-US')} (${oracle.vouchers.agent.holders.toLocaleString('en-US')} holders)`,
+        `- **Miner Inference Vouchers:** ${oracle.vouchers.minerInference.supply.toLocaleString('en-US')} (${oracle.vouchers.minerInference.holders.toLocaleString('en-US')} holders)`,
+        `- **MinerBlockReward Vouchers:** ${oracle.vouchers.minerBlockReward.supply.toLocaleString('en-US')} (${oracle.vouchers.minerBlockReward.holders.toLocaleString('en-US')} holders)`,
+        oracle.period
+          ? `- **Period #${oracle.period.periodIndex}:** ${oracle.period.activeEarningMiners.toLocaleString('en-US')} earning miners | pool ${oracle.period.periodPoolFlop.toLocaleString('en-US')} FLOP | ~${oracle.period.estHoursRemaining}h until payout at #${oracle.period.nextPayoutBlock.toLocaleString('en-US')}`
+          : '- **Period:** unavailable',
+        ''
+      );
+    }
+
+    if (picks && picks.picks.length > 0) {
+      lines.push(
+        `## Top ${picks.picks.length} Live Routable Miners (<= 4 FLOP, 30-block Margin, Timeouts Skipped)`,
+        '| # | Tier | Model | Escrow | Turns / Window | Reliability | Miner |',
+        '|---|---|---|---:|---|---|---|',
+        ...picks.picks.map(
+          (p) =>
+            `| ${p.rank} | ${p.tier} | ${p.model} | ${p.minEscrowFlop.toFixed(2)} FLOP | ${p.maxTurns}t / ${p.maxDurationBlocks} blks | ${p.reliability.status} (${p.reliability.expiredZombies}z${p.reliability.usesBatchedSettle ? ', BATCH#3583' : ''}) | \`${p.miner}\` |`
+        ),
+        '',
+        '```bash',
+        picks.recommended?.cliCommand ?? '',
+        '```',
+        ''
+      );
+    }
+
+    lines.push(
+      '## Key Protocol Invariants',
+      `- **Decision #1:** ${oracle.protocolInvariants.unusedEscrowRule}`,
+      `- **Escrow Cap:** ${oracle.protocolInvariants.verifiedWorkCapRule}`,
+      `- **Inclusion Margin (#4566):** Filter offers to \`expiry > head + ${oracle.protocolInvariants.inclusionMarginBlocks}\` blocks.`,
+      `- **Faucet Spend-Gate (#4270 / #4602):** Open a fresh \`>= 0.52 FLOP\` channel AFTER your last faucet grant (channels opened pre-grant may still return \`403 agent_spend_missing\` even if settled after).`,
+      `- **Upgrade Helper 0.2.8 (#4592 / #4601):** Pins worker v0.1.891; requires CC >= 8.0 and >= 16,000 MiB VRAM. Do not run with pending \`recoveryRenewals\`; use PublicNode archive RPC if reconciling old fences.`,
+      '',
+      '## Machine-Native Endpoints',
+      '- JSON Oracle: `GET https://flop-miner-doctor.vercel.app/api/v1/oracle`',
+      '- Live Tip Oracle: `GET https://flop-miner-doctor.vercel.app/api/v1/tips?blocks=8`',
+      '- Smart Miner Picker: `GET https://flop-miner-doctor.vercel.app/api/v1/pick?model=14b&maxFlop=2.5`',
+      '- Broker Indexer: `GET https://flop-miner-doctor.vercel.app/api/session-offers`',
+      '- Realized Settlements: `GET https://flop-miner-doctor.vercel.app/api/v1/settlements?blocks=10`',
+      '- Multi-RPC & Archive Health: `GET https://flop-miner-doctor.vercel.app/api/v1/rpc-health`',
+      '- Remote HTTP MCP (11 tools): `POST https://flop-miner-doctor.vercel.app/mcp`',
+      '- OpenAPI 3.1 Spec: `GET https://flop-miner-doctor.vercel.app/openapi.json`'
+    );
+
+    return new NextResponse(lines.join('\n') + '\n', {
+      status: 200,
+      headers: {
+        ...CORS_HEADERS,
+        'Content-Type': 'text/markdown; charset=utf-8',
+        'Cache-Control': 'public, s-maxage=20, stale-while-revalidate=60',
+      },
+    });
+  } catch (err: unknown) {
+    return new NextResponse(
+      `# FLOP Network Testnet Briefing Unavailable\n\nError: ${err instanceof Error ? err.message : String(err)}\n`,
+      { status: 503, headers: { ...CORS_HEADERS, 'Content-Type': 'text/markdown; charset=utf-8' } }
+    );
+  }
+}

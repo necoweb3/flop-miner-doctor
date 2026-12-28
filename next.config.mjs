@@ -10,6 +10,7 @@ const nextConfig = {
   async rewrites() {
     return [
       { source: '/mcp', destination: '/api/mcp' },
+      { source: '/summary.md', destination: '/api/v1/summary' },
     ];
   },
 };
