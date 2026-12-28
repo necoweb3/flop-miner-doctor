@@ -1103,6 +1103,9 @@ async function runV3Mode(opts) {
     console.log(`  Rec Tips : open=${d.recommendedTipsFlop.openChannel}F | settle=${d.recommendedTipsFlop.settle}F | evidence=${d.recommendedTipsFlop.registerEvidence}F | timeout=${d.recommendedTipsFlop.timeout}F | dropCap=${d.recommendedTipsFlop.dropCapacityReservation ?? 0.03}F`);
     if (d.mortalEraAdvice) {
       console.log(`  MortalEra: period=${d.mortalEraAdvice.recommendedPeriodBlocks} blks (finalityLag=${d.mortalEraAdvice.finalityLagBlocks} blks) | 30+ turn settle: 0.008F/turn (cap 1F)`);
+      if (d.mortalEraAdvice.agentOpenTimeoutWarning) {
+        console.log(`  OpenTrap : ${d.mortalEraAdvice.agentOpenTimeoutWarning}`);
+      }
     }
     console.log(`  Batched  : ${d.batchedSettleTelemetry.batchedSettlePct}% (${d.batchedSettleTelemetry.batchedSettleCount}/${d.batchedSettleTelemetry.batchedSettleCount + d.batchedSettleTelemetry.standaloneSettleCount} settles via utility.forceBatch)`);
     if (d.sdk0190BlockedWarning) console.log(`  WARN     : ${d.sdk0190BlockedWarning}`);

@@ -157,6 +157,7 @@ export interface LiveTipOracleReport {
     finalityLagBlocks: number;
     recommendedPeriodBlocks: 16 | 32 | 64;
     multiTurnSettleTipRule: string;
+    agentOpenTimeoutWarning: string;
     reason: string;
   };
   batchedSettleTelemetry: {
@@ -689,6 +690,8 @@ async function scanLiveTipOracleWithApi(
       recommendedPeriodBlocks,
       multiTurnSettleTipRule:
         '30+ turn settlements carry higher tx weight: scale settle tip by turns * 0.008 FLOP (cap 1.0 FLOP) so priority still saturates u64::MAX.',
+      agentOpenTimeoutWarning:
+        'Under congestion, u64::MAX-tied extrinsics land in their final 1-2 mortal blocks. Default 64-block era takes ~135-145s (at ~2.2s/blk), exceeding stock SDK 120s open timeout and leaving orphaned locked channels. Agents should sign opens with period=16 (~35s) or 32 (~70s) and verify on-chain until death+2.',
       reason:
         finalityLagBlocks <= 6
           ? `Finality lag is low (${finalityLagBlocks} blks). Under #4401 u64::MAX priority ties, shorter mortal era (period=16 blks) improves tie-breaking and releases expired signer fences 4x faster than period=64.`
