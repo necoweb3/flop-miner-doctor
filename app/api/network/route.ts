@@ -20,7 +20,7 @@ export async function GET() {
     return NextResponse.json(data, {
       headers: {
         ...CORS_HEADERS,
-        'Cache-Control': 's-maxage=30, stale-while-revalidate=90',
+        'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=240',
       },
     });
   } catch (err: unknown) {

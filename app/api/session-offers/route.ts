@@ -78,7 +78,7 @@ export async function GET(req: NextRequest) {
       {
         headers: {
           ...CORS_HEADERS,
-          'Cache-Control': 'public, s-maxage=20, stale-while-revalidate=60',
+          'Cache-Control': 'public, s-maxage=45, stale-while-revalidate=180',
         },
       }
     );

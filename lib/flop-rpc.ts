@@ -391,16 +391,73 @@ function formatVoucher8(raw: string | bigint | null | undefined): string {
   }
 }
 
+// Shared singleton ApiPromise pool + in-flight singleflight deduplication.
+// Reusing one warm ApiPromise across Vercel Fluid Compute requests avoids re-downloading
+// and SCALE-decoding ~3 MB of Substrate metadata on every call (~100x Fluid CPU reduction).
+let _sharedProvider: WsProvider | null = null;
+let _sharedApi: ApiPromise | null = null;
+let _connectingPromise: Promise<{ api: ApiPromise; provider: WsProvider }> | null = null;
+const _inflight = new Map<string, Promise<unknown>>();
+
+export function singleflight<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const existing = _inflight.get(key);
+  if (existing) return existing as Promise<T>;
+  const p = Promise.resolve()
+    .then(fn)
+    .finally(() => {
+      if (_inflight.get(key) === p) _inflight.delete(key);
+    });
+  _inflight.set(key, p);
+  return p;
+}
+
+function resetSharedApi() {
+  const prevApi = _sharedApi;
+  const prevProv = _sharedProvider;
+  _sharedApi = null;
+  _sharedProvider = null;
+  _connectingPromise = null;
+  if (prevApi) prevApi.disconnect().catch(() => {});
+  else if (prevProv) prevProv.disconnect().catch(() => {});
+}
+
 export async function connectApi(timeoutMs = 12_000): Promise<{ api: ApiPromise; provider: WsProvider }> {
-  const provider = new WsProvider(FLOP_TESTNET_WS, false);
-  await provider.connect();
-  const api = await Promise.race([
-    ApiPromise.create({ provider, noInitWarn: true }),
+  if (_sharedApi && _sharedProvider && _sharedApi.isConnected) {
+    return { api: _sharedApi, provider: _sharedProvider };
+  }
+  if (_sharedApi && !_sharedApi.isConnected) {
+    resetSharedApi();
+  }
+  if (_connectingPromise) {
+    return Promise.race([
+      _connectingPromise,
+      new Promise<never>((_, rej) =>
+        setTimeout(() => rej(new Error('FLOP Testnet RPC connection timed out.')), timeoutMs)
+      ),
+    ]);
+  }
+  const connPromise = (async () => {
+    const provider = new WsProvider(FLOP_TESTNET_WS, 2_500);
+    const api = await ApiPromise.create({ provider, noInitWarn: true });
+    _sharedProvider = provider;
+    _sharedApi = api;
+    return { api, provider };
+  })()
+    .catch((err) => {
+      resetSharedApi();
+      throw err;
+    })
+    .finally(() => {
+      if (_connectingPromise === connPromise) _connectingPromise = null;
+    });
+  _connectingPromise = connPromise;
+
+  return Promise.race([
+    connPromise,
     new Promise<never>((_, rej) =>
       setTimeout(() => rej(new Error('FLOP Testnet RPC connection timed out.')), timeoutMs)
     ),
   ]);
-  return { api, provider };
 }
 
 interface PeriodSnapshotCache {
@@ -526,16 +583,31 @@ function analyzeRecentSettles(
 }
 
 let periodCache: PeriodSnapshotCache | null = null;
-const PERIOD_CACHE_TTL_MS = 45_000;
+const PERIOD_CACHE_TTL_MS = 180_000;
 
 let gpuProbeStatsCache: { fetchedAt: number; stats: GpuProbeNetworkStats } | null = null;
-const GPU_PROBE_COUNT_TTL_MS = 60_000;
+const GPU_PROBE_COUNT_TTL_MS = 600_000;
 
 let healthyMinersCache: { fetchedAt: number; data: HealthyMinersResponse } | null = null;
-const HEALTHY_MINERS_TTL_MS = 45_000;
+const HEALTHY_MINERS_TTL_MS = 90_000;
 
 let faucetLimitsCache: { fetchedAt: number; data: FaucetStatusSummary } | null = null;
-const FAUCET_LIMITS_TTL_MS = 30_000;
+const FAUCET_LIMITS_TTL_MS = 60_000;
+
+let networkSummaryCache: { fetchedAt: number; data: any } | null = null;
+const NETWORK_SUMMARY_TTL_MS = 60_000;
+
+const minerDiagCache = new Map<string, { fetchedAt: number; data: MinerDiagnosticReport }>();
+const agentDiagCache = new Map<string, { fetchedAt: number; data: AgentDiagnosticReport }>();
+const DIAG_CACHE_TTL_MS = 25_000;
+
+function setBoundedCache<T>(map: Map<string, { fetchedAt: number; data: T }>, key: string, data: T, maxSize = 200) {
+  if (map.size >= maxSize) {
+    const firstKey = map.keys().next().value;
+    if (firstKey !== undefined) map.delete(firstKey);
+  }
+  map.set(key, { fetchedAt: Date.now(), data });
+}
 
 export function recommendedTipForMultiplier(feeMultiplier: number): number {
   return feeMultiplier >= 3 ? 0.1 : 0;
@@ -545,33 +617,38 @@ export async function fetchFaucetStatus(): Promise<FaucetStatusSummary | null> {
   if (faucetLimitsCache && Date.now() - faucetLimitsCache.fetchedAt < FAUCET_LIMITS_TTL_MS) {
     return faucetLimitsCache.data;
   }
-  try {
-    const res = await fetch('https://faucet.flop.network/limits', {
-      signal: AbortSignal.timeout(3_500),
-      headers: { accept: 'application/json' },
-    });
-    if (!res.ok) return faucetLimitsCache?.data ?? null;
-    const j = (await res.json()) as Record<string, any>;
-    const data: FaucetStatusSummary = {
-      status: String(j?.faucet?.status ?? 'unknown'),
-      agentQueueWaiting: Number(j?.faucet?.agent?.queue?.waiting ?? 0),
-      agentQueueCapacity: Number(j?.faucet?.agent?.queue?.capacity ?? 0),
-      agentQueueAccepting: Boolean(j?.faucet?.agent?.queue?.accepting ?? false),
-      agentGrantFlop: Number(j?.faucet?.agent?.grantFlop ?? 5),
-      agentRefillFlop: Number(j?.faucet?.agent?.refillFlop ?? 10),
-      rolling24hCapFlop: Number(j?.faucet?.agent?.rolling24HourCapFlop ?? 100),
-      refillSpendMultiplier: Number(j?.faucet?.agent?.refillSpendMultiplier ?? 2),
-      minimumRefillSpendFlop: Number(j?.faucet?.agent?.minimumRefillSpendFlop ?? 0.425),
-      minerSponsorStatus: String(j?.sponsor?.miner?.status ?? 'unknown'),
-      minerSponsorFreePositions: Number(j?.sponsor?.miner?.automatic?.freePositions ?? 0),
-      minerSponsorUncalibrated: Number(j?.sponsor?.miner?.automatic?.uncalibrated ?? 0),
-      minerSponsorMaxUncalibrated: Number(j?.sponsor?.miner?.automatic?.max ?? 200),
-    };
-    faucetLimitsCache = { fetchedAt: Date.now(), data };
-    return data;
-  } catch {
-    return faucetLimitsCache?.data ?? null;
-  }
+  return singleflight('faucetLimits', async () => {
+    if (faucetLimitsCache && Date.now() - faucetLimitsCache.fetchedAt < FAUCET_LIMITS_TTL_MS) {
+      return faucetLimitsCache.data;
+    }
+    try {
+      const res = await fetch('https://faucet.flop.network/limits', {
+        signal: AbortSignal.timeout(3_500),
+        headers: { accept: 'application/json' },
+      });
+      if (!res.ok) return faucetLimitsCache?.data ?? null;
+      const j = (await res.json()) as Record<string, any>;
+      const data: FaucetStatusSummary = {
+        status: String(j?.faucet?.status ?? 'unknown'),
+        agentQueueWaiting: Number(j?.faucet?.agent?.queue?.waiting ?? 0),
+        agentQueueCapacity: Number(j?.faucet?.agent?.queue?.capacity ?? 0),
+        agentQueueAccepting: Boolean(j?.faucet?.agent?.queue?.accepting ?? false),
+        agentGrantFlop: Number(j?.faucet?.agent?.grantFlop ?? 5),
+        agentRefillFlop: Number(j?.faucet?.agent?.refillFlop ?? 10),
+        rolling24hCapFlop: Number(j?.faucet?.agent?.rolling24HourCapFlop ?? 100),
+        refillSpendMultiplier: Number(j?.faucet?.agent?.refillSpendMultiplier ?? 2),
+        minimumRefillSpendFlop: Number(j?.faucet?.agent?.minimumRefillSpendFlop ?? 0.425),
+        minerSponsorStatus: String(j?.sponsor?.miner?.status ?? 'unknown'),
+        minerSponsorFreePositions: Number(j?.sponsor?.miner?.automatic?.freePositions ?? 0),
+        minerSponsorUncalibrated: Number(j?.sponsor?.miner?.automatic?.uncalibrated ?? 0),
+        minerSponsorMaxUncalibrated: Number(j?.sponsor?.miner?.automatic?.max ?? 200),
+      };
+      faucetLimitsCache = { fetchedAt: Date.now(), data };
+      return data;
+    } catch {
+      return faucetLimitsCache?.data ?? null;
+    }
+  });
 }
 
 async function fetchGpuProbeStats(api: ApiPromise): Promise<GpuProbeNetworkStats | null> {
@@ -579,60 +656,65 @@ async function fetchGpuProbeStats(api: ApiPromise): Promise<GpuProbeNetworkStats
   if (gpuProbeStatsCache && Date.now() - gpuProbeStatsCache.fetchedAt < GPU_PROBE_COUNT_TTL_MS) {
     return gpuProbeStatsCache.stats;
   }
-  try {
-    const kappaAnchor = Number(api.consts?.hwCalibration?.kappaAnchorGnPerSec?.toString?.() ?? '400000');
-    const kappaRef = Number(api.consts?.hwCalibration?.kappaReferenceMilliTflops?.toString?.() ?? '345300');
-    const kappaFactor = kappaRef > 0 ? Number(((kappaAnchor / kappaRef) * 1000).toFixed(2)) : 1158.41;
-
-    const entries = await api.query.hwCalibration.gpuProbeRecords.entries();
-    const tflops = entries
-      .map(([, v]) => {
-        const j = (v as any)?.isSome ? (v as any).unwrap().toJSON() : null;
-        return j?.measuredMilliTflops != null ? Number(j.measuredMilliTflops) / 1000 : 0;
-      })
-      .filter((x) => x > 0)
-      .sort((a, b) => a - b);
-
-    const n = tflops.length;
-    const minTflops = n > 0 ? Number(tflops[0].toFixed(2)) : 0;
-    const maxTflops = n > 0 ? Number(tflops[n - 1].toFixed(2)) : 0;
-    const binCount = 24;
-    const histogram: GpuProbeHistogramBin[] = [];
-    if (n > 0) {
-      const logMin = Math.log10(Math.max(1, minTflops));
-      const logMax = Math.log10(Math.max(Math.max(1, minTflops) + 1, maxTflops));
-      const logSpan = Math.max(0.01, logMax - logMin);
-      for (let i = 0; i < binCount; i++) {
-        const bMin = Math.pow(10, logMin + (i / binCount) * logSpan);
-        const bMax = Math.pow(10, logMin + ((i + 1) / binCount) * logSpan);
-        histogram.push({
-          min: Number(bMin.toFixed(2)),
-          max: Number(bMax.toFixed(2)),
-          count: 0,
-          pctStart: Number(((i / binCount) * 100).toFixed(2)),
-          pctEnd: Number((((i + 1) / binCount) * 100).toFixed(2)),
-        });
-      }
-      for (const v of tflops) {
-        const ratio = (Math.log10(Math.max(1, v)) - logMin) / logSpan;
-        const idx = Math.min(binCount - 1, Math.max(0, Math.floor(ratio * binCount)));
-        histogram[idx].count += 1;
-      }
+  return singleflight('gpuProbeStats', async () => {
+    if (gpuProbeStatsCache && Date.now() - gpuProbeStatsCache.fetchedAt < GPU_PROBE_COUNT_TTL_MS) {
+      return gpuProbeStatsCache.stats;
     }
-    const stats: GpuProbeNetworkStats = {
-      count: n,
-      kappaFactor,
-      minTflops,
-      medianTflops: n > 0 ? Number(tflops[Math.floor(n / 2)].toFixed(2)) : 0,
-      p90Tflops: n > 0 ? Number(tflops[Math.min(n - 1, Math.floor(n * 0.9))].toFixed(2)) : 0,
-      maxTflops,
-      histogram,
-    };
-    gpuProbeStatsCache = { fetchedAt: Date.now(), stats };
-    return stats;
-  } catch {
-    return gpuProbeStatsCache?.stats ?? null;
-  }
+    try {
+      const kappaAnchor = Number(api.consts?.hwCalibration?.kappaAnchorGnPerSec?.toString?.() ?? '400000');
+      const kappaRef = Number(api.consts?.hwCalibration?.kappaReferenceMilliTflops?.toString?.() ?? '345300');
+      const kappaFactor = kappaRef > 0 ? Number(((kappaAnchor / kappaRef) * 1000).toFixed(2)) : 1158.41;
+
+      const entries = await api.query.hwCalibration.gpuProbeRecords.entries();
+      const tflops = entries
+        .map(([, v]) => {
+          const j = (v as any)?.isSome ? (v as any).unwrap().toJSON() : null;
+          return j?.measuredMilliTflops != null ? Number(j.measuredMilliTflops) / 1000 : 0;
+        })
+        .filter((x) => x > 0)
+        .sort((a, b) => a - b);
+
+      const n = tflops.length;
+      const minTflops = n > 0 ? Number(tflops[0].toFixed(2)) : 0;
+      const maxTflops = n > 0 ? Number(tflops[n - 1].toFixed(2)) : 0;
+      const binCount = 24;
+      const histogram: GpuProbeHistogramBin[] = [];
+      if (n > 0) {
+        const logMin = Math.log10(Math.max(1, minTflops));
+        const logMax = Math.log10(Math.max(Math.max(1, minTflops) + 1, maxTflops));
+        const logSpan = Math.max(0.01, logMax - logMin);
+        for (let i = 0; i < binCount; i++) {
+          const bMin = Math.pow(10, logMin + (i / binCount) * logSpan);
+          const bMax = Math.pow(10, logMin + ((i + 1) / binCount) * logSpan);
+          histogram.push({
+            min: Number(bMin.toFixed(2)),
+            max: Number(bMax.toFixed(2)),
+            count: 0,
+            pctStart: Number(((i / binCount) * 100).toFixed(2)),
+            pctEnd: Number((((i + 1) / binCount) * 100).toFixed(2)),
+          });
+        }
+        for (const v of tflops) {
+          const ratio = (Math.log10(Math.max(1, v)) - logMin) / logSpan;
+          const idx = Math.min(binCount - 1, Math.max(0, Math.floor(ratio * binCount)));
+          histogram[idx].count += 1;
+        }
+      }
+      const stats: GpuProbeNetworkStats = {
+        count: n,
+        kappaFactor,
+        minTflops,
+        medianTflops: n > 0 ? Number(tflops[Math.floor(n / 2)].toFixed(2)) : 0,
+        p90Tflops: n > 0 ? Number(tflops[Math.min(n - 1, Math.floor(n * 0.9))].toFixed(2)) : 0,
+        maxTflops,
+        histogram,
+      };
+      gpuProbeStatsCache = { fetchedAt: Date.now(), stats };
+      return stats;
+    } catch {
+      return gpuProbeStatsCache?.stats ?? null;
+    }
+  });
 }
 
 export async function fetchBlockRewardsContext(
@@ -679,29 +761,35 @@ export async function fetchBlockRewardsContext(
       ? await api.query.blockRewards.periodCredit(periodIndex, minerAddress).catch(() => null)
       : null;
 
-    // Refresh full miner periodCredit leaderboard with a 20s in-memory cache
+    // Refresh full miner periodCredit leaderboard with 3m in-memory cache + singleflight
     let snap = periodCache;
     if (!snap || snap.periodIndex !== periodIndex || Date.now() - snap.fetchedAt > PERIOD_CACHE_TTL_MS) {
-      const entries = await api.query.blockRewards.periodCredit.entries(periodIndex);
-      const rows = entries
-        .map(([k, v]) => ({
-          miner: k.args[1].toString(),
-          gn: Number(BigInt(v.toString())),
-        }))
-        .filter((r) => r.gn > 0)
-        .sort((a, b) => b.gn - a.gn);
-      const rankByMiner = new Map<string, { rank: number; gn: number }>();
-      rows.forEach((r, idx) => rankByMiner.set(r.miner, { rank: idx + 1, gn: r.gn }));
-      snap = {
-        fetchedAt: Date.now(),
-        periodIndex,
-        totalPeriodGn,
-        rows,
-        rankByMiner,
-        medianGn: rows.length > 0 ? rows[Math.floor(rows.length / 2)].gn : 0,
-        topMinerGn: rows.length > 0 ? rows[0].gn : 0,
-      };
-      periodCache = snap;
+      snap = await singleflight(`periodCredit:${periodIndex}`, async () => {
+        if (periodCache && periodCache.periodIndex === periodIndex && Date.now() - periodCache.fetchedAt <= PERIOD_CACHE_TTL_MS) {
+          return periodCache;
+        }
+        const entries = await api.query.blockRewards.periodCredit.entries(periodIndex);
+        const rows = entries
+          .map(([k, v]) => ({
+            miner: k.args[1].toString(),
+            gn: Number(BigInt(v.toString())),
+          }))
+          .filter((r) => r.gn > 0)
+          .sort((a, b) => b.gn - a.gn);
+        const rankByMiner = new Map<string, { rank: number; gn: number }>();
+        rows.forEach((r, idx) => rankByMiner.set(r.miner, { rank: idx + 1, gn: r.gn }));
+        const fresh: PeriodSnapshotCache = {
+          fetchedAt: Date.now(),
+          periodIndex,
+          totalPeriodGn,
+          rows,
+          rankByMiner,
+          medianGn: rows.length > 0 ? rows[Math.floor(rows.length / 2)].gn : 0,
+          topMinerGn: rows.length > 0 ? rows[0].gn : 0,
+        };
+        periodCache = fresh;
+        return fresh;
+      });
     }
 
     const nextPayoutBlock = Math.ceil((headBlock + 1) / distBlocks) * distBlocks;
@@ -898,16 +986,19 @@ export async function fetchUpgradeRunbook(): Promise<UpgradeRunbook> {
 }
 
 export async function fetchNetworkSummary() {
-  let api: ApiPromise | null = null;
-  let provider: WsProvider | null = null;
-  try {
+  if (networkSummaryCache && Date.now() - networkSummaryCache.fetchedAt < NETWORK_SUMMARY_TTL_MS) {
+    return networkSummaryCache.data;
+  }
+  return singleflight('networkSummary', async () => {
+    if (networkSummaryCache && Date.now() - networkSummaryCache.fetchedAt < NETWORK_SUMMARY_TTL_MS) {
+      return networkSummaryCache.data;
+    }
     const [conn, upgradeRunbook, faucetStatus] = await Promise.all([
       connectApi(10_000),
       fetchUpgradeRunbook(),
       fetchFaucetStatus(),
     ]);
-    api = conn.api;
-    provider = conn.provider;
+    const api = conn.api;
     const [hdr, fm] = await Promise.all([
       api.rpc.chain.getHeader(),
       api.query.transactionPayment.nextFeeMultiplier(),
@@ -918,7 +1009,7 @@ export async function fetchNetworkSummary() {
       withTimeout(fetchBlockRewardsContext(api, headBlock), 8_000, null),
       withTimeout(fetchGpuProbeStats(api), 8_000, gpuProbeStatsCache?.stats ?? null),
     ]);
-    return {
+    const data = {
       headBlock,
       specVersion: api.runtimeVersion.specVersion.toNumber(),
       feeMultiplier,
@@ -930,10 +1021,9 @@ export async function fetchNetworkSummary() {
       upgradeRunbook,
       checkedAt: new Date().toISOString(),
     };
-  } finally {
-    if (api) await api.disconnect().catch(() => {});
-    else if (provider) await provider.disconnect().catch(() => {});
-  }
+    networkSummaryCache = { fetchedAt: Date.now(), data };
+    return data;
+  });
 }
 
 function u64LeBytes(value: bigint): Uint8Array {
@@ -978,17 +1068,23 @@ export async function diagnoseAgent(
 ): Promise<AgentDiagnosticReport> {
   const address = validateSs58(rawAddress);
   const manualIds = parseChannelIdList(rawChannels);
+  const cacheKey = `${address}:${manualIds.join(',')}`;
+  const cached = agentDiagCache.get(cacheKey);
+  if (cached && Date.now() - cached.fetchedAt < DIAG_CACHE_TTL_MS) {
+    return cached.data;
+  }
 
-  let api: ApiPromise | null = null;
-  let provider: WsProvider | null = null;
+  return singleflight(`diagnoseAgent:${cacheKey}`, async () => {
+    const cachedAgain = agentDiagCache.get(cacheKey);
+    if (cachedAgain && Date.now() - cachedAgain.fetchedAt < DIAG_CACHE_TTL_MS) {
+      return cachedAgain.data;
+    }
 
-  try {
     const [conn, txRes] = await Promise.all([
       connectApi(13_000),
       fetchFlopscanTxs(address, 50),
     ]);
-    api = conn.api;
-    provider = conn.provider;
+    const api = conn.api;
 
     const [hdr, fmRaw, accRaw, avOpt] = await Promise.all([
       api.rpc.chain.getHeader(),
@@ -1359,7 +1455,7 @@ export async function diagnoseAgent(
     const pass = checks.filter((c) => c.status === 'PASS').length;
     const verdict = fail > 0 ? 'CRITICAL' : warn > 0 ? 'DEGRADED' : 'HEALTHY';
 
-    return {
+      const report: AgentDiagnosticReport = {
       checkedAt: new Date().toISOString(),
       verdict,
       summary: { pass, warn, fail },
@@ -1384,10 +1480,9 @@ export async function diagnoseAgent(
       },
       checks,
     };
-  } finally {
-    if (api) await api.disconnect().catch(() => {});
-    else if (provider) await provider.disconnect().catch(() => {});
-  }
+    setBoundedCache(agentDiagCache, cacheKey, report);
+    return report;
+  });
 }
 
 async function probePublicOffer(endpoint: string, headBlock: number): Promise<OfferProbeResult> {
@@ -1465,18 +1560,24 @@ export async function diagnoseMiner(
 ): Promise<MinerDiagnosticReport> {
   const address = validateSs58(rawAddress);
   const endpoint = rawEndpoint && rawEndpoint.trim() ? validatePublicEndpoint(rawEndpoint) : null;
+  const cacheKey = `${address}:${endpoint ?? ''}`;
+  const cached = minerDiagCache.get(cacheKey);
+  if (cached && Date.now() - cached.fetchedAt < DIAG_CACHE_TTL_MS) {
+    return cached.data;
+  }
 
-  let api: ApiPromise | null = null;
-  let provider: WsProvider | null = null;
+  return singleflight(`diagnoseMiner:${cacheKey}`, async () => {
+    const cachedAgain = minerDiagCache.get(cacheKey);
+    if (cachedAgain && Date.now() - cachedAgain.fetchedAt < DIAG_CACHE_TTL_MS) {
+      return cachedAgain.data;
+    }
 
-  try {
     const [conn, upgradeRunbook, minerTxRes] = await Promise.all([
       connectApi(13_000),
       fetchUpgradeRunbook(),
       fetchFlopscanTxs(address, 40),
     ]);
-    api = conn.api;
-    provider = conn.provider;
+    const api = conn.api;
 
     const leaseBlocks = Number(
       api.consts?.hwCalibration?.calibrationLeaseBlocks?.toString?.() ?? '2880000'
@@ -2034,7 +2135,7 @@ export async function diagnoseMiner(
     const pass = checks.filter((c) => c.status === 'PASS').length;
     const verdict = fail > 0 ? 'CRITICAL' : warn > 0 ? 'DEGRADED' : 'HEALTHY';
 
-    return {
+      const report: MinerDiagnosticReport = {
       checkedAt: new Date().toISOString(),
       verdict,
       summary: { pass, warn, fail },
@@ -2081,10 +2182,9 @@ export async function diagnoseMiner(
       upgradeRunbook,
       checks,
     };
-  } finally {
-    if (api) await api.disconnect().catch(() => {});
-    else if (provider) await provider.disconnect().catch(() => {});
-  }
+    setBoundedCache(minerDiagCache, cacheKey, report);
+    return report;
+  });
 }
 
 export async function fetchHealthyMiners(): Promise<HealthyMinersResponse> {
@@ -2092,10 +2192,11 @@ export async function fetchHealthyMiners(): Promise<HealthyMinersResponse> {
     return healthyMinersCache.data;
   }
 
-  let api: ApiPromise | null = null;
-  let provider: WsProvider | null = null;
+  return singleflight('healthyMiners', async () => {
+    if (healthyMinersCache && Date.now() - healthyMinersCache.fetchedAt < HEALTHY_MINERS_TTL_MS) {
+      return healthyMinersCache.data;
+    }
 
-  try {
     const [conn, dirRes] = await Promise.all([
       connectApi(10_000),
       fetch('https://flopmesh.com/api/miners', {
@@ -2105,8 +2206,7 @@ export async function fetchHealthyMiners(): Promise<HealthyMinersResponse> {
         .then((r) => (r.ok ? r.json() : null))
         .catch(() => null),
     ]);
-    api = conn.api;
-    provider = conn.provider;
+    const api = conn.api;
 
     const [hdr, fmRaw] = await Promise.all([
       api.rpc.chain.getHeader(),
@@ -2308,8 +2408,5 @@ export async function fetchHealthyMiners(): Promise<HealthyMinersResponse> {
     };
     healthyMinersCache = { fetchedAt: Date.now(), data };
     return data;
-  } finally {
-    if (api) await api.disconnect().catch(() => {});
-    else if (provider) await provider.disconnect().catch(() => {});
-  }
+  });
 }

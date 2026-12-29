@@ -31,7 +31,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(report, {
       headers: {
         ...CORS_HEADERS,
-        'Cache-Control': 'no-store',
+        'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=120',
       },
     });
   } catch (err: unknown) {

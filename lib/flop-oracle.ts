@@ -10,13 +10,14 @@ import {
   fetchFaucetStatus,
   formatPlancksFlop,
   recommendedTipForMultiplier,
+  singleflight,
   validateSs58,
   withTimeout,
   type FaucetStatusSummary,
   type NetworkBlockRewardsSummary,
 } from './flop-rpc';
 
-export const SERVICE_VERSION = '3.3.0';
+export const SERVICE_VERSION = '3.3.1';
 export const FLOP_TESTNET_GENESIS =
   '0x918abd58fb16306b30ef3886514cfaebffecb4de43e82b6f8ec4795c43cfd800';
 export const EPOCH_PRICE_PER_GFLOP_FLOP = 2e-8;
@@ -489,6 +490,8 @@ let tipOracleCache: { fetchedAt: number; blocks: number; data: LiveTipOracleRepo
 let modelCatalogCache: { fetchedAt: number; map: Map<string, ModelCatalogEntry> } | null = null;
 let offersCache: { fetchedAt: number; data: AggregatedOffersResponse } | null = null;
 let settlementsCache: { fetchedAt: number; blocks: number; data: RecentSettlementsResponse } | null = null;
+const pickResultCache = new Map<string, { fetchedAt: number; data: PickResponse }>();
+const walletCache = new Map<string, { fetchedAt: number; data: UnifiedWalletReport }>();
 const recentBatchedSettleMiners = new Set<string>();
 
 function percentile(sorted: number[], p: number): number {
@@ -505,10 +508,18 @@ async function scanLiveTipOracleWithApi(
   if (
     tipOracleCache &&
     tipOracleCache.blocks >= blocks &&
-    Date.now() - tipOracleCache.fetchedAt < 20_000
+    Date.now() - tipOracleCache.fetchedAt < 45_000
   ) {
     return tipOracleCache.data;
   }
+  return singleflight(`liveTips:${blocks}`, async () => {
+    if (
+      tipOracleCache &&
+      tipOracleCache.blocks >= blocks &&
+      Date.now() - tipOracleCache.fetchedAt < 45_000
+    ) {
+      return tipOracleCache.data;
+    }
 
   const [bestHdr, finHash, fmRaw] = await Promise.all([
     api.rpc.chain.getHeader(),
@@ -712,6 +723,7 @@ async function scanLiveTipOracleWithApi(
 
   tipOracleCache = { fetchedAt: Date.now(), blocks, data };
   return data;
+  });
 }
 
 export async function fetchLiveTipOracle(requestedBlocks = 8): Promise<LiveTipOracleReport> {
@@ -719,21 +731,12 @@ export async function fetchLiveTipOracle(requestedBlocks = 8): Promise<LiveTipOr
   if (
     tipOracleCache &&
     tipOracleCache.blocks >= blocks &&
-    Date.now() - tipOracleCache.fetchedAt < 20_000
+    Date.now() - tipOracleCache.fetchedAt < 45_000
   ) {
     return tipOracleCache.data;
   }
-  let api: ApiPromise | null = null;
-  let provider: any = null;
-  try {
-    const conn = await connectApi(10_000);
-    api = conn.api;
-    provider = conn.provider;
-    return await scanLiveTipOracleWithApi(api, blocks);
-  } finally {
-    if (api) await api.disconnect().catch(() => {});
-    else if (provider) await provider.disconnect().catch(() => {});
-  }
+  const conn = await connectApi(10_000);
+  return await scanLiveTipOracleWithApi(conn.api, blocks);
 }
 
 async function jsonRpcCall(url: string, method: string, params: unknown[] = [], timeoutMs = 4500): Promise<any> {
@@ -750,37 +753,46 @@ async function jsonRpcCall(url: string, method: string, params: unknown[] = [], 
 }
 
 export async function fetchFlopscanStats(): Promise<FlopscanStatsSnapshot | null> {
-  if (flopscanStatsCache && Date.now() - flopscanStatsCache.fetchedAt < 30_000) {
+  if (flopscanStatsCache && Date.now() - flopscanStatsCache.fetchedAt < 60_000) {
     return flopscanStatsCache.data;
   }
-  try {
-    const res = await fetch('https://testnet.flopscan.io/api/stats', {
-      signal: AbortSignal.timeout(4000),
-      headers: { accept: 'application/json' },
-    });
-    if (!res.ok) return flopscanStatsCache?.data ?? null;
-    const j = await res.json();
-    const data: FlopscanStatsSnapshot = {
-      latestBlockNumber: Number.isFinite(Number(j?.latestBlockNumber)) ? Number(j.latestBlockNumber) : null,
-      tps: Number.isFinite(Number(j?.tps)) ? Number(Number(j.tps).toFixed(2)) : null,
-      txVolume24h: Number.isFinite(Number(j?.txVolume24h)) ? Number(j.txVolume24h) : null,
-      avgBlockTimeMs: Number.isFinite(Number(j?.avgBlockTime)) ? Math.round(Number(j.avgBlockTime)) : null,
-      activeValidators: Number.isFinite(Number(j?.activeValidators)) ? Number(j.activeValidators) : null,
-      activeAgents: Number.isFinite(Number(j?.activeAgents)) ? Number(j.activeAgents) : null,
-      totalAccounts: Number.isFinite(Number(j?.totalAccounts)) ? Number(j.totalAccounts) : null,
-      registeredMiners: Number.isFinite(Number(j?.registeredMiners)) ? Number(j.registeredMiners) : null,
-    };
-    flopscanStatsCache = { fetchedAt: Date.now(), data };
-    return data;
-  } catch {
-    return flopscanStatsCache?.data ?? null;
-  }
+  return singleflight('flopscanStats', async () => {
+    if (flopscanStatsCache && Date.now() - flopscanStatsCache.fetchedAt < 60_000) {
+      return flopscanStatsCache.data;
+    }
+    try {
+      const res = await fetch('https://testnet.flopscan.io/api/stats', {
+        signal: AbortSignal.timeout(4000),
+        headers: { accept: 'application/json' },
+      });
+      if (!res.ok) return flopscanStatsCache?.data ?? null;
+      const j = await res.json();
+      const data: FlopscanStatsSnapshot = {
+        latestBlockNumber: Number.isFinite(Number(j?.latestBlockNumber)) ? Number(j.latestBlockNumber) : null,
+        tps: Number.isFinite(Number(j?.tps)) ? Number(Number(j.tps).toFixed(2)) : null,
+        txVolume24h: Number.isFinite(Number(j?.txVolume24h)) ? Number(j.txVolume24h) : null,
+        avgBlockTimeMs: Number.isFinite(Number(j?.avgBlockTime)) ? Math.round(Number(j.avgBlockTime)) : null,
+        activeValidators: Number.isFinite(Number(j?.activeValidators)) ? Number(j.activeValidators) : null,
+        activeAgents: Number.isFinite(Number(j?.activeAgents)) ? Number(j.activeAgents) : null,
+        totalAccounts: Number.isFinite(Number(j?.totalAccounts)) ? Number(j.totalAccounts) : null,
+        registeredMiners: Number.isFinite(Number(j?.registeredMiners)) ? Number(j.registeredMiners) : null,
+      };
+      flopscanStatsCache = { fetchedAt: Date.now(), data };
+      return data;
+    } catch {
+      return flopscanStatsCache?.data ?? null;
+    }
+  });
 }
 
 export async function fetchRpcHealth(): Promise<RpcHealthReport> {
-  if (rpcHealthCache && Date.now() - rpcHealthCache.fetchedAt < 15_000) {
+  if (rpcHealthCache && Date.now() - rpcHealthCache.fetchedAt < 45_000) {
     return rpcHealthCache.data;
   }
+  return singleflight('rpcHealth', async () => {
+    if (rpcHealthCache && Date.now() - rpcHealthCache.fetchedAt < 45_000) {
+      return rpcHealthCache.data;
+    }
 
   const [fsStats, rawNodes] = await Promise.all([
     fetchFlopscanStats(),
@@ -922,41 +934,47 @@ export async function fetchRpcHealth(): Promise<RpcHealthReport> {
   };
   rpcHealthCache = { fetchedAt: Date.now(), data };
   return data;
+  });
 }
 
 export async function fetchVoucherSupplies(api: ApiPromise): Promise<VoucherSuppliesSnapshot | null> {
-  if (voucherSuppliesCache && Date.now() - voucherSuppliesCache.fetchedAt < 60_000) {
+  if (voucherSuppliesCache && Date.now() - voucherSuppliesCache.fetchedAt < 180_000) {
     return voucherSuppliesCache.data;
   }
-  try {
-    const [aOpt, mOpt, brOpt] = await Promise.all([
-      api.query.assets.asset(AGENT_VOUCHER_ID),
-      api.query.assets.asset(MINER_INFERENCE_VOUCHER_ID),
-      api.query.assets.asset(MINER_BLOCK_REWARD_VOUCHER_ID),
-    ]);
-    const parse = (assetId: string, opt: any): VoucherPoolInfo => {
-      if (!opt || opt.isNone) return { assetId, holders: 0, supply: 0 };
-      const u = opt.unwrap();
-      return {
-        assetId,
-        holders: Number(u.accounts?.toString?.() ?? '0'),
-        supply: Number(formatPlancksFlop(String(u.supply?.toString?.() ?? '0')).toFixed(2)),
+  return singleflight('voucherSupplies', async () => {
+    if (voucherSuppliesCache && Date.now() - voucherSuppliesCache.fetchedAt < 180_000) {
+      return voucherSuppliesCache.data;
+    }
+    try {
+      const [aOpt, mOpt, brOpt] = await Promise.all([
+        api.query.assets.asset(AGENT_VOUCHER_ID),
+        api.query.assets.asset(MINER_INFERENCE_VOUCHER_ID),
+        api.query.assets.asset(MINER_BLOCK_REWARD_VOUCHER_ID),
+      ]);
+      const parse = (assetId: string, opt: any): VoucherPoolInfo => {
+        if (!opt || opt.isNone) return { assetId, holders: 0, supply: 0 };
+        const u = opt.unwrap();
+        return {
+          assetId,
+          holders: Number(u.accounts?.toString?.() ?? '0'),
+          supply: Number(formatPlancksFlop(String(u.supply?.toString?.() ?? '0')).toFixed(2)),
+        };
       };
-    };
-    const agent = parse(AGENT_VOUCHER_ID, aOpt);
-    const minerInference = parse(MINER_INFERENCE_VOUCHER_ID, mOpt);
-    const minerBlockReward = parse(MINER_BLOCK_REWARD_VOUCHER_ID, brOpt);
-    const data: VoucherSuppliesSnapshot = {
-      agent,
-      minerInference,
-      minerBlockReward,
-      combinedSupply: Number((agent.supply + minerInference.supply + minerBlockReward.supply).toFixed(2)),
-    };
-    voucherSuppliesCache = { fetchedAt: Date.now(), data };
-    return data;
-  } catch {
-    return voucherSuppliesCache?.data ?? null;
-  }
+      const agent = parse(AGENT_VOUCHER_ID, aOpt);
+      const minerInference = parse(MINER_INFERENCE_VOUCHER_ID, mOpt);
+      const minerBlockReward = parse(MINER_BLOCK_REWARD_VOUCHER_ID, brOpt);
+      const data: VoucherSuppliesSnapshot = {
+        agent,
+        minerInference,
+        minerBlockReward,
+        combinedSupply: Number((agent.supply + minerInference.supply + minerBlockReward.supply).toFixed(2)),
+      };
+      voucherSuppliesCache = { fetchedAt: Date.now(), data };
+      return data;
+    } catch {
+      return voucherSuppliesCache?.data ?? null;
+    }
+  });
 }
 
 export async function fetchModelCatalog(api: ApiPromise): Promise<Map<string, ModelCatalogEntry>> {
@@ -1000,20 +1018,20 @@ export async function fetchModelCatalog(api: ApiPromise): Promise<Map<string, Mo
 }
 
 export async function fetchNetworkOracle(): Promise<NetworkOracleReport> {
-  if (oracleCache && Date.now() - oracleCache.fetchedAt < 20_000) {
+  if (oracleCache && Date.now() - oracleCache.fetchedAt < 45_000) {
     return oracleCache.data;
   }
-  let api: ApiPromise | null = null;
-  let provider: any = null;
-  try {
+  return singleflight('networkOracle', async () => {
+    if (oracleCache && Date.now() - oracleCache.fetchedAt < 45_000) {
+      return oracleCache.data;
+    }
     const [conn, rpcHealth, faucet, fsStats] = await Promise.all([
       connectApi(10_000),
       fetchRpcHealth(),
       fetchFaucetStatus(),
       fetchFlopscanStats(),
     ]);
-    api = conn.api;
-    provider = conn.provider;
+    const api = conn.api;
 
     const [hdr, finHash, fmRaw] = await Promise.all([
       api.rpc.chain.getHeader(),
@@ -1115,20 +1133,18 @@ export async function fetchNetworkOracle(): Promise<NetworkOracleReport> {
     };
     oracleCache = { fetchedAt: Date.now(), data };
     return data;
-  } finally {
-    if (api) await api.disconnect().catch(() => {});
-    else if (provider) await provider.disconnect().catch(() => {});
-  }
+  });
 }
 
 export async function fetchAggregatedSessionOffers(): Promise<AggregatedOffersResponse> {
-  if (offersCache && Date.now() - offersCache.fetchedAt < 20_000) {
+  if (offersCache && Date.now() - offersCache.fetchedAt < 45_000) {
     return offersCache.data;
   }
 
-  let api: ApiPromise | null = null;
-  let provider: any = null;
-  try {
+  return singleflight('sessionOffers', async () => {
+    if (offersCache && Date.now() - offersCache.fetchedAt < 45_000) {
+      return offersCache.data;
+    }
     const [conn, dirRes, ...srcResults] = await Promise.all([
       connectApi(10_000),
       fetch('https://flopmesh.com/api/miners', {
@@ -1153,8 +1169,7 @@ export async function fetchAggregatedSessionOffers(): Promise<AggregatedOffersRe
       }),
     ]);
 
-    api = conn.api;
-    provider = conn.provider;
+    const api = conn.api;
 
     const [hdr, fmRaw, catalog] = await Promise.all([
       api.rpc.chain.getHeader(),
@@ -1289,10 +1304,7 @@ export async function fetchAggregatedSessionOffers(): Promise<AggregatedOffersRe
     };
     offersCache = { fetchedAt: Date.now(), data };
     return data;
-  } finally {
-    if (api) await api.disconnect().catch(() => {});
-    else if (provider) await provider.disconnect().catch(() => {});
-  }
+  });
 }
 
 function modelSizeBonus(slug: string | null): number {
@@ -1314,7 +1326,6 @@ export async function pickBestMiners(params: {
   avoidBatchedSettle?: boolean;
   limit?: number;
 }): Promise<PickResponse> {
-  const agg = await fetchAggregatedSessionOffers();
   const modelQuery = params.model?.trim().toLowerCase() || null;
   const broker = Boolean(params.broker);
   const avoidBatchedSettle = Boolean(params.avoidBatchedSettle);
@@ -1329,6 +1340,20 @@ export async function pickBestMiners(params: {
   );
   const skipTimeouts = params.skipTimeouts !== false;
   const limit = Math.max(1, Math.min(25, Number(params.limit ?? 5) || 5));
+
+  const filterKey = `${modelQuery ?? ''}|${maxFlop ?? ''}|${minTurns}|${minDuration}|${skipTimeouts ? 1 : 0}|${broker ? 1 : 0}|${avoidBatchedSettle ? 1 : 0}|${limit}`;
+  const cachedPick = pickResultCache.get(filterKey);
+  if (cachedPick && Date.now() - cachedPick.fetchedAt < 45_000) {
+    return cachedPick.data;
+  }
+
+  return singleflight(`pick:${filterKey}`, async () => {
+    const cachedAgain = pickResultCache.get(filterKey);
+    if (cachedAgain && Date.now() - cachedAgain.fetchedAt < 45_000) {
+      return cachedAgain.data;
+    }
+
+    const agg = await fetchAggregatedSessionOffers();
 
   const feeMult = agg.meta.feeMultiplier;
   const recommendedTipFlop = agg.meta.recommendedTipFlop;
@@ -1385,12 +1410,9 @@ export async function pickBestMiners(params: {
   const probeSet = matching.slice(0, Math.min(18, Math.max(limit * 3, 12)));
 
   if (probeSet.length > 0) {
-    let api: ApiPromise | null = null;
-    let provider: any = null;
     try {
       const conn = await connectApi(7_000);
-      api = conn.api;
-      provider = conn.provider;
+      const api = conn.api;
       const pIdxRaw = api.query?.blockRewards?.periodIndex
         ? await withTimeout(api.query.blockRewards.periodIndex(), 3_000, null)
         : null;
@@ -1467,9 +1489,6 @@ export async function pickBestMiners(params: {
       );
     } catch {
       // Non-fatal: fall back to directory metrics
-    } finally {
-      if (api) await api.disconnect().catch(() => {});
-      else if (provider) await provider.disconnect().catch(() => {});
     }
   }
 
@@ -1569,7 +1588,7 @@ export async function pickBestMiners(params: {
   const picks = scored.slice(0, limit).map((item, idx) => ({ ...item, rank: idx + 1 }));
   const liveUntippedPct = tipOracleCache?.data?.untippedInclusionPct;
 
-  return {
+  const result: PickResponse = {
     checkedAt: new Date().toISOString(),
     headBlock,
     feeMultiplier: feeMult,
@@ -1601,6 +1620,13 @@ export async function pickBestMiners(params: {
     skippedBatchedSettleCount,
     totalMatching: scored.length,
   };
+  if (pickResultCache.size >= 64) {
+    const firstKey = pickResultCache.keys().next().value;
+    if (firstKey !== undefined) pickResultCache.delete(firstKey);
+  }
+  pickResultCache.set(filterKey, { fetchedAt: Date.now(), data: result });
+  return result;
+  });
 }
 
 export async function fetchRecentSettlements(requestedBlocks = 10): Promise<RecentSettlementsResponse> {
@@ -1608,17 +1634,21 @@ export async function fetchRecentSettlements(requestedBlocks = 10): Promise<Rece
   if (
     settlementsCache &&
     settlementsCache.blocks >= blocks &&
-    Date.now() - settlementsCache.fetchedAt < 30_000
+    Date.now() - settlementsCache.fetchedAt < 60_000
   ) {
     return settlementsCache.data;
   }
 
-  let api: ApiPromise | null = null;
-  let provider: any = null;
-  try {
+  return singleflight(`settlements:${blocks}`, async () => {
+    if (
+      settlementsCache &&
+      settlementsCache.blocks >= blocks &&
+      Date.now() - settlementsCache.fetchedAt < 60_000
+    ) {
+      return settlementsCache.data;
+    }
     const conn = await connectApi(10_000);
-    api = conn.api;
-    provider = conn.provider;
+    const api = conn.api;
 
     const [finHash, fmRaw] = await Promise.all([
       api.rpc.chain.getFinalizedHead(),
@@ -1845,10 +1875,7 @@ export async function fetchRecentSettlements(requestedBlocks = 10): Promise<Rece
 
     settlementsCache = { fetchedAt: Date.now(), blocks, data };
     return data;
-  } finally {
-    if (api) await api.disconnect().catch(() => {});
-    else if (provider) await provider.disconnect().catch(() => {});
-  }
+  });
 }
 
 export async function fetchUnifiedWallet(
@@ -1856,12 +1883,18 @@ export async function fetchUnifiedWallet(
   includeDetails = true
 ): Promise<UnifiedWalletReport> {
   const address = validateSs58(rawAddress);
-  let api: ApiPromise | null = null;
-  let provider: any = null;
-  try {
+  const wKey = `${address}:${includeDetails ? 1 : 0}`;
+  const cached = walletCache.get(wKey);
+  if (cached && Date.now() - cached.fetchedAt < 30_000) {
+    return cached.data;
+  }
+  return singleflight(`wallet:${wKey}`, async () => {
+    const cachedAgain = walletCache.get(wKey);
+    if (cachedAgain && Date.now() - cachedAgain.fetchedAt < 30_000) {
+      return cachedAgain.data;
+    }
     const conn = await connectApi(10_000);
-    api = conn.api;
-    provider = conn.provider;
+    const api = conn.api;
 
     const [hdr, fmRaw, accRaw, aBalOpt, mBalOpt, brBalOpt, supplies, capOpt, probeOpt] = await Promise.all([
       api.rpc.chain.getHeader(),
@@ -1904,11 +1937,6 @@ export async function fetchUnifiedWallet(
     const isMiner = Boolean((capOpt as any)?.isSome || mBal > 0 || brBal > 0);
     const isProbedMiner = Boolean(probeOpt && (probeOpt as any)?.isSome);
 
-    // Release connection before calling full diagnostics (which manage their own pooled WS)
-    await api.disconnect().catch(() => {});
-    api = null;
-    provider = null;
-
     let minerSummary: UnifiedWalletReport['minerSummary'] = null;
     let agentSummary: UnifiedWalletReport['agentSummary'] = null;
 
@@ -1945,7 +1973,7 @@ export async function fetchUnifiedWallet(
       }
     }
 
-    return {
+    const report: UnifiedWalletReport = {
       checkedAt: new Date().toISOString(),
       address,
       headBlock,
@@ -1993,8 +2021,11 @@ export async function fetchUnifiedWallet(
         agentRescueUrl: `https://flop-miner-doctor.vercel.app/?tab=agent&agent=${address}`,
       },
     };
-  } finally {
-    if (api) await api.disconnect().catch(() => {});
-    else if (provider) await provider.disconnect().catch(() => {});
-  }
+    if (walletCache.size >= 200) {
+      const firstKey = walletCache.keys().next().value;
+      if (firstKey !== undefined) walletCache.delete(firstKey);
+    }
+    walletCache.set(wKey, { fetchedAt: Date.now(), data: report });
+    return report;
+  });
 }

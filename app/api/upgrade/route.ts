@@ -11,7 +11,7 @@ export async function GET() {
     return NextResponse.json(runbook, {
       status: 200,
       headers: {
-        'Cache-Control': 'no-store',
+        'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=900',
         'Access-Control-Allow-Origin': '*',
       },
     });

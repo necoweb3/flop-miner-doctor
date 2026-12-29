@@ -136,7 +136,7 @@ export async function GET() {
       headers: {
         ...CORS_HEADERS,
         'Content-Type': 'text/markdown; charset=utf-8',
-        'Cache-Control': 'public, s-maxage=20, stale-while-revalidate=60',
+        'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=240',
       },
     });
   } catch (err: unknown) {
