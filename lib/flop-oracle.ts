@@ -12,14 +12,16 @@ import {
   fetchLiveBlockCadence,
   formatPlancksFlop,
   recommendedTipForMultiplier,
+  resetSharedApi,
   singleflight,
   validateSs58,
+  withRpcTimeout,
   withTimeout,
   type FaucetStatusSummary,
   type NetworkBlockRewardsSummary,
 } from './flop-rpc';
 
-export const SERVICE_VERSION = '3.5.0';
+export const SERVICE_VERSION = '3.5.1';
 export const FLOP_TESTNET_GENESIS =
   '0x918abd58fb16306b30ef3886514cfaebffecb4de43e82b6f8ec4795c43cfd800';
 export const EPOCH_PRICE_PER_GFLOP_FLOP = 2e-8;
@@ -538,11 +540,11 @@ let endpointAdsCache: {
 let settlementsCache: { fetchedAt: number; blocks: number; data: RecentSettlementsResponse } | null = null;
 
 async function fetchEndpointAdsMap() {
-  if (endpointAdsCache && Date.now() - endpointAdsCache.fetchedAt < 90_000) {
+  if (endpointAdsCache && Date.now() - endpointAdsCache.fetchedAt < 180_000) {
     return endpointAdsCache.map;
   }
   return singleflight('endpointAdsMap', async () => {
-    if (endpointAdsCache && Date.now() - endpointAdsCache.fetchedAt < 90_000) {
+    if (endpointAdsCache && Date.now() - endpointAdsCache.fetchedAt < 180_000) {
       return endpointAdsCache.map;
     }
     const map = new Map<string, {
@@ -591,6 +593,7 @@ async function fetchEndpointAdsMap() {
   });
 }
 const offerLeaseMap = new Map<string, number>();
+let offerLeaseCursor = 0;
 const pickResultCache = new Map<string, { fetchedAt: number; data: PickResponse }>();
 const walletCache = new Map<string, { fetchedAt: number; data: UnifiedWalletReport }>();
 const recentBatchedSettleMiners = new Set<string>();
@@ -721,21 +724,42 @@ export function applyOfferLease(
     else unleased.push(r);
   }
 
-  // Spread buyers across unleased offers first; if pool exhausted, fall back to soonest-expiring leases
-  const candidatePool =
-    unleased.length > 0
-      ? unleased
-      : leasedFallback.sort((a, b) => a.exp - b.exp).map((x) => x.row);
+  // Spread buyers across unleased offers first; rotate tied cheapest unleased offers (#4641 anti-collision)
+  // and only lease the top 3 returned offers so one page fetch never exhausts the entire 100-offer pool.
+  let candidatePool: NormalizedOfferRow[];
+  if (unleased.length > 0) {
+    const baseEscrow = unleased[0].minEscrowFlop;
+    let tiedCount = 1;
+    while (
+      tiedCount < unleased.length &&
+      Math.abs(unleased[tiedCount].minEscrowFlop - baseEscrow) <= 0.01
+    ) {
+      tiedCount += 1;
+    }
+    if (tiedCount > 1) {
+      const shift = offerLeaseCursor++ % tiedCount;
+      candidatePool = [
+        ...unleased.slice(shift, tiedCount),
+        ...unleased.slice(0, shift),
+        ...unleased.slice(tiedCount),
+      ];
+    } else {
+      candidatePool = unleased;
+    }
+  } else {
+    candidatePool = leasedFallback.sort((a, b) => a.exp - b.exp).map((x) => x.row);
+  }
 
   const page = candidatePool.slice(offset, offset + limit);
   const expiresAt = now + leaseMs;
-  for (const r of page) {
-    offerLeaseMap.set(offerKey(r), expiresAt);
+  const leaseHeadCount = Math.min(3, page.length);
+  for (let i = 0; i < leaseHeadCount; i++) {
+    offerLeaseMap.set(offerKey(page[i]), expiresAt);
   }
 
   return {
     page,
-    leasedCount: page.length,
+    leasedCount: leaseHeadCount,
     skippedLeasedCount: leasedFallback.length,
   };
 }
@@ -986,8 +1010,14 @@ export async function fetchLiveTipOracle(requestedBlocks = 8): Promise<LiveTipOr
   ) {
     return tipOracleCache.data;
   }
-  const conn = await connectApi(10_000);
-  return await scanLiveTipOracleWithApi(conn.api, blocks);
+  try {
+    const conn = await connectApi(10_000);
+    return await scanLiveTipOracleWithApi(conn.api, blocks);
+  } catch (err) {
+    resetSharedApi();
+    if (tipOracleCache) return tipOracleCache.data;
+    throw err;
+  }
 }
 
 async function jsonRpcCall(url: string, method: string, params: unknown[] = [], timeoutMs = 4500): Promise<any> {
@@ -1276,6 +1306,7 @@ export async function fetchNetworkOracle(): Promise<NetworkOracleReport> {
     if (oracleCache && Date.now() - oracleCache.fetchedAt < 45_000) {
       return oracleCache.data;
     }
+    try {
     const [conn, rpcHealth, faucet, fsStats] = await Promise.all([
       connectApi(10_000),
       fetchRpcHealth(),
@@ -1284,11 +1315,15 @@ export async function fetchNetworkOracle(): Promise<NetworkOracleReport> {
     ]);
     const api = conn.api;
 
-    const [hdr, finHash, fmRaw] = await Promise.all([
-      api.rpc.chain.getHeader(),
-      api.rpc.chain.getFinalizedHead().catch(() => null),
-      api.query.transactionPayment.nextFeeMultiplier(),
-    ]);
+    const [hdr, finHash, fmRaw] = await withRpcTimeout(
+      Promise.all([
+        api.rpc.chain.getHeader(),
+        api.rpc.chain.getFinalizedHead().catch(() => null),
+        api.query.transactionPayment.nextFeeMultiplier(),
+      ]),
+      7_000,
+      'networkOracle header'
+    );
     const head = hdr.number.toNumber();
     const finHdr = finHash ? await api.rpc.chain.getHeader(finHash).catch(() => null) : null;
     const finalizedHead = finHdr ? finHdr.number.toNumber() : null;
@@ -1403,6 +1438,11 @@ export async function fetchNetworkOracle(): Promise<NetworkOracleReport> {
     };
     oracleCache = { fetchedAt: Date.now(), data };
     return data;
+    } catch (err) {
+      resetSharedApi();
+      if (oracleCache) return oracleCache.data;
+      throw err;
+    }
   });
 }
 
@@ -1415,6 +1455,7 @@ export async function fetchAggregatedSessionOffers(): Promise<AggregatedOffersRe
     if (offersCache && Date.now() - offersCache.fetchedAt < 45_000) {
       return offersCache.data;
     }
+    try {
     const [conn, dirMap, ...srcResults] = await Promise.all([
       connectApi(10_000),
       fetchEndpointAdsMap(),
@@ -1436,11 +1477,15 @@ export async function fetchAggregatedSessionOffers(): Promise<AggregatedOffersRe
 
     const api = conn.api;
 
-    const [hdr, fmRaw, catalog] = await Promise.all([
-      api.rpc.chain.getHeader(),
-      api.query.transactionPayment.nextFeeMultiplier(),
-      withTimeout(fetchModelCatalog(api), 6_000, new Map<string, ModelCatalogEntry>()),
-    ]);
+    const [hdr, fmRaw, catalog] = await withRpcTimeout(
+      Promise.all([
+        api.rpc.chain.getHeader(),
+        api.query.transactionPayment.nextFeeMultiplier(),
+        withTimeout(fetchModelCatalog(api), 6_000, new Map<string, ModelCatalogEntry>()),
+      ]),
+      8_000,
+      'sessionOffers header'
+    );
     const headBlock = hdr.number.toNumber();
     const feeMultiplier = Number((Number(BigInt(fmRaw.toString())) / 1e18).toFixed(2));
     const recommendedTipFlop = recommendedTipForMultiplier(feeMultiplier);
@@ -1571,6 +1616,11 @@ export async function fetchAggregatedSessionOffers(): Promise<AggregatedOffersRe
     };
     offersCache = { fetchedAt: Date.now(), data, leasePool };
     return data;
+    } catch (err) {
+      resetSharedApi();
+      if (offersCache) return offersCache.data;
+      throw err;
+    }
   });
 }
 
@@ -1837,7 +1887,14 @@ export async function pickBestMiners(params: {
       const maxVouchersPerFlop = Number((maxPossibleVouchers / Math.max(0.01, estTotalCostFlop)).toFixed(4));
 
       const usesBatchedFallback = recentBatchedSettleMiners.has(r.offer.miner);
-      const reliability: RelInfo = relMap.get(r.offer.miner) ?? {
+      const rawFacts = r.onChainFacts as Record<string, any> | null | undefined;
+      const factsBlacklisted = rawFacts?.blacklisted === true || rawFacts?.active === false;
+      const factsRel = rawFacts?.reliability as Record<string, any> | undefined;
+      const histSettled = Number(factsRel?.settledCount ?? 0);
+      const histTimeouts = Number(factsRel?.timeoutCount ?? 0);
+      const histFailedAcks = Number(factsRel?.lastFailedAcks ?? 0);
+
+      const baseRel: RelInfo = relMap.get(r.offer.miner) ?? {
         onChainReservations: 0,
         expiredZombies: 0,
         zombieRatioPct: 0,
@@ -1848,15 +1905,20 @@ export async function pickBestMiners(params: {
         recentSettled: recentSettledByMiner.get(r.offer.miner) ?? 0,
         usesBatchedSettle: usesBatchedFallback,
         sdk0190SettleCompat: usesBatchedFallback ? 'BATCHED_SETTLE_RISK_3583' : 'SAFE',
-        status: 'CLEAN',
+        status: histSettled >= 10 && !factsBlacklisted ? 'PROVEN' : 'CLEAN',
       };
+      const reliability: RelInfo = factsBlacklisted
+        ? { ...baseRel, status: 'TIMEOUT_RISK' }
+        : baseRel;
 
       let score = baseHeuristic(r);
 
-      // On-chain reliability, timeout, answered-turn (#4603) & big-session ceiling weighting
+      // On-chain reliability, timeout, answered-turn (#4603), mailbox onChainFacts & big-session ceiling weighting
       if (reliability.status === 'PROVEN' && reliability.expiredZombies === 0) score += 14;
       if (reliability.recentSettled > 0) score += 6;
       if (reliability.answeredActive > 0 && reliability.zeroWorkStalled === 0) score += 6;
+      if (histSettled >= 100 && histFailedAcks === 0) score += 5;
+      if (histTimeouts > Math.max(20, histSettled * 2) && histFailedAcks >= 25) score -= 12;
       if (bigSessionReady) score += 12;
       if (channelCeilingGn !== null && channelCeilingGn < 5_000_000) score -= 10;
       if (reliability.expiredZombies > 0) score -= reliability.expiredZombies * 18;
@@ -2003,13 +2065,18 @@ export async function fetchRecentSettlements(requestedBlocks = 10): Promise<Rece
     ) {
       return settlementsCache.data;
     }
+    try {
     const conn = await connectApi(10_000);
     const api = conn.api;
 
-    const [finHash, fmRaw] = await Promise.all([
-      api.rpc.chain.getFinalizedHead(),
-      api.query.transactionPayment.nextFeeMultiplier(),
-    ]);
+    const [finHash, fmRaw] = await withRpcTimeout(
+      Promise.all([
+        api.rpc.chain.getFinalizedHead(),
+        api.query.transactionPayment.nextFeeMultiplier(),
+      ]),
+      7_000,
+      'settlements header'
+    );
     const finHdr = await api.rpc.chain.getHeader(finHash);
     const toBlock = finHdr.number.toNumber();
     const fromBlock = Math.max(1, toBlock - blocks + 1);
@@ -2231,6 +2298,11 @@ export async function fetchRecentSettlements(requestedBlocks = 10): Promise<Rece
 
     settlementsCache = { fetchedAt: Date.now(), blocks, data };
     return data;
+    } catch (err) {
+      resetSharedApi();
+      if (settlementsCache) return settlementsCache.data;
+      throw err;
+    }
   });
 }
 

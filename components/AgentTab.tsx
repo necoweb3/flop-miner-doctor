@@ -453,6 +453,11 @@ export function AgentTab({
                   </span>
                 </div>
               </div>
+              {sg.preGrantOpenTrapNote && (
+                <div className="notice-warn" style={{ fontSize: '12px' }}>
+                  {sg.preGrantOpenTrapNote}
+                </div>
+              )}
             </section>
           )}
 
@@ -487,10 +492,18 @@ export function AgentTab({
                         <td className="mono" title={ch.channelId}>{shortHex(ch.channelId)}</td>
                         <td className="mono">{ch.state}</td>
                         <td className="mono">{ch.escrowFlop.toFixed(3)} FLOP</td>
-                        <td className="mono" style={{ color: 'var(--text-2)' }}>
+                        <td
+                          className="mono"
+                          style={{ color: 'var(--text-2)' }}
+                          title={
+                            ch.estFeeFlop !== null
+                              ? `Base fee ${ch.estFeeFlop.toFixed(3)} + tip ${(ch.estTipFlop ?? 0).toFixed(3)} = ${(ch.estTotalReclaimFeeFlop ?? ch.estFeeFlop).toFixed(3)} FLOP`
+                              : undefined
+                          }
+                        >
                           {ch.estFeeFlop !== null
-                            ? `${ch.estFeeFlop.toFixed(3)} / ${ch.netProfitFlop !== null && ch.netProfitFlop >= 0 ? '+' : ''}${ch.netProfitFlop?.toFixed(3)}`
-                            : '—'}
+                            ? `${(ch.estTotalReclaimFeeFlop ?? ch.estFeeFlop).toFixed(3)} / ${ch.netProfitFlop !== null && ch.netProfitFlop >= 0 ? '+' : ''}${ch.netProfitFlop?.toFixed(3)}`
+                            : '-'}
                         </td>
                         <td>
                           <span

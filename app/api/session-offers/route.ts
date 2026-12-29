@@ -35,6 +35,8 @@ export async function GET(req: NextRequest) {
     const routableOnly = sp.get('routable') !== 'false';
     const leaseRaw = (sp.get('lease') ?? '').trim().toLowerCase();
     const leaseRequested = leaseRaw === '1' || leaseRaw === 'true';
+    const includeFactsRaw = (sp.get('includeFacts') ?? '').trim().toLowerCase();
+    const includeFacts = includeFactsRaw === '1' || includeFactsRaw === 'true';
     const limitRaw = sp.get('limit');
     const limit = limitRaw ? Math.max(1, Math.min(200, Number(limitRaw) || 100)) : 100;
     const offsetRaw = sp.get('offset');
@@ -87,6 +89,35 @@ export async function GET(req: NextRequest) {
     }
     const hasMore = offset + page.length < total;
 
+    // Omit heavy mailbox onChainFacts blob & null optional metadata by default (~20-55% Fast Data Transfer savings);
+    // pass ?includeFacts=1 to include raw onChainFacts. Preserves all SDK / Broker / bot fields verbatim.
+    const serializedPage = includeFacts
+      ? page
+      : page.map((row) => {
+          const out: Record<string, unknown> = {
+            offer: row.offer,
+            minerSignature: row.minerSignature,
+            endpoint: row.endpoint,
+            venue: row.venue,
+            model_slug: row.model_slug,
+            routable: row.routable,
+            source: row.source,
+            minEscrowFlop: row.minEscrowFlop,
+            maxTurns: row.maxTurns,
+            maxDurationBlocks: row.maxDurationBlocks,
+            expiryBlock: row.expiryBlock,
+            expiryDeltaBlocks: row.expiryDeltaBlocks,
+          };
+          if (row.venueVerified !== undefined) out.venueVerified = row.venueVerified;
+          if (row.publishedAt) out.publishedAt = row.publishedAt;
+          if (row.operator) out.operator = row.operator;
+          if (row.poolName) out.poolName = row.poolName;
+          if (row.capacity_free_slots !== null) out.capacity_free_slots = row.capacity_free_slots;
+          if (row.latencyMs !== null) out.latencyMs = row.latencyMs;
+          if (row.capGflopsPerSec !== null) out.capGflopsPerSec = row.capGflopsPerSec;
+          return out;
+        });
+
     const responseHeaders: Record<string, string> = {
       ...CORS_HEADERS,
       ...(leaseRequested
@@ -96,13 +127,13 @@ export async function GET(req: NextRequest) {
             'X-Flop-Offer-Lease-Ms': String(LEASE_MS),
           }
         : {
-            'Cache-Control': 'public, s-maxage=45, stale-while-revalidate=180',
+            'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=240',
           }),
     };
 
     return NextResponse.json(
       {
-        data: page,
+        data: serializedPage,
         pagination: {
           total,
           limit,

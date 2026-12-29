@@ -91,7 +91,7 @@ export function buildMinerAiPrompt(r: MinerDiagnosticReport): string {
     .filter((c) => c.status !== 'PASS')
     .map(
       (c) =>
-        `- [${c.status}] ${c.title}: ${c.value} — ${c.detail}${c.remediation ? ` | Fix: ${c.remediation}` : ''}`
+        `- [${c.status}] ${c.title}: ${c.value} (${c.detail})${c.remediation ? ` | Fix: ${c.remediation}` : ''}`
     );
   const zombies = r.miner.reservations.slots
     .filter((s) => s.isExpired)
@@ -132,7 +132,7 @@ export function buildAgentAiPrompt(a: AgentDiagnosticReport): string {
   );
   const findings = a.checks
     .filter((c) => c.status !== 'PASS')
-    .map((c) => `- [${c.status}] ${c.title}: ${c.value} — ${c.remediation || c.detail}`);
+    .map((c) => `- [${c.status}] ${c.title}: ${c.value} (${c.remediation || c.detail})`);
   return [
     `Help me inspect and safely rescue my FLOP Network Testnet agent wallet (${a.agent.address}) without losing FLOP to recovery gas.`,
     `Live snapshot from flop-miner-doctor (block #${a.network.headBlock}, runtime ${a.network.specVersion}, gas ${a.network.feeMultiplier}x, verdict=${a.verdict}):`,
@@ -160,7 +160,7 @@ export function buildUpgradeAiPrompt(rb: UpgradeRunbook): string {
     `- miner-worker: v${rb.components.minerWorker.latest} (${rb.components.minerWorker.image})`,
     `- miner-vllm-toploc: v${rb.components.minerVllmToploc.latest} (${rb.components.minerVllmToploc.image})`,
     `\nCritical rules to verify BEFORE touching anything:`,
-    ...rb.keyRules.map((rule, i) => `${i + 1}) [${rule.severity}] ${rule.title} — ${rule.detail}`),
+    ...rb.keyRules.map((rule, i) => `${i + 1}) [${rule.severity}] ${rule.title}: ${rule.detail}`),
     `\nStart by running the zero-dependency pre-flight check on my server (read-only):`,
     rb.preFlightCli,
   ].join('\n');

@@ -464,7 +464,7 @@ export function DiagnosticConsole() {
 
         <footer className="footer">
           <div className="footer-left">
-            <span className="mono">flop-miner-doctor v3.5.0</span>
+            <span className="mono">flop-miner-doctor v3.5.1</span>
             <span className="sep">·</span>
             <span>MIT License · Unofficial FLOP Testnet Oracle &amp; Diagnostics</span>
           </div>

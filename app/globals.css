@@ -631,6 +631,10 @@ input:focus-visible {
   overflow: hidden;
 }
 
+.control-strip-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
 .control-item {
   display: flex;
   align-items: center;
@@ -672,6 +676,10 @@ input:focus-visible {
   color: var(--warn);
 }
 
+.control-v.c-fail {
+  color: var(--fail-text);
+}
+
 .control-sub {
   color: var(--text-2);
   overflow: hidden;
@@ -690,6 +698,9 @@ input:focus-visible {
 }
 .dot-warn {
   background: var(--warn);
+}
+.dot-fail {
+  background: var(--fail);
 }
 
 /* Form Controls */
@@ -1609,8 +1620,16 @@ input:focus-visible {
   }
   .overview-grid,
   .metric-strip,
-  .calc-results-4 {
+  .calc-results-4,
+  .control-strip-4 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .control-strip-4 .control-item:nth-child(2) {
+    border-right: none;
+  }
+  .control-strip-4 .control-item:nth-child(1),
+  .control-strip-4 .control-item:nth-child(2) {
+    border-bottom: 1px solid var(--border);
   }
   .metric-cell:nth-child(2) {
     border-right: none;
@@ -1658,7 +1677,11 @@ input:focus-visible {
   .control-strip {
     grid-template-columns: 1fr;
   }
-  .control-item {
+  .control-strip-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.control-item {
     border-right: none;
     border-bottom: 1px solid var(--border);
   }

@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react';
 import { ArrowUpRight, Check, Copy, RefreshCw } from 'lucide-react';
 import type {
   LiveTipOracleReport,
-  NetworkOracleReport,
   RecentSettlementsResponse,
   RpcHealthReport,
 } from '@/lib/flop-oracle';
@@ -15,33 +14,33 @@ type SnippetKey = 'oracle' | 'indexer' | 'mcp' | 'preflight' | 'fix' | 'systemd'
 const SNIPPETS: Record<SnippetKey, { label: string; desc: string; code: string }> = {
   oracle: {
     label: 'Oracle & Live Tips',
-    desc: '1-call FLOP Network Oracle, Live Block Tip Oracle, AI Markdown Briefing (/summary.md), and smart 4-indexer /pick router.',
-    code: `# 1-call edge-cached Network Oracle (gas, live tips, faucet, 3-pool vouchers, fastest + archive RPC)
+    desc: '1-call FLOP Network Oracle, Live Block Tip & Mempool Radar, AI Briefing (/summary.md), and 5-source /pick router.',
+    code: `# 1-call edge-cached Network Oracle (gas, live tips, mempool radar, faucet, 3-pool vouchers, archive RPC)
 curl -sS "https://flop-miner-doctor.vercel.app/api/v1/oracle" | jq .
 
-# Zero-parse AI Markdown Briefing (chain, live tips, archive RPC, faucet, vouchers, top 5 picks)
+# Zero-parse AI Markdown Briefing (chain, live tips, mempool radar, archive RPC, vouchers, top 5 picks)
 curl -sS "https://flop-miner-doctor.vercel.app/summary.md"
 
-# Live finalized-block Tip & Inclusion Oracle (per-call minTip, p50, untipped %, batched settle %)
+# Live finalized-block Tip, Mortal Era & Mempool Spam Radar (#4398 / #4401 / #4621)
 curl -sS "https://flop-miner-doctor.vercel.app/api/v1/tips?blocks=8" | jq .
 
-# Zero-jq 1-line runnable pick command across 4 indexers (hayesfloptribe 2-page + flopmesh + chaindeai + gridnode)
-curl -fsS "https://flop-miner-doctor.vercel.app/api/v1/pick?model=14b&maxFlop=2.5&format=cmd"`,
+# Big-Session <=15-turn router (<=1.5 FLOP, >=15 turns, >=10M effective G_n) + exclusive POST /session/offer
+curl -fsS "https://flop-miner-doctor.vercel.app/api/v1/pick?model=14b&bigSession=true&format=direct-offer"`,
   },
   indexer: {
     label: 'Broker & Indexer',
-    desc: 'Drop-in FLOP_INDEXER_URL meta-aggregator (350+ routable offers across 4 feeds, 30-block margin #4566, full Testnet Broker 0.1.882 pagination).',
-    code: `# Drop-in FLOP_INDEXER_URL for official flop CLI, @flop-labs/sdk, and Testnet Broker 0.1.882
+    desc: 'Drop-in FLOP_INDEXER_URL meta-aggregator (5 sources + 2,500+ directory, SDK 0.19.1 ?lease=1 anti-collision #4641, Broker 0.1.882 pagination).',
+    code: `# Drop-in FLOP_INDEXER_URL for official flop CLI, @flop-labs/sdk@0.19.1, and Testnet Broker 0.1.882
 export FLOP_INDEXER_URL=https://flop-miner-doctor.vercel.app
 
-# Official Testnet Broker 0.1.882: 1-line static-miner.mjs admit command (<=10 FLOP, 30-block margin)
+# SDK 0.19.1 ?lease=1 anti-collision pool (30s X-Flop-Offer-Lease + tied-escrow rotation #4641)
+curl -sS "https://flop-miner-doctor.vercel.app/api/session-offers?model=14b&maxEscrow=1.5&lease=1&limit=20" | jq '{pagination, meta}'
+
+# Official Testnet Broker 0.1.882: 1-line static-miner.mjs admit command (<=10 FLOP, 30-block margin #4566)
 curl -fsS "https://flop-miner-doctor.vercel.app/api/v1/pick?model=14b&broker=true&format=broker-sh"
 
 # Stock @flop-labs/sdk@0.19.0 safety: skip utility.forceBatch settlers (#3583)
-curl -sS "https://flop-miner-doctor.vercel.app/api/v1/pick?model=14b&maxFlop=4&avoidBatchedSettle=true" | jq .recommended
-
-# Paginated canonical signed offers (minExpiry, offset, precision, modelHash supported)
-curl -sS "https://flop-miner-doctor.vercel.app/api/session-offers?model=14b&maxEscrow=2.5&limit=20&offset=0" | jq '{pagination, meta}'`,
+curl -sS "https://flop-miner-doctor.vercel.app/api/v1/pick?model=14b&maxFlop=2.5&avoidBatchedSettle=true" | jq .recommended`,
   },
   mcp: {
     label: '11-Tool MCP & Skill',
@@ -68,15 +67,15 @@ npx skills add necoweb3/flop-miner-doctor`,
   },
   preflight: {
     label: 'CLI v3.5 & Probe',
-    desc: 'Zero-dependency Node.js 18+ CLI for live tips, oracle, Markdown summary, archive RPC health, smart picker, and GPU probe pre-flight.',
+    desc: 'Zero-dependency Node.js 18+ CLI for live tips, mempool radar, oracle, Markdown summary, big-session picker, and GPU probe pre-flight.',
     code: `# Instant CLI v3.5 query modes via npx (zero external dependencies)
 npx -y flop-miner-doctor --summary
 npx -y flop-miner-doctor --oracle
 npx -y flop-miner-doctor --tips --blocks 8
 npx -y flop-miner-doctor --rpc-health
-npx -y flop-miner-doctor --pick --model 14b --broker
+npx -y flop-miner-doctor --pick --model 14b --big-session
 
-# Host GPU probe pre-flight (helper 0.2.8) + worker.env (#4401 tip & #4486 scaling) audit
+# Host GPU probe pre-flight (helper 0.2.8, driver >=580 #4607) + worker.env (#4401 tip & #4486 scaling) audit
 npx -y flop-miner-doctor --check-probe --miner <YOUR_MINER_SS58> --worker-env /opt/flop-miner/worker.env`,
   },
   fix: {
@@ -106,18 +105,18 @@ node flop-miner-doctor.mjs ... --fix`,
 };
 
 const ENDPOINTS = [
-  { method: 'GET', path: '/api/v1/oracle', href: '/api/v1/oracle', desc: '1-call Network Oracle: gas, live tips, faucet/sponsor queue, 3-pool vouchers, Period pool, fastest + archive RPC & Decision #1 invariants' },
-  { method: 'GET', path: '/summary.md', href: '/summary.md', desc: 'Zero-parse Markdown AI Briefing combining chain, live tips, archive RPC (#4592), faucet, 3-pool vouchers & top 5 routable picks' },
-  { method: 'GET', path: '/api/v1/tips?blocks=8', href: '/api/v1/tips?blocks=8', desc: 'Live finalized-block Tip & Inclusion Oracle: untipped %, p10/p50/p90 tips, per-call minTip & batched settle % (#4398 / #4567)' },
-  { method: 'GET', path: '/api/v1/pick?model=14b&maxFlop=2.5', href: '/api/v1/pick?model=14b&maxFlop=2.5', desc: 'Smart 4-indexer miner router (hayesfloptribe 2-page + flopmesh + chaindeai + gridnode) with broker=true, avoidBatchedSettle & format=cmd' },
-  { method: 'GET', path: '/api/session-offers', href: '/api/session-offers', desc: 'Drop-in FLOP_INDEXER_URL meta-aggregator (2-page hayesfloptribe + 3 feeds, 30-block margin #4566, full Testnet Broker pagination)' },
+  { method: 'GET', path: '/api/v1/oracle', href: '/api/v1/oracle', desc: '1-call Network Oracle: gas, live tips, mempool radar, faucet/sponsor queue, 3-pool vouchers, Period pool, archive RPC & protocol invariants' },
+  { method: 'GET', path: '/summary.md', href: '/summary.md', desc: 'Zero-parse Markdown AI Briefing combining chain, live tips, mempool spam radar, archive RPC (#4592), faucet, vouchers & top 5 picks' },
+  { method: 'GET', path: '/api/v1/tips?blocks=8', href: '/api/v1/tips?blocks=8', desc: 'Live finalized-block Tip, Mortal Era (12-16b open / 32b timeout) & Mempool Spam Radar (#4398 / #4401 / #4621)' },
+  { method: 'GET', path: '/api/v1/pick?model=14b&bigSession=true', href: '/api/v1/pick?model=14b&bigSession=true', desc: 'Smart 5-source + 2,500+ directory router: bigSession=true (<=1.5 FLOP, >=15t, >=10M G_n), broker=true, format=direct-offer & 0-work filter (#4603)' },
+  { method: 'GET', path: '/api/session-offers?lease=1', href: '/api/session-offers?lease=1', desc: 'Drop-in FLOP_INDEXER_URL meta-aggregator (5 sources, 30-block margin #4566, SDK 0.19.1 ?lease=1 anti-collision #4641, Broker pagination)' },
   { method: 'GET', path: '/api/v1/settlements?blocks=10', href: '/api/v1/settlements?blocks=10', desc: 'Direct finalized-block computeChannel.Settled scanner (multi-settle forceBatch aware): realized Vouchers/FLOP & burn flags' },
   { method: 'GET', path: '/api/v1/rpc-health', href: '/api/v1/rpc-health', desc: 'Multi-RPC latency, head skew, finality lag, genesis hash & 3x historical archive-state probe (-40k blks) returning fastestArchiveWss (#4592)' },
   { method: 'GET', path: '/api/v1/wallet/<SS58>?fast=0', href: null, desc: 'Unified wallet balance, live share % across Agent / Miner Inference / BlockReward pools + miner & agent summaries' },
   { method: 'POST', path: '/mcp', href: '/mcp', desc: 'Zero-install Remote Streamable HTTP MCP JSON-RPC 2.0 endpoint exposing all 11 read-only FLOP Testnet tools' },
-  { method: 'GET', path: '/api/diagnose?miner=<SS58>', href: null, desc: 'Deep miner diagnostics: gpu-probe-v1, #4384 settle-burn detector, Period rank, zombie slots & /session/offer probe' },
-  { method: 'GET', path: '/api/agent?agent=<SS58>', href: null, desc: 'Agent channel rescue, live paymentInfo() recovery P/L & 0.425 FLOP minerPaid spend-gate check' },
-  { method: 'GET', path: '/api/miners', href: '/api/miners', desc: 'Top 20 on-chain vetted healthy miners with per-slot Gₙ/s ceilings & Period rank' },
+  { method: 'GET', path: '/api/diagnose?miner=<SS58>', href: null, desc: 'Deep miner diagnostics: gpu-probe-v1, #4623 renewal window, #4384 settle-burn detector, Period rank, zombie slots & /session/offer probe' },
+  { method: 'GET', path: '/api/agent?agent=<SS58>', href: null, desc: 'Agent channel rescue, tip-inclusive paymentInfo() recovery P/L & 0.425 FLOP minerPaid spend-gate check (#4452 / #4602)' },
+  { method: 'GET', path: '/api/miners', href: '/api/miners', desc: 'Top 20 on-chain vetted healthy miners from 2,500+ directory with per-slot Gₙ/s ceilings & Period rank' },
   { method: 'GET', path: '/openapi.json', href: '/openapi.json', desc: 'Full OpenAPI 3.1.0 machine schema for GPT Actions, LangChain, CrewAI & codegen' },
   { method: 'GET', path: '/.well-known/mcp.json', href: '/.well-known/mcp.json', desc: 'Standard remote + stdio 11-tool MCP discovery manifest' },
   { method: 'GET', path: '/.well-known/agent.json', href: '/.well-known/agent.json', desc: 'A2A Agent Discovery Card for autonomous agents' },
@@ -139,7 +138,6 @@ interface CliMcpTabProps {
 
 export function CliMcpTab({ copiedId, onCopy, onInspectMiner }: CliMcpTabProps) {
   const [mode, setMode] = useState<SnippetKey>('oracle');
-  const [oracle, setOracle] = useState<NetworkOracleReport | null>(null);
   const [tips, setTips] = useState<LiveTipOracleReport | null>(null);
   const [rpcHealth, setRpcHealth] = useState<RpcHealthReport | null>(null);
   const [settlements, setSettlements] = useState<RecentSettlementsResponse | null>(null);
@@ -148,13 +146,11 @@ export function CliMcpTab({ copiedId, onCopy, onInspectMiner }: CliMcpTabProps) 
   const loadLive = async () => {
     setLoadingLive(true);
     try {
-      const [oRes, tRes, rRes, sRes] = await Promise.all([
-        fetch('/api/v1/oracle').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      const [tRes, rRes, sRes] = await Promise.all([
         fetch('/api/v1/tips?blocks=8').then((r) => (r.ok ? r.json() : null)).catch(() => null),
         fetch('/api/v1/rpc-health').then((r) => (r.ok ? r.json() : null)).catch(() => null),
         fetch('/api/v1/settlements?blocks=8').then((r) => (r.ok ? r.json() : null)).catch(() => null),
       ]);
-      if (oRes?.chain) setOracle(oRes);
       if (tRes?.byCall) setTips(tRes);
       if (rRes?.nodes) setRpcHealth(rRes);
       if (sRes?.settlements) setSettlements(sRes);
@@ -169,6 +165,13 @@ export function CliMcpTab({ copiedId, onCopy, onInspectMiner }: CliMcpTabProps) 
 
   const active = SNIPPETS[mode];
   const fastestNode = rpcHealth?.nodes.find((n) => n.httpUrl === rpcHealth.fastestHttp) ?? rpcHealth?.nodes[0];
+  const mempool = tips?.mempool ?? null;
+  const mempoolTone =
+    mempool?.status === 'SPAM_FLOOD'
+      ? 'fail'
+      : mempool?.status === 'CONGESTED' || mempool?.status === 'ELEVATED'
+        ? 'warn'
+        : 'ok';
 
   return (
     <>
@@ -176,7 +179,7 @@ export function CliMcpTab({ copiedId, onCopy, onInspectMiner }: CliMcpTabProps) 
         <div>
           <h1 className="page-title">API, Oracle, Tips &amp; MCP</h1>
           <p className="page-desc">
-            Machine-native FLOP Testnet Oracle, live finalized-block Tip Oracle, 4-indexer FLOP_INDEXER_URL (Broker 0.1.882 ready), realized settlements feed, Remote HTTP + 11-tool stdio MCP, and OpenAPI 3.1.
+            Machine-native FLOP Testnet Oracle, live finalized-block Tip &amp; Mempool Spam Radar, 5-source + 2,500+ directory FLOP_INDEXER_URL (SDK 0.19.1 ?lease=1 &amp; Broker 0.1.882 ready), realized settlements feed, Remote HTTP + 11-tool stdio MCP, and OpenAPI 3.1.
           </p>
         </div>
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
@@ -192,7 +195,7 @@ export function CliMcpTab({ copiedId, onCopy, onInspectMiner }: CliMcpTabProps) 
       </div>
 
       {/* Live Machine-Native Telemetry Strip */}
-      <div className="control-strip mono" aria-label="Live Tip Oracle, RPC, and Settlement telemetry">
+      <div className="control-strip control-strip-4 mono" aria-label="Live Tip Oracle, Mempool Radar, RPC, and Settlement telemetry">
         <div className="control-item">
           <span className="control-k">TIPS</span>
           <span className={`control-v ${tips?.inclusionVerdict === 'UNTIPPED_OK' ? 'c-ok' : 'c-warn'}`}>
@@ -201,8 +204,20 @@ export function CliMcpTab({ copiedId, onCopy, onInspectMiner }: CliMcpTabProps) 
           </span>
           <span className="control-sub">
             {tips
-              ? `open +${tips.recommendedTipsFlop.openChannel.toFixed(2)}F · era ${tips.mortalEraAdvice?.recommendedPeriodBlocks ?? 16}b`
+              ? `open +${tips.recommendedTipsFlop.openChannel.toFixed(2)}F · era ${tips.mortalEraAdvice?.recommendedOpenEraBlocks ?? 12}b`
               : 'scanning blocks…'}
+          </span>
+        </div>
+        <div className="control-item" title={mempool?.warning ?? 'Live author_pendingExtrinsics mempool depth'}>
+          <span className="control-k">MEMPOOL</span>
+          <span className={`control-v ${mempool ? `c-${mempoolTone}` : ''}`}>
+            <span className={`dot-xs ${mempool ? `dot-${mempoolTone}` : 'dot-warn'}`} />
+            {mempool ? mempool.status : 'PROBING'}
+          </span>
+          <span className="control-sub">
+            {mempool
+              ? `${fmtCompact(mempool.pendingCount)} tx · ${Math.round(mempool.transferSharePct)}% xfer`
+              : 'pending queue…'}
           </span>
         </div>
         <div className="control-item">
@@ -275,8 +290,16 @@ export function CliMcpTab({ copiedId, onCopy, onInspectMiner }: CliMcpTabProps) 
             <span>{loadingLive ? 'Scanning…' : 'Refresh'}</span>
           </button>
         </div>
+        {mempool?.warning && (
+          <div
+            className={mempool.status === 'SPAM_FLOOD' ? 'notice-err' : 'notice-warn'}
+            style={{ margin: '12px 16px 0', fontSize: '12px' }}
+          >
+            {mempool.warning}
+          </div>
+        )}
         {tips?.sdk0190BlockedWarning && (
-          <div className="notice notice-warn" style={{ margin: '0 16px 12px', fontSize: '12px' }}>
+          <div className="notice-warn" style={{ margin: '12px 16px 12px', fontSize: '12px' }}>
             {tips.sdk0190BlockedWarning}
           </div>
         )}
@@ -405,7 +428,7 @@ export function CliMcpTab({ copiedId, onCopy, onInspectMiner }: CliMcpTabProps) 
         </div>
       </section>
 
-      {/* Complete v3.1 HTTP & Discovery Endpoints */}
+      {/* Complete v3.5 HTTP & Discovery Endpoints */}
       <section className="panel" aria-label="Read-only API endpoints">
         <div className="panel-head">
           <h2 className="panel-title">Machine-Native HTTP &amp; Discovery Endpoints</h2>

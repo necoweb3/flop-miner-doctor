@@ -474,7 +474,7 @@ export function singleflight<T>(key: string, fn: () => Promise<T>): Promise<T> {
   return p;
 }
 
-function resetSharedApi() {
+export function resetSharedApi() {
   const prevApi = _sharedApi;
   const prevProv = _sharedProvider;
   _sharedApi = null;
@@ -482,6 +482,23 @@ function resetSharedApi() {
   _connectingPromise = null;
   if (prevApi) prevApi.disconnect().catch(() => {});
   else if (prevProv) prevProv.disconnect().catch(() => {});
+}
+
+export async function withRpcTimeout<T>(promise: Promise<T>, ms: number, label = 'RPC call'): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, rej) => {
+        timer = setTimeout(() => {
+          resetSharedApi();
+          rej(new Error(`${label} timed out after ${ms}ms.`));
+        }, ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 export async function connectApi(timeoutMs = 12_000): Promise<{ api: ApiPromise; provider: WsProvider }> {
@@ -492,12 +509,7 @@ export async function connectApi(timeoutMs = 12_000): Promise<{ api: ApiPromise;
     resetSharedApi();
   }
   if (_connectingPromise) {
-    return Promise.race([
-      _connectingPromise,
-      new Promise<never>((_, rej) =>
-        setTimeout(() => rej(new Error('FLOP Testnet RPC connection timed out.')), timeoutMs)
-      ),
-    ]);
+    return withRpcTimeout(_connectingPromise, timeoutMs, 'FLOP Testnet RPC connection');
   }
   const connPromise = (async () => {
     const provider = new WsProvider(FLOP_TESTNET_WS, 2_500);
@@ -515,12 +527,7 @@ export async function connectApi(timeoutMs = 12_000): Promise<{ api: ApiPromise;
     });
   _connectingPromise = connPromise;
 
-  return Promise.race([
-    connPromise,
-    new Promise<never>((_, rej) =>
-      setTimeout(() => rej(new Error('FLOP Testnet RPC connection timed out.')), timeoutMs)
-    ),
-  ]);
+  return withRpcTimeout(connPromise, timeoutMs, 'FLOP Testnet RPC connection');
 }
 
 interface PeriodSnapshotCache {
@@ -652,13 +659,13 @@ let gpuProbeStatsCache: { fetchedAt: number; stats: GpuProbeNetworkStats } | nul
 const GPU_PROBE_COUNT_TTL_MS = 600_000;
 
 let healthyMinersCache: { fetchedAt: number; data: HealthyMinersResponse } | null = null;
-const HEALTHY_MINERS_TTL_MS = 90_000;
+const HEALTHY_MINERS_TTL_MS = 180_000;
 
 let faucetLimitsCache: { fetchedAt: number; data: FaucetStatusSummary } | null = null;
 const FAUCET_LIMITS_TTL_MS = 60_000;
 
 let networkSummaryCache: { fetchedAt: number; data: any } | null = null;
-const NETWORK_SUMMARY_TTL_MS = 60_000;
+const NETWORK_SUMMARY_TTL_MS = 90_000;
 
 const minerDiagCache = new Map<string, { fetchedAt: number; data: MinerDiagnosticReport }>();
 const agentDiagCache = new Map<string, { fetchedAt: number; data: AgentDiagnosticReport }>();
@@ -1065,36 +1072,46 @@ export async function fetchNetworkSummary() {
     if (networkSummaryCache && Date.now() - networkSummaryCache.fetchedAt < NETWORK_SUMMARY_TTL_MS) {
       return networkSummaryCache.data;
     }
-    const [conn, upgradeRunbook, faucetStatus] = await Promise.all([
-      connectApi(10_000),
-      fetchUpgradeRunbook(),
-      fetchFaucetStatus(),
-    ]);
-    const api = conn.api;
-    const [hdr, fm] = await Promise.all([
-      api.rpc.chain.getHeader(),
-      api.query.transactionPayment.nextFeeMultiplier(),
-    ]);
-    const headBlock = hdr.number.toNumber();
-    const feeMultiplier = Number((Number(BigInt(fm.toString())) / 1e18).toFixed(2));
-    const [br, gpuProbeStats] = await Promise.all([
-      withTimeout(fetchBlockRewardsContext(api, headBlock), 8_000, null),
-      withTimeout(fetchGpuProbeStats(api), 8_000, gpuProbeStatsCache?.stats ?? null),
-    ]);
-    const data = {
-      headBlock,
-      specVersion: api.runtimeVersion.specVersion.toNumber(),
-      feeMultiplier,
-      recommendedTipFlop: recommendedTipForMultiplier(feeMultiplier),
-      faucetStatus,
-      blockRewards: br?.summary ?? null,
-      gpuProbeCount: gpuProbeStats?.count ?? null,
-      gpuProbeStats,
-      upgradeRunbook,
-      checkedAt: new Date().toISOString(),
-    };
-    networkSummaryCache = { fetchedAt: Date.now(), data };
-    return data;
+    try {
+      const [conn, upgradeRunbook, faucetStatus] = await Promise.all([
+        connectApi(9_000),
+        fetchUpgradeRunbook(),
+        fetchFaucetStatus(),
+      ]);
+      const api = conn.api;
+      const [hdr, fm] = await withRpcTimeout(
+        Promise.all([
+          api.rpc.chain.getHeader(),
+          api.query.transactionPayment.nextFeeMultiplier(),
+        ]),
+        7_000,
+        'networkSummary header'
+      );
+      const headBlock = hdr.number.toNumber();
+      const feeMultiplier = Number((Number(BigInt(fm.toString())) / 1e18).toFixed(2));
+      const [br, gpuProbeStats] = await Promise.all([
+        withTimeout(fetchBlockRewardsContext(api, headBlock), 7_500, null),
+        withTimeout(fetchGpuProbeStats(api), 7_500, gpuProbeStatsCache?.stats ?? null),
+      ]);
+      const data = {
+        headBlock,
+        specVersion: api.runtimeVersion.specVersion.toNumber(),
+        feeMultiplier,
+        recommendedTipFlop: recommendedTipForMultiplier(feeMultiplier),
+        faucetStatus,
+        blockRewards: br?.summary ?? networkSummaryCache?.data?.blockRewards ?? null,
+        gpuProbeCount: gpuProbeStats?.count ?? networkSummaryCache?.data?.gpuProbeCount ?? null,
+        gpuProbeStats: gpuProbeStats ?? networkSummaryCache?.data?.gpuProbeStats ?? null,
+        upgradeRunbook,
+        checkedAt: new Date().toISOString(),
+      };
+      networkSummaryCache = { fetchedAt: Date.now(), data };
+      return data;
+    } catch (err) {
+      resetSharedApi();
+      if (networkSummaryCache) return networkSummaryCache.data;
+      throw err;
+    }
   });
 }
 
@@ -2308,7 +2325,7 @@ export async function fetchHealthyMiners(): Promise<HealthyMinersResponse> {
     if (healthyMinersCache && Date.now() - healthyMinersCache.fetchedAt < HEALTHY_MINERS_TTL_MS) {
       return healthyMinersCache.data;
     }
-
+    try {
     const [conn, dirRes] = await Promise.all([
       connectApi(10_000),
       fetch('https://flopmesh.com/api/endpoint-ads?all=1', {
@@ -2330,10 +2347,14 @@ export async function fetchHealthyMiners(): Promise<HealthyMinersResponse> {
     ]);
     const api = conn.api;
 
-    const [hdr, fmRaw] = await Promise.all([
-      api.rpc.chain.getHeader(),
-      api.query.transactionPayment.nextFeeMultiplier(),
-    ]);
+    const [hdr, fmRaw] = await withRpcTimeout(
+      Promise.all([
+        api.rpc.chain.getHeader(),
+        api.query.transactionPayment.nextFeeMultiplier(),
+      ]),
+      7_000,
+      'healthyMiners header'
+    );
     const headBlock = hdr.number.toNumber();
     const specVersion = api.runtimeVersion.specVersion.toNumber();
     const feeMultiplier = Number((Number(BigInt(fmRaw.toString())) / 1e18).toFixed(2));
@@ -2534,5 +2555,10 @@ export async function fetchHealthyMiners(): Promise<HealthyMinersResponse> {
     };
     healthyMinersCache = { fetchedAt: Date.now(), data };
     return data;
+    } catch (err) {
+      resetSharedApi();
+      if (healthyMinersCache) return healthyMinersCache.data;
+      throw err;
+    }
   });
 }

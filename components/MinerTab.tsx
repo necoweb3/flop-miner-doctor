@@ -874,9 +874,9 @@ export function MinerTab({
               </span>
               <span className={`metric-sub mono ${calStatus === 'WARN' ? 'sub-warn' : calStatus === 'FAIL' ? 'sub-fail' : ''}`}>
                 {report.miner.gpuProbe?.probed
-                  ? `${report.miner.gpuProbe.measuredTflops} TFLOP/s · ${report.miner.gpuProbe.deviceCount} GPU`
+                  ? `${report.miner.gpuProbe.measuredTflops} TFLOP/s · ${report.miner.gpuProbe.deviceCount} GPU${report.miner.calibration.renewalWindowActive ? ' · renew open' : report.miner.calibration.estDaysToRenewalWindow !== null ? ` · renew ${report.miner.calibration.estDaysToRenewalWindow}d` : ''}`
                   : report.miner.calibration.estDaysRemaining !== null
-                    ? `${report.miner.calibration.estDaysRemaining}d lease remaining`
+                    ? `${report.miner.calibration.estDaysRemaining}d lease${report.miner.calibration.renewalWindowActive ? ' · renew open' : ''}`
                     : 'Not calibrated'}
               </span>
             </div>
@@ -1005,7 +1005,7 @@ export function MinerTab({
             <div className="panel-head">
               <h2 className="panel-title">Diagnostic Checks</h2>
               <span className="panel-meta mono">
-                {report.checks.length} checks · runtime spec {report.network.specVersion}
+                {report.checks.length} checks · {(report.network.avgBlockTimeMs / 1000).toFixed(2)}s/blk · runtime spec {report.network.specVersion}
               </span>
             </div>
             <div className="row-list">
