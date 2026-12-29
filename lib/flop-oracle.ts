@@ -1612,7 +1612,7 @@ export async function pickBestMiners(params: {
   const maxFlop = broker
     ? Math.min(rawMaxFlop ?? 10, 10)
     : bigSession
-      ? Math.min(rawMaxFlop ?? 1.0, 1.0)
+      ? Math.min(rawMaxFlop ?? 1.5, 1.5)
       : rawMaxFlop;
   const minTurns = Math.max(
     1,
@@ -1620,7 +1620,7 @@ export async function pickBestMiners(params: {
   );
   const minDuration = Math.max(
     broker ? 60 : 300,
-    Math.min(10000, Number(params.minDuration ?? (bigSession ? 1800 : 600)) || (bigSession ? 1800 : 600))
+    Math.min(10000, Number(params.minDuration ?? (bigSession ? 1200 : 600)) || (bigSession ? 1200 : 600))
   );
   const skipTimeouts = params.skipTimeouts !== false;
   const limit = Math.max(1, Math.min(25, Number(params.limit ?? 5) || 5));
