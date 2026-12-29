@@ -1769,12 +1769,15 @@ export async function pickBestMiners(params: {
               evaluatedChannels > 0 ? Math.round((answeredActive / evaluatedChannels) * 100) : null;
             const recentSettled = recentSettledByMiner.get(m) ?? 0;
             const usesBatchedSettle = recentBatchedSettleMiners.has(m);
-            const isTimeoutRisk =
-              expiredZombies >= 2 ||
-              (chIds.length >= 2 && zombieRatioPct >= 50) ||
-              (expiredZombies >= 1 && periodCoopGn === 0 && recentSettled === 0) ||
-              (zeroWorkStalled >= 3 && answeredActive === 0) ||
-              (zeroWorkStalled >= 2 && answeredActive === 0 && periodCoopGn === 0 && recentSettled === 0);
+            const isProvenEarner = periodCoopGn >= 5_000_000 || recentSettled > 0;
+            const isTimeoutRisk = isProvenEarner
+              ? (expiredZombies >= 4 && zombieRatioPct >= 75 && answeredActive === 0)
+              : (
+                  expiredZombies >= 2 ||
+                  (chIds.length >= 2 && zombieRatioPct >= 50) ||
+                  (expiredZombies >= 1 && periodCoopGn === 0 && recentSettled === 0) ||
+                  (zeroWorkStalled >= 2 && answeredActive === 0 && periodCoopGn === 0 && recentSettled === 0)
+                );
             const status: RelInfo['status'] = isTimeoutRisk
               ? 'TIMEOUT_RISK'
               : periodCoopGn > 0 || recentSettled > 0 || answeredActive > 0
