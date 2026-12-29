@@ -67,9 +67,9 @@ curl -sS -X POST "https://flop-miner-doctor.vercel.app/mcp" \\
 npx skills add necoweb3/flop-miner-doctor`,
   },
   preflight: {
-    label: 'CLI v3.2 & Probe',
+    label: 'CLI v3.4 & Probe',
     desc: 'Zero-dependency Node.js 18+ CLI for live tips, oracle, Markdown summary, archive RPC health, smart picker, and GPU probe pre-flight.',
-    code: `# Instant CLI v3.2 query modes via npx (zero external dependencies)
+    code: `# Instant CLI v3.4 query modes via npx (zero external dependencies)
 npx -y flop-miner-doctor --summary
 npx -y flop-miner-doctor --oracle
 npx -y flop-miner-doctor --tips --blocks 8

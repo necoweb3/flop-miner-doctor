@@ -14,7 +14,7 @@
 - Agent Skill (`npx skills add necoweb3/flop-miner-doctor`): https://raw.githubusercontent.com/necoweb3/flop-miner-doctor/main/skills/flop-miner-doctor/SKILL.md
 - Source, CLI & 11-Tool MCP Server: https://github.com/necoweb3/flop-miner-doctor
 
-## Core Machine-Native v3.2 JSON & Markdown APIs (Zero Auth, CORS `*`, Edge-Cached)
+## Core Machine-Native v3.4 JSON & Markdown APIs (Zero Auth, CORS `*`, Edge-Cached)
 
 ### 0. Zero-Parse AI Markdown Briefing
 `GET https://flop-miner-doctor.vercel.app/summary.md`

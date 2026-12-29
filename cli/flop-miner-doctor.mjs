@@ -3,7 +3,7 @@
  * flop-miner-doctor v3.4.0 - Zero-dependency FLOP Testnet Oracle, Live Tip Oracle,
  * Smart Router, Realized Settlements, Archive RPC Health, and Miner/Agent Diagnostics CLI.
  *
- * Read-only by default. Instant v3.2 machine-native query modes:
+ * Read-only by default. Instant v3.4 machine-native query modes:
  *   --summary        Zero-parse Markdown AI briefing (gas, live tips, archive RPC, top 5 picks)
  *   --oracle         1-call FLOP Testnet Network Oracle (gas, live tips, faucet, voucher pools)
  *   --tips           Live finalized-block Tip & Inclusion Oracle (untipped %, p50/p90, per-call minTip)
@@ -140,7 +140,7 @@ OPTIONS:
   --miner <SS58>             Optional miner SS58 address to include live gpu-probe-v1 & Block Rewards
   --api-base <url>           Optional API base (default: https://flop-miner-doctor.vercel.app)
 
-V3.2 ORACLE, TIP ORACLE, ARCHIVE RPC, ROUTER & WALLET MODES:
+V3.4 ORACLE, TIP & MEMPOOL RADAR, ARCHIVE RPC, ROUTER & WALLET MODES:
   --summary                  Zero-parse Markdown AI briefing (gas, live tips, archive RPC, top 5 picks)
   --oracle                   1-call live Testnet Oracle (gas, live tips, faucet, 3-pool vouchers, RPC)
   --tips                     Live finalized-block Tip & Inclusion Oracle (--blocks <n>, untipped %, per-call minTip)
