@@ -49,7 +49,7 @@ export async function GET() {
         `- **Verdict:** \`${tips.inclusionVerdict}\` (${tips.untippedCount}/${tips.totalSignedExtrinsics} untipped = **${tips.untippedInclusionPct}%**)`,
         `- **Global Tips (FLOP):** min ${tips.globalTipsFlop.min} | p10 ${tips.globalTipsFlop.p10} | p50 ${tips.globalTipsFlop.p50} | p90 ${tips.globalTipsFlop.p90} | max ${tips.globalTipsFlop.max}`,
         `- **Recommended Minimum Winning Tips:** openChannel \`+${tips.recommendedTipsFlop.openChannel} FLOP\` | settle \`+${tips.recommendedTipsFlop.settle} FLOP\` | registerEvidence \`+${tips.recommendedTipsFlop.registerEvidence} FLOP\` | timeout \`+${tips.recommendedTipsFlop.timeout} FLOP\` | dropCapacityReservation \`+${tips.recommendedTipsFlop.dropCapacityReservation} FLOP\``,
-        `- **Mortal Era & Multi-Turn Settle (#4401):** recommended mortal era \`${tips.mortalEraAdvice.recommendedPeriodBlocks} blocks\` (finality lag ${tips.mortalEraAdvice.finalityLagBlocks} blks; shorter longevity breaks u64::MAX ties & clears fences faster). ${tips.mortalEraAdvice.multiTurnSettleTipRule}`,
+        `- **Mortal Era & Multi-Turn Settle (#4401):** recommended open era \`${tips.mortalEraAdvice.recommendedOpenEraBlocks} blocks\` (timeout \`${tips.mortalEraAdvice.recommendedTimeoutEraBlocks}\`, miner \`${tips.mortalEraAdvice.recommendedPeriodBlocks}\`, finality lag ${tips.mortalEraAdvice.finalityLagBlocks} blks). ${tips.mortalEraAdvice.multiTurnSettleTipRule}`,
         `- **Agent 120s Open Timeout Trap:** ${tips.mortalEraAdvice.agentOpenTimeoutWarning}`,
         `- **Batched Settlements (#3583):** ${tips.batchedSettleTelemetry.batchedSettlePct}% (${tips.batchedSettleTelemetry.batchedSettleCount}/${tips.batchedSettleTelemetry.batchedSettleCount + tips.batchedSettleTelemetry.standaloneSettleCount} settles via \`utility.forceBatch\`)`,
         ...(tips.mempool
@@ -103,11 +103,11 @@ export async function GET() {
     if (picks && picks.picks.length > 0) {
       lines.push(
         `## Top ${picks.picks.length} Live Routable Miners (<= 4 FLOP, 30-block Margin, Timeouts Skipped)`,
-        '| # | Tier | Model | Escrow | Turns / Window | Reliability | Miner |',
+        '| # | Tier | Model | Escrow | Effective Cap / Turns | Reliability | Miner |',
         '|---|---|---|---:|---|---|---|',
         ...picks.picks.map(
           (p) =>
-            `| ${p.rank} | ${p.tier} | ${p.model} | ${p.minEscrowFlop.toFixed(2)} FLOP | ${p.maxTurns}t / ${p.maxDurationBlocks} blks | ${p.reliability.status} (${p.reliability.expiredZombies}z, ${p.reliability.zeroWorkStalled} 0-work${p.reliability.usesBatchedSettle ? ', BATCH#3583' : ''}) | \`${p.miner}\` |`
+            `| ${p.rank} | ${p.tier}${p.economics.bigSessionReady ? ' (BIG15)' : ''} | ${p.model} | ${p.minEscrowFlop.toFixed(2)} FLOP | ${(p.economics.effectiveMaxGn / 1e6).toFixed(1)}M G_n / ${p.maxTurns}t | ${p.reliability.status} (${p.reliability.expiredZombies}z, ${p.reliability.zeroWorkStalled} 0-work${p.reliability.usesBatchedSettle ? ', BATCH#3583' : ''}) | \`${p.miner}\` |`
         ),
         '',
         '```bash',
@@ -121,7 +121,8 @@ export async function GET() {
       '## Key Protocol Invariants',
       `- **Decision #1:** ${oracle.protocolInvariants.unusedEscrowRule}`,
       `- **Escrow Cap:** ${oracle.protocolInvariants.verifiedWorkCapRule}`,
-      `- **Inclusion Margin & SDK 0.19.1 Lease (#4566 / #4624):** Filter offers to \`expiry > head + ${oracle.protocolInvariants.inclusionMarginBlocks}\` blocks and pass \`?lease=1\` to \`/api/session-offers\` (30s \`X-Flop-Offer-Lease\` anti-collision protection against \`OfferNonceUsed\`).`,
+      `- **Big-Session Sweet Spot (<= 15 Turns):** Probe Turn 0 with \`<= 270k G_n\` (cuts Turn-0 disconnects from 13.6% to 1.9%), run heavy Turns 1..14, and stop at \`<= 15\` turns (Turn 16+ triggers an extra on-chain spot-check). Request exclusive offers via \`POST <miner>/session/offer\` (\`>= 45\` blks expiry) or filter \`/api/v1/pick?bigSession=true\`.`,
+      `- **Inclusion Margin & SDK 0.19.1 Lease (#4566 / #4624 / #4641):** Filter offers to \`expiry > head + ${oracle.protocolInvariants.inclusionMarginBlocks}\` blocks and pass \`?lease=1\` to \`/api/session-offers\` (30s \`X-Flop-Offer-Lease\` anti-collision protection against \`OfferNonceUsed\`).`,
       `- **Faucet Spend-Gate (#4270 / #4602):** Open a fresh \`>= 0.52 FLOP\` channel AFTER your last faucet grant (channels opened pre-grant may still return \`403 agent_spend_missing\` even if settled after).`,
       `- **Upgrade Helper 0.2.8 (#4592 / #4601 / #4607 / #4623):** Pins worker v0.1.891; requires NVIDIA driver \`>= 580\` (CUDA 13.0 probe fails on 550.x), CC >= 8.0, and >= 16,000 MiB VRAM. Do not run with pending \`recoveryRenewals\`; at live ~${(oracle.chain.avgBlockTimeMs / 1000).toFixed(2)}s/blk a 604,800-block lease lasts ~${((604800 * (oracle.chain.avgBlockTimeMs / 1000)) / 86400).toFixed(1)} days (auto-renewal opens in the final 86,400 blocks).`,
       '',

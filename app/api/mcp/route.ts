@@ -61,6 +61,7 @@ const MCP_TOOLS = [
         minDuration: { type: 'integer', description: 'Minimum channel window in blocks (default 600).' },
         skipTimeouts: { type: 'boolean', description: 'Auto-skip miners with expired on-chain zombie channels (default true).' },
         broker: { type: 'boolean', description: 'Enforce official Testnet Broker 0.1.882 limits (<=10 FLOP, bare HTTPS origin) and emit static-miner.mjs admit command.' },
+        bigSession: { type: 'boolean', description: 'Filter to big-session ready miners (<=1.0 FLOP, >=15 turns, >=10M G_n effective on-chain channel ceiling).' },
         avoidBatchedSettle: { type: 'boolean', description: 'Skip miners observed settling via utility.forceBatch (stock @flop-labs/sdk@0.19.0 #3583 safety).' },
         limit: { type: 'integer', description: 'Max candidates to return (1-25, default 5).' },
       },
@@ -168,6 +169,7 @@ async function executeTool(name: string, args: Record<string, any> = {}) {
         minDuration: typeof args.minDuration === 'number' ? args.minDuration : undefined,
         skipTimeouts: args.skipTimeouts !== false,
         broker: Boolean(args.broker),
+        bigSession: Boolean(args.bigSession),
         avoidBatchedSettle: Boolean(args.avoidBatchedSettle),
         limit: typeof args.limit === 'number' ? args.limit : 5,
       });

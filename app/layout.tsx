@@ -44,13 +44,13 @@ export const metadata: Metadata = {
     type: 'website',
     siteName: 'flop-miner-doctor',
     url: 'https://flop-miner-doctor.vercel.app',
-    title: 'flop-miner-doctor v3.4 | FLOP Testnet Oracle, Live Tips, Mempool Radar, SDK 0.19.1 Indexer & MCP',
+    title: 'flop-miner-doctor v3.5 | FLOP Testnet Oracle, Live Tips, Mempool Radar, Big-Session Router & MCP',
     description:
       '100% read-only FLOP Testnet infrastructure: 1-call Oracle, Live Block Tip Oracle, 4-indexer FLOP_INDEXER_URL (Broker ready), smart /pick router, live realized settlements, Remote HTTP + 11-tool stdio MCP & zero-dep CLI.',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'flop-miner-doctor v3.4 | FLOP Testnet Oracle, Live Tips & Router',
+    title: 'flop-miner-doctor v3.5 | FLOP Testnet Oracle, Live Tips & Router',
     description:
       'FLOP Testnet machine-native Oracle, live winning tips (/api/v1/tips), 4-indexer FLOP_INDEXER_URL, realized Vouchers/FLOP settlements, Remote HTTP MCP, Agent Rescue & Miner Doctor.',
   },

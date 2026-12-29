@@ -2311,12 +2311,22 @@ export async function fetchHealthyMiners(): Promise<HealthyMinersResponse> {
 
     const [conn, dirRes] = await Promise.all([
       connectApi(10_000),
-      fetch('https://flopmesh.com/api/miners', {
-        signal: AbortSignal.timeout(5_000),
+      fetch('https://flopmesh.com/api/endpoint-ads?all=1', {
+        signal: AbortSignal.timeout(6_500),
         headers: { accept: 'application/json' },
       })
         .then((r) => (r.ok ? r.json() : null))
-        .catch(() => null),
+        .catch(() => null)
+        .then((d) =>
+          d && Array.isArray((d as any)?.data) && (d as any).data.length > 0
+            ? d
+            : fetch('https://flopmesh.com/api/miners', {
+                signal: AbortSignal.timeout(5_000),
+                headers: { accept: 'application/json' },
+              })
+                .then((r) => (r.ok ? r.json() : null))
+                .catch(() => null)
+        ),
     ]);
     const api = conn.api;
 

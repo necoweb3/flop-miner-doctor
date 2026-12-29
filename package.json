@@ -1,7 +1,7 @@
 {
   "name": "flop-miner-doctor",
   "mcpName": "io.github.necoweb3/flop-miner-doctor",
-  "version": "3.4.0",
+  "version": "3.5.0",
   "private": false,
   "description": "FLOP Network Testnet Oracle, Live Tip & Mempool Radar, Archive RPC Probe, /summary.md, SDK 0.19.1 ?lease=1 5-source FLOP_INDEXER_URL, 0-work /pick router, settlements API, Remote HTTP + 11-tool stdio MCP server, and zero-dep CLI",
   "license": "MIT",

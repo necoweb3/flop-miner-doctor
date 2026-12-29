@@ -12,7 +12,7 @@ const OPENAPI_SPEC = {
   openapi: '3.1.0',
   info: {
     title: 'flop-miner-doctor FLOP Testnet Oracle, Live Tip & Mempool Oracle, Smart Router & Diagnostics API',
-    version: '3.4.0',
+    version: '3.5.0',
     description:
       'Zero-auth, read-only, edge-cached FLOP Network Testnet machine-native infrastructure API for AI agents, trading/farming bots, Testnet brokers, CLI tools, and miner operators. Includes 1-call Network Oracle, zero-parse Markdown AI Briefing (/summary.md), Live Block Tip & Mempool Spam Radar (/api/v1/tips, #4621), 5-source SDK 0.19.1 ?lease=1 FLOP_INDEXER_URL meta-aggregator (/api/session-offers with X-Flop-Offer-Lease #4624 + Broker pagination + 30-block margin #4566), smart /api/v1/pick miner router with #4603 0-work answered-turn scoring & Decision #1 filters, live realized settlement tape (/api/v1/settlements), multi-RPC consensus & -40k block archive-state health (/api/v1/rpc-health, #4592), unified 3-pool voucher wallet lookup (/api/v1/wallet/{address}), remote Streamable HTTP MCP (/mcp), and deep miner/agent diagnostics (real block-time lease/renewal ETA #4623, NVIDIA 580+ pre-check #4607, tip-inclusive agent rescue #4452).',
     license: { name: 'MIT', url: 'https://github.com/necoweb3/flop-miner-doctor/blob/main/LICENSE' },
@@ -55,8 +55,9 @@ const OPENAPI_SPEC = {
           { name: 'minDuration', in: 'query', schema: { type: 'integer', default: 600 }, description: 'Minimum channel window in blocks.' },
           { name: 'skipTimeouts', in: 'query', schema: { type: 'boolean', default: true }, description: 'Auto-skip miners with expired on-chain zombie channels.' },
           { name: 'broker', in: 'query', schema: { type: 'boolean', default: false }, description: 'Enforce official Testnet Broker 0.1.882 constraints (<=10 FLOP, bare HTTPS origin) and emit static-miner.mjs admit command.' },
+          { name: 'bigSession', in: 'query', schema: { type: 'boolean', default: false }, description: 'Filter to <=1.0 FLOP, >=15 turns, >=10M G_n effective on-chain channel ceiling miners (optimal <=15-turn large sessions).' },
           { name: 'avoidBatchedSettle', in: 'query', schema: { type: 'boolean', default: false }, description: 'Skip miners observed settling inside utility.forceBatch (stock @flop-labs/sdk@0.19.0 #3583 safety).' },
-          { name: 'format', in: 'query', schema: { type: 'string', enum: ['json', 'cmd', 'broker-sh'], default: 'json' }, description: 'Return JSON or a 1-line runnable shell command (zero jq required).' },
+          { name: 'format', in: 'query', schema: { type: 'string', enum: ['json', 'cmd', 'broker-sh', 'direct-offer'], default: 'json' }, description: 'Return JSON or a 1-line runnable shell command (direct-offer emits POST /session/offer curl).' },
           { name: 'limit', in: 'query', schema: { type: 'integer', default: 5 }, description: 'Max number of ranked picks to return (1-25).' },
         ],
         responses: { '200': { description: 'Ranked live routable miners with signed offers, Decision #1 economics, and ready-to-run CLI & broker admit commands.' } },

@@ -14,7 +14,12 @@
 
 Machine-native **FLOP Network Testnet Oracle**, **Zero-Parse Markdown AI Briefing (`/summary.md`)**, **Live Block Tip & Inclusion Oracle (`/api/v1/tips`)**, **Archive-State RPC Health (`/api/v1/rpc-health`, `#4592`)**, 4-source 2-page **`FLOP_INDEXER_URL`** meta-aggregator (Broker `0.1.882` pagination + 30-block `#4566` margin), smart **`/api/v1/pick`** miner router, live on-chain **Realized Settlements** scanner, **Remote Streamable HTTP + 11-tool stdio MCP server**, Agent Skill (`npx skills add necoweb3/flop-miner-doctor`), and zero-dependency Node.js 18+ diagnostics CLI for **AI agents, bots, Testnet brokers, and GPU miners**.
 
-### What's New in `v3.4.0` (SDK `0.19.1` Offer Leasing, Live Mempool Spam Radar, `#4603` 0-Work Scoring & Real Block-Time Lease ETA)
+### What's New in `v3.5.0` (2,500+ Endpoint Directory, On-Chain Big-Session Ceiling & Exclusive Direct Offer Router)
+- **17x Wider Routable Directory (`endpoint-ads?all=1`, `/api/session-offers`, `/api/v1/pick`, `/api/miners`):** upgrades directory enrichment from `147` miners (`/api/miners`) to `2,500+` live miners (`/api/endpoint-ads?all=1`, 90s cached), unlocking 150+ low-escrow `<= 1.0 FLOP` `Qwen3-14B` miners and resolving `mailbox` offers whose upstream `venue` is `null`.
+- **On-Chain Channel Ceiling & Big-Session Mode (`/api/v1/pick?bigSession=true`, CLI `--pick --big-session`):** queries `computeChannel.minerCapacityReservationRate` per candidate to compute exact `channelCeilingGn` (`perSlotRateGn * maxDurationBlocks`), `effectiveMaxGn`, `estSettleWaitBlocks`, and `bigSessionReady` (`<= 1.0 FLOP`, `>= 15` turns, `>= 10M G_n` capacity), preventing `#4384` `SettlementExceedsCalibrationCap` surprises on large multi-turn runs.
+- **Exclusive Direct Offer Curl + `15-Turn` / `12-Block` Open Era Guidance (`/api/v1/pick`, `/api/v1/tips`, `/api/v1/oracle`, `/summary.md`):** emits `directOfferCurl` (`POST <endpoint>/session/offer` and `?format=direct-offer`) for zero-collision exclusive offers (`>= 45` blocks expiry), adds `recommendedOpenEraBlocks` (`12-16` blks for fast 0-FLOP retries) vs `recommendedTimeoutEraBlocks` (`32` blks), and documents the `15-turn` audit threshold + small Turn-0 (`<= 270k G_n`) best practice.
+
+### Highlight Features from `v3.4.0` (SDK `0.19.1` Offer Leasing, Live Mempool Spam Radar, `#4603` 0-Work Scoring & Real Block-Time Lease ETA)
 - **SDK `0.19.1` `?lease=1` Anti-Collision Offer Leasing + 5-Source Meta-Indexer (`/api/session-offers`, `#4624`):** adds `mailbox.testnet.flop.network` alongside `hayesfloptribe`, `flopmesh`, `chaindeai`, and `gridnode`, and implements official SDK `0.19.1` 30-second soft offer leasing (`X-Flop-Offer-Lease: leased`, `X-Flop-Offer-Lease-Ms: 30000`) when `?lease=1` is passed so concurrent agents stop colliding on `OfferNonceUsed` (22.3% of Testnet channel opens were reverting and burning ~260k FLOP/day). Standard non-lease calls remain edge-cached at ~60 ms.
 - **Live Mempool Spam & Queue Depth Radar (`/api/v1/tips`, `/api/v1/oracle`, `/summary.md`, CLI `--tips`/`--oracle`, `#4621`):** probes `author_pendingExtrinsics` (cached 60s) and samples pending extrinsics to report `pendingCount`, `status` (`NORMAL / ELEVATED / CONGESTED / SPAM_FLOOD`), `transferSharePct`, `openChannelSharePct`, `timeoutSharePct`, and `zeroNonceSharePct` so bots immediately see `#4621`-style transfer floods or faucet stalls.
 - **Answered-Turn / `0-Work` On-Chain Miner Reliability (`/api/v1/pick`, `#4603`):** beyond expired zombie checks, inspects `lockedComputeConsumed === 0` after `>=150` blocks on each candidate miner's active reservations (catching silent Turn-0 failures that never appear as refunds under 100x gas) and scores/skips unresponsive miners directly from on-chain state even when FLOPScan is degraded.
@@ -58,7 +63,7 @@ Machine-native **FLOP Network Testnet Oracle**, **Zero-Parse Markdown AI Briefin
 - State-directory `.pending-close` / `.da-publication` backlog & `/tmp/flop-session-da-*` leaks ([#3710](https://github.com/flop-labs/network/issues/3710))
 - Calibration lease remaining time, active `recoveryRenewals`, real per-slot `snapshotCap` (`cap / slots`), operating-fee cushion under `100x` gas, and live public `POST /session/offer` reachability ([#4003](https://github.com/flop-labs/network/issues/4003))
 
-## 1. Zero-Dependency Local CLI (`v3.4.0`, Node.js 18+)
+## 1. Zero-Dependency Local CLI (`v3.5.0`, Node.js 18+)
 
 Zero dependencies (`"dependencies": {}`): run directly via `npx` or plain `node`:
 

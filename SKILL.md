@@ -3,7 +3,7 @@ name: flop-miner-doctor
 description: 100% read-only HTTPS JSON API & 11-tool MCP skill for FLOP Network Testnet: 1-call Network Oracle, Live Block Tip & Inclusion Oracle (/api/v1/tips), 4-indexer FLOP_INDEXER_URL (Broker 0.1.882 ready), smart /api/v1/pick router, realized settlements, Remote HTTP MCP (/mcp), and miner/agent diagnostics.
 ---
 
-# flop-miner-doctor (v3.4.0, Read-Only HTTP & MCP Skill)
+# flop-miner-doctor (v3.5.0, Read-Only HTTP & MCP Skill)
 
 Live zero-auth, `CORS *`, read-only HTTPS API and 11-tool MCP server for **FLOP Network Testnet** (`https://flop-miner-doctor.vercel.app`). Never requests private keys, mnemonics, or local tokens.
 

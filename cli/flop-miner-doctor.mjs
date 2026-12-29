@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * flop-miner-doctor v3.4.0 - Zero-dependency FLOP Testnet Oracle, Live Tip Oracle,
+ * flop-miner-doctor v3.5.0 - Zero-dependency FLOP Testnet Oracle, Live Tip Oracle,
  * Smart Router, Realized Settlements, Archive RPC Health, and Miner/Agent Diagnostics CLI.
  *
- * Read-only by default. Instant v3.4 machine-native query modes:
+ * Read-only by default. Instant v3.5 machine-native query modes:
  *   --summary        Zero-parse Markdown AI briefing (gas, live tips, archive RPC, top 5 picks)
  *   --oracle         1-call FLOP Testnet Network Oracle (gas, live tips, faucet, voucher pools)
  *   --tips           Live finalized-block Tip & Inclusion Oracle (untipped %, p50/p90, per-call minTip)
@@ -26,7 +26,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameS
 import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const VERSION = '3.4.0';
+const VERSION = '3.5.0';
 const DEFAULT_API_BASE = 'https://flop-miner-doctor.vercel.app';
 const DEFAULT_RPCS = [
   'https://flop-testnet-rpc.publicnode.com',
@@ -62,6 +62,7 @@ function parseArgs(argv) {
     limit: '',
     noSkipTimeouts: false,
     broker: false,
+    bigSession: false,
     avoidBatched: false,
     fast: false,
     checkProbe: false,
@@ -92,6 +93,7 @@ function parseArgs(argv) {
     else if (k === '--limit') args.limit = next();
     else if (k === '--no-skip-timeouts') args.noSkipTimeouts = true;
     else if (k === '--broker') args.broker = true;
+    else if (k === '--big-session' || k === '--big') args.bigSession = true;
     else if (k === '--avoid-batched' || k === '--avoid-batched-settle') args.avoidBatched = true;
     else if (k === '--fast') args.fast = true;
     else if (k === '--check-probe') args.checkProbe = true;
@@ -140,7 +142,7 @@ OPTIONS:
   --miner <SS58>             Optional miner SS58 address to include live gpu-probe-v1 & Block Rewards
   --api-base <url>           Optional API base (default: https://flop-miner-doctor.vercel.app)
 
-V3.4 ORACLE, TIP & MEMPOOL RADAR, ARCHIVE RPC, ROUTER & WALLET MODES:
+V3.5 ORACLE, TIP & MEMPOOL RADAR, ARCHIVE RPC, ROUTER & WALLET MODES:
   --summary                  Zero-parse Markdown AI briefing (gas, live tips, archive RPC, top 5 picks)
   --oracle                   1-call live Testnet Oracle (gas, live tips, faucet, 3-pool vouchers, RPC)
   --tips                     Live finalized-block Tip & Inclusion Oracle (--blocks <n>, untipped %, per-call minTip)
@@ -149,6 +151,7 @@ V3.4 ORACLE, TIP & MEMPOOL RADAR, ARCHIVE RPC, ROUTER & WALLET MODES:
     --max-flop <n>           Optional max minEscrow FLOP for --pick (e.g. 2.5)
     --min-turns <n>          Optional minimum maxTurns for --pick (default 4)
     --broker                 Enforce official Testnet Broker 0.1.882 limits & print static-miner.mjs admit command
+    --big-session            Filter to <=1.0 FLOP, >=15 turns, >=10M G_n effective ceiling miners (optimal <=15t)
     --avoid-batched          Skip miners settling via utility.forceBatch (stock SDK #3583 safety)
     --no-skip-timeouts       Include timeout-prone miners with expired zombie slots
     --limit <n>              Optional max candidates for --pick (default 5)
@@ -1105,7 +1108,7 @@ async function runV3Mode(opts) {
     console.log(`  Global   : min=${d.globalTipsFlop.min}F | p10=${d.globalTipsFlop.p10}F | p50=${d.globalTipsFlop.p50}F | p90=${d.globalTipsFlop.p90}F | max=${d.globalTipsFlop.max}F`);
     console.log(`  Rec Tips : open=${d.recommendedTipsFlop.openChannel}F | settle=${d.recommendedTipsFlop.settle}F | evidence=${d.recommendedTipsFlop.registerEvidence}F | timeout=${d.recommendedTipsFlop.timeout}F | dropCap=${d.recommendedTipsFlop.dropCapacityReservation ?? 0.03}F`);
     if (d.mortalEraAdvice) {
-      console.log(`  MortalEra: period=${d.mortalEraAdvice.recommendedPeriodBlocks} blks (finalityLag=${d.mortalEraAdvice.finalityLagBlocks} blks) | 30+ turn settle: 0.008F/turn (cap 1F)`);
+      console.log(`  MortalEra: open=${d.mortalEraAdvice.recommendedOpenEraBlocks ?? 12} blks | timeout=${d.mortalEraAdvice.recommendedTimeoutEraBlocks ?? 32} blks | miner=${d.mortalEraAdvice.recommendedPeriodBlocks} blks (lag=${d.mortalEraAdvice.finalityLagBlocks})`);
       if (d.mortalEraAdvice.agentOpenTimeoutWarning) {
         console.log(`  OpenTrap : ${d.mortalEraAdvice.agentOpenTimeoutWarning}`);
       }
@@ -1146,6 +1149,7 @@ async function runV3Mode(opts) {
     if (opts.minTurns) qs.set('minTurns', opts.minTurns);
     if (opts.noSkipTimeouts) qs.set('skipTimeouts', 'false');
     if (opts.broker) qs.set('broker', 'true');
+    if (opts.bigSession) qs.set('bigSession', 'true');
     if (opts.avoidBatched) qs.set('avoidBatchedSettle', 'true');
     if (opts.limit) qs.set('limit', opts.limit);
     const d = await fetchV3(`/api/v1/pick${qs.toString() ? `?${qs.toString()}` : ''}`);
@@ -1154,14 +1158,21 @@ async function runV3Mode(opts) {
     for (const p of d.picks || []) {
       const batchTag = p.reliability?.usesBatchedSettle ? ' BATCH#3583' : '';
       const zwTag = p.reliability?.zeroWorkStalled > 0 ? ` ${p.reliability.zeroWorkStalled}zw` : '';
-      const rel = p.reliability ? ` [${p.reliability.status} ${p.reliability.expiredZombies}z${zwTag}${batchTag}]` : '';
-      console.log(`  #${p.rank} [${p.tier}]${rel} ${p.model} | ${p.minEscrowFlop} FLOP | ${p.maxTurns}t / ${p.maxDurationBlocks}blks | maxV/F=${p.economics.maxVouchersPerFlop} | src=${p.source} | ${p.miner}`);
+      const bigTag = p.economics?.bigSessionReady ? ' BIG15' : '';
+      const capStr = p.economics?.effectiveMaxGn ? ` cap=${(p.economics.effectiveMaxGn / 1e6).toFixed(1)}M` : '';
+      const rel = p.reliability ? ` [${p.reliability.status} ${p.reliability.expiredZombies}z${zwTag}${batchTag}${bigTag}]` : '';
+      console.log(`  #${p.rank} [${p.tier}]${rel} ${p.model} | ${p.minEscrowFlop} FLOP | ${p.maxTurns}t / ${p.maxDurationBlocks}blks${capStr} | maxV/F=${p.economics.maxVouchersPerFlop} | src=${p.source} | ${p.miner}`);
       if (p.economics.decision1Warning) console.log(`     WARN: ${p.economics.decision1Warning}`);
     }
     if (opts.broker && d.recommended?.brokerAdmitCommand) {
       console.log(`\n  Broker Admit (0.1.882):\n  ${d.recommended.brokerAdmitCommand}\n`);
     } else if (d.recommended?.cliCommand) {
-      console.log(`\n  Quick CLI:\n  ${d.recommended.cliCommand}\n`);
+      console.log(`\n  Quick CLI:\n  ${d.recommended.cliCommand}`);
+      if (d.recommended?.directOfferCurl) {
+        console.log(`  Exclusive Direct Offer (>=45 blks expiry, 0 OfferNonceUsed):\n  ${d.recommended.directOfferCurl}\n`);
+      } else {
+        console.log('');
+      }
     }
     return d.picks?.length ? 0 : 1;
   }

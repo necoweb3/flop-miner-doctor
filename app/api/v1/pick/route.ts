@@ -24,11 +24,13 @@ export async function GET(req: NextRequest) {
     const minDurationRaw = sp.get('minDuration');
     const skipTimeoutsRaw = sp.get('skipTimeouts');
     const brokerRaw = sp.get('broker');
+    const bigSessionRaw = sp.get('bigSession') ?? sp.get('big');
     const avoidBatchedRaw = sp.get('avoidBatchedSettle') ?? sp.get('avoidBatched');
     const format = sp.get('format')?.trim().toLowerCase() || 'json';
     const limitRaw = sp.get('limit') ?? sp.get('count');
 
     const broker = brokerRaw === 'true' || brokerRaw === '1';
+    const bigSession = bigSessionRaw === 'true' || bigSessionRaw === '1';
     const avoidBatchedSettle = avoidBatchedRaw === 'true' || avoidBatchedRaw === '1';
 
     const data = await pickBestMiners({
@@ -38,11 +40,12 @@ export async function GET(req: NextRequest) {
       minDuration: minDurationRaw ? Number(minDurationRaw) : undefined,
       skipTimeouts: skipTimeoutsRaw !== 'false' && skipTimeoutsRaw !== '0',
       broker,
+      bigSession,
       avoidBatchedSettle,
       limit: limitRaw ? Number(limitRaw) : 5,
     });
 
-    if (format === 'cmd' || format === 'sh' || format === 'broker-sh') {
+    if (format === 'cmd' || format === 'sh' || format === 'broker-sh' || format === 'direct-offer') {
       const rec = data.recommended;
       if (!rec) {
         return new NextResponse('# No matching live FLOP miner found for the given filters.\n', {
@@ -50,7 +53,12 @@ export async function GET(req: NextRequest) {
           headers: { ...CORS_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' },
         });
       }
-      const line = format === 'broker-sh' || broker ? rec.brokerAdmitCommand : rec.cliCommand;
+      const line =
+        format === 'direct-offer'
+          ? rec.directOfferCurl
+          : format === 'broker-sh' || broker
+            ? rec.brokerAdmitCommand
+            : rec.cliCommand;
       return new NextResponse(`${line}\n`, {
         status: 200,
         headers: {

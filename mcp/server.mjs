@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * flop-miner-doctor MCP Server (v3.4.0) - Zero-dependency stdio Model Context Protocol server.
+ * flop-miner-doctor MCP Server (v3.5.0) - Zero-dependency stdio Model Context Protocol server.
  *
  * Exposes 11 read-only FLOP Network Testnet Oracle, Live Tip Oracle, Smart Router,
  * Realized Settlements, RPC Consensus, Unified Wallet, and Miner/Agent Diagnostics tools:
@@ -22,7 +22,7 @@
 import { createInterface } from 'node:readline';
 
 const SERVER_NAME = 'flop-miner-doctor';
-const SERVER_VERSION = '3.4.0';
+const SERVER_VERSION = '3.5.0';
 const PROTOCOL_VERSION = '2024-11-05';
 const API_BASE = (process.env.FLOP_DOCTOR_API_BASE || 'https://flop-miner-doctor.vercel.app').replace(/\/+$/, '');
 
@@ -82,6 +82,10 @@ const TOOLS = [
         broker: {
           type: 'boolean',
           description: 'Enforce official Testnet Broker 0.1.882 limits (<=10 FLOP, bare HTTPS origin) and emit static-miner.mjs admit command.',
+        },
+        bigSession: {
+          type: 'boolean',
+          description: 'Filter to big-session ready miners (<=1.0 FLOP, >=15 turns, >=10M G_n effective on-chain channel ceiling).',
         },
         avoidBatchedSettle: {
           type: 'boolean',
@@ -265,6 +269,7 @@ async function handleToolCall(name, args = {}) {
     if (typeof args.minDuration === 'number' && Number.isFinite(args.minDuration)) qs.set('minDuration', String(args.minDuration));
     if (args.skipTimeouts === false) qs.set('skipTimeouts', 'false');
     if (args.broker === true) qs.set('broker', 'true');
+    if (args.bigSession === true) qs.set('bigSession', 'true');
     if (args.avoidBatchedSettle === true) qs.set('avoidBatchedSettle', 'true');
     if (typeof args.limit === 'number' && Number.isFinite(args.limit)) qs.set('limit', String(args.limit));
     const suffix = qs.toString() ? `?${qs.toString()}` : '';

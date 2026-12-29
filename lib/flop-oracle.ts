@@ -19,7 +19,7 @@ import {
   type NetworkBlockRewardsSummary,
 } from './flop-rpc';
 
-export const SERVICE_VERSION = '3.4.0';
+export const SERVICE_VERSION = '3.5.0';
 export const FLOP_TESTNET_GENESIS =
   '0x918abd58fb16306b30ef3886514cfaebffecb4de43e82b6f8ec4795c43cfd800';
 export const EPOCH_PRICE_PER_GFLOP_FLOP = 2e-8;
@@ -174,6 +174,8 @@ export interface LiveTipOracleReport {
     finalizedBlock: number;
     finalityLagBlocks: number;
     recommendedPeriodBlocks: 16 | 32 | 64;
+    recommendedOpenEraBlocks: 12 | 16 | 32;
+    recommendedTimeoutEraBlocks: 32 | 64;
     multiTurnSettleTipRule: string;
     agentOpenTimeoutWarning: string;
     reason: string;
@@ -256,6 +258,9 @@ export interface NetworkOracleReport {
     faucetSpendGateMinerPaidFlop: number;
     faucetSpendGateMinEscrowFlop: number;
     maxSettlementTurns: number;
+    optimalMaxTurnsBeforeAudit: number;
+    recommendedTurn0MaxGn: number;
+    directOfferMinExpiryBlocks: number;
     calibrationLeaseBlocks: number;
   };
 }
@@ -338,7 +343,12 @@ export interface PickedMinerCandidate {
   economics: {
     recommendedEscrowFlop: number;
     maxGnByEscrow: number;
+    perSlotRateGn: number | null;
+    channelCeilingGn: number | null;
+    effectiveMaxGn: number;
     safeTargetGn: number;
+    estSettleWaitBlocks: number | null;
+    bigSessionReady: boolean;
     estOpenFeeFlop: number;
     recommendedTipFlop: number;
     estTotalCostFlop: number;
@@ -363,6 +373,7 @@ export interface PickedMinerCandidate {
   };
   cliCommand: string;
   brokerAdmitCommand: string;
+  directOfferCurl: string;
   signedOffer: NormalizedOfferRow['offer'];
   minerSignature: string;
 }
@@ -379,6 +390,7 @@ export interface PickResponse {
     minDuration: number;
     skipTimeouts: boolean;
     broker: boolean;
+    bigSession: boolean;
     avoidBatchedSettle: boolean;
     limit: number;
   };
@@ -389,6 +401,7 @@ export interface PickResponse {
     decision1: string;
     tipRule: string;
     escrowCapRule: string;
+    bigSessionRule: string;
   };
   recommended: PickedMinerCandidate | null;
   picks: PickedMinerCandidate[];
@@ -512,7 +525,71 @@ let tipOracleCache: { fetchedAt: number; blocks: number; data: LiveTipOracleRepo
 let mempoolRadarCache: { fetchedAt: number; data: MempoolRadarSnapshot } | null = null;
 let modelCatalogCache: { fetchedAt: number; map: Map<string, ModelCatalogEntry> } | null = null;
 let offersCache: { fetchedAt: number; data: AggregatedOffersResponse; leasePool: NormalizedOfferRow[] } | null = null;
+let endpointAdsCache: {
+  fetchedAt: number;
+  map: Map<string, {
+    endpoint: string | null;
+    model: string | null;
+    capacity_free_slots: number | null;
+    latencyMs: number | null;
+    cap_gflops: number | null;
+  }>;
+} | null = null;
 let settlementsCache: { fetchedAt: number; blocks: number; data: RecentSettlementsResponse } | null = null;
+
+async function fetchEndpointAdsMap() {
+  if (endpointAdsCache && Date.now() - endpointAdsCache.fetchedAt < 90_000) {
+    return endpointAdsCache.map;
+  }
+  return singleflight('endpointAdsMap', async () => {
+    if (endpointAdsCache && Date.now() - endpointAdsCache.fetchedAt < 90_000) {
+      return endpointAdsCache.map;
+    }
+    const map = new Map<string, {
+      endpoint: string | null;
+      model: string | null;
+      capacity_free_slots: number | null;
+      latencyMs: number | null;
+      cap_gflops: number | null;
+    }>();
+    // Try full 2,500+ endpoint-ads directory first, falling back to /api/miners
+    for (const url of [
+      'https://flopmesh.com/api/endpoint-ads?all=1',
+      'https://flopmesh.com/api/miners',
+    ]) {
+      try {
+        const res = await fetch(url, {
+          signal: AbortSignal.timeout(6_500),
+          headers: { accept: 'application/json', 'user-agent': `flop-miner-doctor/${SERVICE_VERSION}` },
+        });
+        if (!res.ok) continue;
+        const j = await res.json();
+        const rawDir = Array.isArray(j?.data) ? j.data : [];
+        if (rawDir.length === 0) continue;
+        for (const m of rawDir) {
+          if (typeof m?.miner !== 'string') continue;
+          const prev = map.get(m.miner);
+          const ep = typeof m.endpoint === 'string' && m.endpoint.trim() ? m.endpoint.trim() : null;
+          if (!prev || (!prev.endpoint && ep)) {
+            map.set(m.miner, {
+              endpoint: ep,
+              model: typeof m.model === 'string' ? m.model : null,
+              capacity_free_slots: m.capacity_free_slots != null ? Number(m.capacity_free_slots) : null,
+              latencyMs: m.latencyMs != null ? Number(m.latencyMs) : null,
+              cap_gflops: m.cap_gflops != null ? Number(m.cap_gflops) : null,
+            });
+          }
+        }
+        if (map.size > 0) break;
+      } catch {}
+    }
+    if (map.size > 0) {
+      endpointAdsCache = { fetchedAt: Date.now(), map };
+      return map;
+    }
+    return endpointAdsCache?.map ?? map;
+  });
+}
 const offerLeaseMap = new Map<string, number>();
 const pickResultCache = new Map<string, { fetchedAt: number; data: PickResponse }>();
 const walletCache = new Map<string, { fetchedAt: number; data: UnifiedWalletReport }>();
@@ -870,13 +947,15 @@ async function scanLiveTipOracleWithApi(
       finalizedBlock: toBlock,
       finalityLagBlocks,
       recommendedPeriodBlocks,
+      recommendedOpenEraBlocks: finalityLagBlocks <= 6 ? 12 : finalityLagBlocks <= 12 ? 16 : 32,
+      recommendedTimeoutEraBlocks: finalityLagBlocks <= 12 ? 32 : 64,
       multiTurnSettleTipRule:
         '30+ turn settlements carry higher tx weight: scale settle tip by turns * 0.008 FLOP (cap 1.0 FLOP) so priority still saturates u64::MAX.',
       agentOpenTimeoutWarning:
-        'Under congestion, u64::MAX-tied extrinsics land in their final 1-2 mortal blocks. Default 64-block era takes ~135-145s (at ~2.2s/blk), exceeding stock SDK 120s open timeout and leaving orphaned locked channels. Agents should sign opens with period=16 (~35s) or 32 (~70s) and verify on-chain until death+2.',
+        'Under congestion, u64::MAX-tied extrinsics land in their final 1-2 mortal blocks (~37% open landing rate). Default 64-block era takes ~135-145s, exceeding stock SDK 120s open timeout and stranding channels. Agents should sign opens with period=12-16 blocks (~20-35s, 0 FLOP cost on miss), timeouts with period=32, and verify on-chain until death+2.',
       reason:
         finalityLagBlocks <= 6
-          ? `Finality lag is low (${finalityLagBlocks} blks). Under #4401 u64::MAX priority ties, shorter mortal era (period=16 blks) improves tie-breaking and releases expired signer fences 4x faster than period=64.`
+          ? `Finality lag is low (${finalityLagBlocks} blks). Under #4401 u64::MAX priority ties, shorter mortal era (period=12-16 blks) improves tie-breaking and releases expired signer fences 4x faster than period=64.`
           : `Finality lag is elevated (${finalityLagBlocks} blks). Use mortal era period=${recommendedPeriodBlocks} blks so extrinsics do not expire before finality.`,
     },
     batchedSettleTelemetry: {
@@ -1316,6 +1395,9 @@ export async function fetchNetworkOracle(): Promise<NetworkOracleReport> {
         faucetSpendGateMinerPaidFlop: 0.425,
         faucetSpendGateMinEscrowFlop: 0.52,
         maxSettlementTurns: 1024,
+        optimalMaxTurnsBeforeAudit: 15,
+        recommendedTurn0MaxGn: 270_000,
+        directOfferMinExpiryBlocks: 45,
         calibrationLeaseBlocks: 604800,
       },
     };
@@ -1333,14 +1415,9 @@ export async function fetchAggregatedSessionOffers(): Promise<AggregatedOffersRe
     if (offersCache && Date.now() - offersCache.fetchedAt < 45_000) {
       return offersCache.data;
     }
-    const [conn, dirRes, ...srcResults] = await Promise.all([
+    const [conn, dirMap, ...srcResults] = await Promise.all([
       connectApi(10_000),
-      fetch('https://flopmesh.com/api/miners', {
-        signal: AbortSignal.timeout(5_000),
-        headers: { accept: 'application/json' },
-      })
-        .then((r) => (r.ok ? r.json() : null))
-        .catch(() => null),
+      fetchEndpointAdsMap(),
       ...OFFER_INDEXER_SOURCES.map(async (s) => {
         try {
           const r = await fetch(s.url, {
@@ -1367,13 +1444,6 @@ export async function fetchAggregatedSessionOffers(): Promise<AggregatedOffersRe
     const headBlock = hdr.number.toNumber();
     const feeMultiplier = Number((Number(BigInt(fmRaw.toString())) / 1e18).toFixed(2));
     const recommendedTipFlop = recommendedTipForMultiplier(feeMultiplier);
-
-    // Index flopmesh directory metadata by miner address for latency/slots/cap enrichment
-    const dirMap = new Map<string, any>();
-    const rawDir = Array.isArray((dirRes as any)?.data) ? (dirRes as any).data : [];
-    for (const m of rawDir) {
-      if (typeof m?.miner === 'string') dirMap.set(m.miner, m);
-    }
 
     const sourceCounts: Record<string, number> = {};
     let totalRaw = 0;
@@ -1528,25 +1598,34 @@ export async function pickBestMiners(params: {
   minDuration?: number;
   skipTimeouts?: boolean;
   broker?: boolean;
+  bigSession?: boolean;
   avoidBatchedSettle?: boolean;
   limit?: number;
 }): Promise<PickResponse> {
   const modelQuery = params.model?.trim().toLowerCase() || null;
   const broker = Boolean(params.broker);
+  const bigSession = Boolean(params.bigSession);
   const avoidBatchedSettle = Boolean(params.avoidBatchedSettle);
   const rawMaxFlop =
     params.maxFlop != null && Number.isFinite(params.maxFlop) && params.maxFlop > 0 ? params.maxFlop : null;
   // Official Testnet broker-gateway 0.1.882 caps opening escrow at 10 FLOP (tools/broker/escrow.mjs)
-  const maxFlop = broker ? Math.min(rawMaxFlop ?? 10, 10) : rawMaxFlop;
-  const minTurns = Math.max(1, Math.min(1024, Number(params.minTurns ?? (broker ? 1 : 4)) || 4));
+  const maxFlop = broker
+    ? Math.min(rawMaxFlop ?? 10, 10)
+    : bigSession
+      ? Math.min(rawMaxFlop ?? 1.0, 1.0)
+      : rawMaxFlop;
+  const minTurns = Math.max(
+    1,
+    Math.min(1024, Number(params.minTurns ?? (bigSession ? 15 : broker ? 1 : 4)) || (bigSession ? 15 : 4))
+  );
   const minDuration = Math.max(
     broker ? 60 : 300,
-    Math.min(10000, Number(params.minDuration ?? (broker ? 600 : 600)) || 600)
+    Math.min(10000, Number(params.minDuration ?? (bigSession ? 1800 : 600)) || (bigSession ? 1800 : 600))
   );
   const skipTimeouts = params.skipTimeouts !== false;
   const limit = Math.max(1, Math.min(25, Number(params.limit ?? 5) || 5));
 
-  const filterKey = `${modelQuery ?? ''}|${maxFlop ?? ''}|${minTurns}|${minDuration}|${skipTimeouts ? 1 : 0}|${broker ? 1 : 0}|${avoidBatchedSettle ? 1 : 0}|${limit}`;
+  const filterKey = `${modelQuery ?? ''}|${maxFlop ?? ''}|${minTurns}|${minDuration}|${skipTimeouts ? 1 : 0}|${broker ? 1 : 0}|${bigSession ? 1 : 0}|${avoidBatchedSettle ? 1 : 0}|${limit}`;
   const cachedPick = pickResultCache.get(filterKey);
   if (cachedPick && Date.now() - cachedPick.fetchedAt < 45_000) {
     return cachedPick.data;
@@ -1612,6 +1691,7 @@ export async function pickBestMiners(params: {
 
   type RelInfo = PickedMinerCandidate['reliability'];
   const relMap = new Map<string, RelInfo>();
+  const perSlotRateMap = new Map<string, number>();
   const probeSet = matching.slice(0, Math.min(18, Math.max(limit * 3, 12)));
 
   if (probeSet.length > 0) {
@@ -1632,12 +1712,18 @@ export async function pickBestMiners(params: {
         probeSet.map(async (r) => {
           const m = r.offer.miner;
           try {
-            const [resRaw, creditRaw] = await Promise.all([
+            const [resRaw, creditRaw, rateOpt] = await Promise.all([
               api!.query.computeChannel.minerCapacityReservations(m),
               pIdx !== null && api!.query?.blockRewards?.periodCredit
                 ? api!.query.blockRewards.periodCredit(pIdx, m).catch(() => null)
                 : Promise.resolve(null),
+              api!.query?.computeChannel?.minerCapacityReservationRate
+                ? api!.query.computeChannel.minerCapacityReservationRate(m).catch(() => null)
+                : Promise.resolve(null),
             ]);
+            const perSlotRate =
+              rateOpt && (rateOpt as any)?.isSome ? Number((rateOpt as any).unwrap().toString()) : 0;
+            if (perSlotRate > 0) perSlotRateMap.set(m, perSlotRate);
             const resArr = Array.isArray(resRaw.toJSON()) ? (resRaw.toJSON() as any[]) : [];
             const periodCoopGn = creditRaw ? Number(creditRaw.toString() || '0') : 0;
             const chIds = resArr
@@ -1725,9 +1811,26 @@ export async function pickBestMiners(params: {
     .map((r) => {
       const escrow = r.minEscrowFlop;
       const maxGnByEscrow = Math.floor(escrow / EPOCH_PRICE_PER_GFLOP_FLOP);
-      const safeTargetGn = Math.floor(maxGnByEscrow * 0.95);
+      const perSlotRateGn = perSlotRateMap.get(r.offer.miner) ?? null;
+      const channelCeilingGn =
+        perSlotRateGn !== null ? perSlotRateGn * r.maxDurationBlocks : null;
+      const effectiveMaxGn =
+        channelCeilingGn !== null ? Math.min(maxGnByEscrow, channelCeilingGn) : maxGnByEscrow;
+      const safeTargetGn = Math.floor(effectiveMaxGn * 0.95);
+      const estSettleWaitBlocks =
+        perSlotRateGn !== null && perSlotRateGn > 0
+          ? Math.ceil(safeTargetGn / perSlotRateGn)
+          : null;
+      const bigSessionReady = Boolean(
+        escrow >= 0.5 &&
+          escrow <= 1.0 &&
+          r.maxTurns >= 15 &&
+          effectiveMaxGn >= 10_000_000
+      );
       const estTotalCostFlop = Number((escrow + estOpenFeeFlop + recommendedTipFlop).toFixed(3));
-      const maxPossibleVouchers = Number(escrow.toFixed(4));
+      const maxPossibleVouchers = Number(
+        Math.min(escrow * 0.85, effectiveMaxGn * EPOCH_PRICE_PER_GFLOP_FLOP).toFixed(4)
+      );
       const maxVouchersPerFlop = Number((maxPossibleVouchers / Math.max(0.01, estTotalCostFlop)).toFixed(4));
 
       const usesBatchedFallback = recentBatchedSettleMiners.has(r.offer.miner);
@@ -1747,10 +1850,12 @@ export async function pickBestMiners(params: {
 
       let score = baseHeuristic(r);
 
-      // On-chain reliability, timeout & answered-turn (#4603) weighting
+      // On-chain reliability, timeout, answered-turn (#4603) & big-session ceiling weighting
       if (reliability.status === 'PROVEN' && reliability.expiredZombies === 0) score += 14;
       if (reliability.recentSettled > 0) score += 6;
       if (reliability.answeredActive > 0 && reliability.zeroWorkStalled === 0) score += 6;
+      if (bigSessionReady) score += 12;
+      if (channelCeilingGn !== null && channelCeilingGn < 5_000_000) score -= 10;
       if (reliability.expiredZombies > 0) score -= reliability.expiredZombies * 18;
       if (reliability.zeroWorkStalled > 0) score -= reliability.zeroWorkStalled * 12;
 
@@ -1768,6 +1873,7 @@ export async function pickBestMiners(params: {
       const bareOrigin = r.endpoint!.replace(/\/+$/, '');
       const cliCommand = `FLOP_INDEXER_URL=https://flop-miner-doctor.vercel.app flop session run --miner ${r.offer.miner} --model "${modelDisplay}" --max-flop ${escrow.toFixed(2)}`;
       const brokerAdmitCommand = `FLOP_INDEXER_URL=https://flop-miner-doctor.vercel.app GATEWAY_BROKER_MAX_OPENING_ESCROW_FLOP=${Math.min(10, Math.max(escrow, 1)).toFixed(2)} GATEWAY_BROKER_MAX_EXPOSURE_FLOP=${Math.min(100, Math.max(escrow * 5, 10)).toFixed(2)} node static-miner.mjs admit "${modelDisplay}" ${r.offer.miner} ${bareOrigin}`;
+      const directOfferCurl = `curl -sS -X POST "${bareOrigin}/session/offer" -H "content-type: application/json" -d "{}"`;
 
       return {
         rank: 0,
@@ -1786,7 +1892,12 @@ export async function pickBestMiners(params: {
         economics: {
           recommendedEscrowFlop: escrow,
           maxGnByEscrow,
+          perSlotRateGn,
+          channelCeilingGn,
+          effectiveMaxGn,
           safeTargetGn,
+          estSettleWaitBlocks,
+          bigSessionReady,
           estOpenFeeFlop,
           recommendedTipFlop,
           estTotalCostFlop,
@@ -1799,6 +1910,7 @@ export async function pickBestMiners(params: {
         tier,
         cliCommand,
         brokerAdmitCommand,
+        directOfferCurl,
         signedOffer: r.offer,
         minerSignature: r.minerSignature,
       };
@@ -1812,9 +1924,17 @@ export async function pickBestMiners(params: {
         skippedBatchedSettleCount += 1;
         return false;
       }
+      if (bigSession && item.economics.effectiveMaxGn < 10_000_000) {
+        return false;
+      }
       return true;
     })
-    .sort((a, b) => b.score - a.score || a.minEscrowFlop - b.minEscrowFlop || b.maxDurationBlocks - a.maxDurationBlocks);
+    .sort((a, b) =>
+      (bigSession ? Number(b.economics.bigSessionReady) - Number(a.economics.bigSessionReady) : 0) ||
+      b.score - a.score ||
+      a.minEscrowFlop - b.minEscrowFlop ||
+      b.maxDurationBlocks - a.maxDurationBlocks
+    );
 
   const picks = scored.slice(0, limit).map((item, idx) => ({ ...item, rank: idx + 1 }));
   const liveUntippedPct = tipOracleCache?.data?.untippedInclusionPct;
@@ -1831,6 +1951,7 @@ export async function pickBestMiners(params: {
       minDuration,
       skipTimeouts,
       broker,
+      bigSession,
       avoidBatchedSettle,
       limit,
     },
@@ -1841,9 +1962,10 @@ export async function pickBestMiners(params: {
       decision1: 'Unused escrow is NEVER refunded on cooperative settle (85% miner, 14% validator, 1% audit). Never over-escrow.',
       tipRule:
         recommendedTipFlop > 0
-          ? `Include tip >= ${recommendedTipFlop.toFixed(3)} FLOP (${liveUntippedPct !== undefined ? `${liveUntippedPct}% untipped inclusion observed` : `#4401 priority saturation`} at ${feeMult}x gas; unmodified @flop-labs/sdk@0.19.0 sends tip=0 #4398).`
+          ? `Include tip >= ${recommendedTipFlop.toFixed(3)} FLOP (${liveUntippedPct !== undefined ? `${liveUntippedPct}% untipped inclusion observed` : `#4401 priority saturation`} at ${feeMult}x gas; sign opens with 12-16 block mortal era for fast 0-FLOP retries).`
           : 'Low gas regime: 0 tip is sufficient.',
-      escrowCapRule: 'Stop multi-turn sessions at <=95% of (escrow / 2e-8) G_n to prevent VerifiedWorkExceedsEscrow settle reverts.',
+      escrowCapRule: 'Stop multi-turn sessions at <=95% of min(escrow / 2e-8, perSlotRateGn * maxDurationBlocks) to prevent VerifiedWorkExceedsEscrow and SettlementExceedsCalibrationCap reverts.',
+      bigSessionRule: 'Optimal large session: Turn 0 <= 270k G_n (cuts Turn-0 disconnects from 13.6% to 1.9%), heavy Turns 1..14, stop at <= 15 turns (Turn 16+ triggers an extra on-chain spot-check). Use directOfferCurl (POST /session/offer, >= 45 blks expiry) to avoid OfferNonceUsed races.',
     },
     recommended: picks[0] ?? null,
     picks,

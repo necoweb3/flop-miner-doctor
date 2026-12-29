@@ -1,4 +1,4 @@
-# flop-miner-doctor | Full AI Agent Reference & FLOP Testnet Oracle/Router Index (v3.4.0)
+# flop-miner-doctor | Full AI Agent Reference & FLOP Testnet Oracle/Router Index (v3.5.0)
 
 > Canonical URL: https://flop-miner-doctor.vercel.app/
 > Zero-Parse Markdown Live Briefing: `GET https://flop-miner-doctor.vercel.app/summary.md`
@@ -12,7 +12,7 @@
 > Agent Skill Install: `npx skills add necoweb3/flop-miner-doctor`
 > Zero-Dependency CLI & Stdio MCP: Node.js 18+ (`"dependencies": {}`, 100% read-only web API, zero keys/wallet connect)
 
-## 0. v3.4.0 Machine-Native Endpoints (Use FIRST for Any FLOP Bot, Broker, or AI Agent)
+## 0. v3.5.0 Machine-Native Endpoints (Use FIRST for Any FLOP Bot, Broker, or AI Agent)
 
 - `GET /summary.md` : Zero-parse Markdown AI briefing (chain, gas, finalized-block tips, archive RPC `#4592`, faucet/sponsor, 3-pool vouchers, top 5 routable picks, protocol invariants).
 - `GET /api/v1/oracle` : 1-call 20s-cached Network Oracle (head, finalized, TPS, avgBlockTimeMs, feeMultiplier, embedded live tip telemetry, live Faucet/Sponsor queue, live 3-pool voucher supplies & holder counts, Period pool, `fastestHttp`/`fastestWss`/`fastestArchiveWss` RPC, verified protocol invariants).
