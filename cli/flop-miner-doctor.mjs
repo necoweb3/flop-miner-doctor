@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * flop-miner-doctor v3.3.0 - Zero-dependency FLOP Testnet Oracle, Live Tip Oracle,
+ * flop-miner-doctor v3.4.0 - Zero-dependency FLOP Testnet Oracle, Live Tip Oracle,
  * Smart Router, Realized Settlements, Archive RPC Health, and Miner/Agent Diagnostics CLI.
  *
  * Read-only by default. Instant v3.2 machine-native query modes:
@@ -26,7 +26,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameS
 import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const VERSION = '3.3.0';
+const VERSION = '3.4.0';
 const DEFAULT_API_BASE = 'https://flop-miner-doctor.vercel.app';
 const DEFAULT_RPCS = [
   'https://flop-testnet-rpc.publicnode.com',
@@ -1084,6 +1084,9 @@ async function runV3Mode(opts) {
     if (d.liveTips) {
       console.log(`  LiveTips : untipped=${d.liveTips.untippedInclusionPct}% (${d.liveTips.inclusionVerdict}) | p50=${d.liveTips.p50TipFlop}F | batchedSettle=${d.liveTips.batchedSettlePct}%`);
     }
+    if (d.mempool) {
+      console.log(`  Mempool  : ${d.mempool.status} | pending=${d.mempool.pendingCount} (transfers=${d.mempool.transferSharePct}%, opens=${d.mempool.openChannelSharePct}%, timeouts=${d.mempool.timeoutSharePct}%)`);
+    }
     if (d.faucet) console.log(`  Faucet   : ${d.faucet.status.toUpperCase()} (${d.faucet.agentQueueWaiting}/${d.faucet.agentQueueCapacity}) | Sponsor: ${d.faucet.minerSponsorStatus} (${d.faucet.minerSponsorFreePositions} free)`);
     if (d.vouchers) console.log(`  Vouchers : Agent ${d.vouchers.agent.supply.toLocaleString('en-US')} (${d.vouchers.agent.holders.toLocaleString('en-US')} holders) | Miner ${d.vouchers.minerInference.supply.toLocaleString('en-US')} | BR ${d.vouchers.minerBlockReward.supply.toLocaleString('en-US')}`);
     console.log(`  Fast RPC : ${d.rpc?.fastestHttp} (${d.rpc?.consensusStatus}) | Archive WSS: ${d.rpc?.fastestArchiveWss ?? 'n/a'}`);
@@ -1108,6 +1111,10 @@ async function runV3Mode(opts) {
       }
     }
     console.log(`  Batched  : ${d.batchedSettleTelemetry.batchedSettlePct}% (${d.batchedSettleTelemetry.batchedSettleCount}/${d.batchedSettleTelemetry.batchedSettleCount + d.batchedSettleTelemetry.standaloneSettleCount} settles via utility.forceBatch)`);
+    if (d.mempool) {
+      console.log(`  Mempool  : ${d.mempool.status} | pending=${d.mempool.pendingCount} (n=${d.mempool.sampledCount}: transfers=${d.mempool.transferSharePct}%, opens=${d.mempool.openChannelSharePct}%, timeouts=${d.mempool.timeoutSharePct}%, untipped=${d.mempool.untippedSharePct}%)`);
+      if (d.mempool.warning) console.log(`  MemWarn  : ${d.mempool.warning}`);
+    }
     if (d.sdk0190BlockedWarning) console.log(`  WARN     : ${d.sdk0190BlockedWarning}`);
     for (const c of (d.byCall || []).slice(0, 10)) {
       console.log(`  ${c.call.padEnd(42)} n=${String(c.count).padEnd(5)} untipped=${String(c.untipped).padEnd(4)} min=${c.minTipFlop}F p50=${c.p50TipFlop}F rec=${c.recommendedTipFlop}F`);
@@ -1146,7 +1153,8 @@ async function runV3Mode(opts) {
     console.log(`\nflop-miner-doctor v${VERSION} - Smart Miner Picker (#${d.headBlock}, gas ${d.feeMultiplier}x, tip +${d.recommendedTipFlop} FLOP, matches=${d.totalMatching}, skippedTimeouts=${d.skippedTimeoutProneCount ?? 0}, skippedBatched=${d.skippedBatchedSettleCount ?? 0})`);
     for (const p of d.picks || []) {
       const batchTag = p.reliability?.usesBatchedSettle ? ' BATCH#3583' : '';
-      const rel = p.reliability ? ` [${p.reliability.status} ${p.reliability.expiredZombies}z${batchTag}]` : '';
+      const zwTag = p.reliability?.zeroWorkStalled > 0 ? ` ${p.reliability.zeroWorkStalled}zw` : '';
+      const rel = p.reliability ? ` [${p.reliability.status} ${p.reliability.expiredZombies}z${zwTag}${batchTag}]` : '';
       console.log(`  #${p.rank} [${p.tier}]${rel} ${p.model} | ${p.minEscrowFlop} FLOP | ${p.maxTurns}t / ${p.maxDurationBlocks}blks | maxV/F=${p.economics.maxVouchersPerFlop} | src=${p.source} | ${p.miner}`);
       if (p.economics.decision1Warning) console.log(`     WARN: ${p.economics.decision1Warning}`);
     }

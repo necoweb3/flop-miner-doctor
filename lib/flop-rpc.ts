@@ -59,7 +59,61 @@ export interface UpgradeRunbook {
 
 const CHANNEL_ID_DOMAIN_V1 = new TextEncoder().encode('FLOP/COMPUTE_CHANNEL/ID');
 
-const REAL_BLOCK_SECONDS = 1.26;
+const FALLBACK_BLOCK_SECONDS = 2.0;
+const AUTO_RENEWAL_LEAD_BLOCKS = 86_400;
+
+let _blockCadenceCache: { fetchedAt: number; avgBlockTimeMs: number } | null = null;
+let _activeValidatorsCache: { fetchedAt: number; count: number } | null = null;
+
+export async function fetchLiveBlockCadence(api: ApiPromise, headBlock?: number): Promise<number> {
+  if (_blockCadenceCache && Date.now() - _blockCadenceCache.fetchedAt < 120_000) {
+    return _blockCadenceCache.avgBlockTimeMs;
+  }
+  return singleflight('liveBlockCadence', async () => {
+    if (_blockCadenceCache && Date.now() - _blockCadenceCache.fetchedAt < 120_000) {
+      return _blockCadenceCache.avgBlockTimeMs;
+    }
+    try {
+      const head = headBlock ?? (await api.rpc.chain.getHeader()).number.toNumber();
+      const span = Math.min(300, Math.max(10, head - 1));
+      const oldHash = await api.rpc.chain.getBlockHash(head - span);
+      const oldApi = await api.at(oldHash);
+      const [nowTs, oldTs] = await Promise.all([
+        api.query.timestamp.now(),
+        oldApi.query.timestamp.now(),
+      ]);
+      const deltaMs = Number(nowTs.toString()) - Number(oldTs.toString());
+      const rawMs = deltaMs > 0 ? Math.round(deltaMs / span) : Math.round(FALLBACK_BLOCK_SECONDS * 1000);
+      const avgBlockTimeMs = Math.max(800, Math.min(10_000, rawMs));
+      _blockCadenceCache = { fetchedAt: Date.now(), avgBlockTimeMs };
+      return avgBlockTimeMs;
+    } catch {
+      return _blockCadenceCache?.avgBlockTimeMs ?? Math.round(FALLBACK_BLOCK_SECONDS * 1000);
+    }
+  });
+}
+
+export async function fetchActiveValidatorCount(api: ApiPromise): Promise<number | null> {
+  if (_activeValidatorsCache && Date.now() - _activeValidatorsCache.fetchedAt < 180_000) {
+    return _activeValidatorsCache.count;
+  }
+  return singleflight('activeValidators', async () => {
+    if (_activeValidatorsCache && Date.now() - _activeValidatorsCache.fetchedAt < 180_000) {
+      return _activeValidatorsCache.count;
+    }
+    try {
+      const vals = await api.query?.session?.validators?.();
+      const arr = vals ? (vals.toJSON() as unknown[]) : [];
+      if (Array.isArray(arr) && arr.length > 0) {
+        _activeValidatorsCache = { fetchedAt: Date.now(), count: arr.length };
+        return arr.length;
+      }
+      return _activeValidatorsCache?.count ?? null;
+    } catch {
+      return _activeValidatorsCache?.count ?? null;
+    }
+  });
+}
 
 export type CheckStatus = 'PASS' | 'WARN' | 'FAIL';
 
@@ -200,6 +254,7 @@ export interface AgentSpendGateStats {
   cumulativeEstMinerPaidFlop: number;
   shortfallFlop: number;
   likelyUnlocked: boolean;
+  preGrantOpenTrapNote: string;
 }
 
 export interface MinerBlockRewardsStats extends NetworkBlockRewardsSummary {
@@ -256,6 +311,8 @@ export interface AgentRescueChannel {
   isRecoverable: boolean;
   rescueAction: 'expireForceOpen' | 'timeout' | 'finalize' | 'wait';
   estFeeFlop: number | null;
+  estTipFlop: number | null;
+  estTotalReclaimFeeFlop: number | null;
   netProfitFlop: number | null;
   breakEvenMultiplier: number | null;
   profitVerdict:
@@ -286,6 +343,7 @@ export interface AgentDiagnosticReport {
     totalLockedEscrowFlop: number;
     recoverableEscrowFlop: number;
     profitableNowCount: number;
+    settlingFinalizableCount: number;
     spendGate: AgentSpendGateStats;
     channels: AgentRescueChannel[];
   };
@@ -300,6 +358,7 @@ export interface MinerDiagnosticReport {
     headBlock: number;
     specVersion: number;
     feeMultiplier: number;
+    avgBlockTimeMs: number;
     leaseBlocks: number;
     gpuProbeCount: number | null;
     gpuProbeStats: GpuProbeNetworkStats | null;
@@ -324,6 +383,10 @@ export interface MinerDiagnosticReport {
       expiresAt: number | null;
       remainingBlocks: number | null;
       estDaysRemaining: number | null;
+      renewalLeadBlocks: number;
+      renewalWindowStartBlock: number | null;
+      renewalWindowActive: boolean;
+      estDaysToRenewalWindow: number | null;
     };
     reservations: {
       total: number;
@@ -794,7 +857,8 @@ export async function fetchBlockRewardsContext(
 
     const nextPayoutBlock = Math.ceil((headBlock + 1) / distBlocks) * distBlocks;
     const blocksRemaining = Math.max(0, nextPayoutBlock - headBlock);
-    const estHoursRemaining = Number(((blocksRemaining * REAL_BLOCK_SECONDS) / 3600).toFixed(1));
+    const liveBlockSeconds = (await fetchLiveBlockCadence(api, headBlock)) / 1000;
+    const estHoursRemaining = Number(((blocksRemaining * liveBlockSeconds) / 3600).toFixed(1));
     const effectivePoolGn = Math.max(totalPeriodGn, snap.totalPeriodGn);
     const denomGn = Math.max(1, effectivePoolGn);
 
@@ -936,6 +1000,14 @@ export async function fetchUpgradeRunbook(): Promise<UpgradeRunbook> {
         title: 'Verify official GPU floor first: Compute Capability >= 8.0 & >= 16,000 MiB VRAM',
         detail:
           'Official upgrade helper 0.2.8 (Dec 28, pins miner-worker v0.1.891 with auto-tipped calibration txs, 64-block self-clearing fences, and 1h idle auto-remeasure) still hard-requires 1-8 whole NVIDIA GPUs with CC >= 8.0 (Ampere 30xx+) and >= 16,000 MiB total VRAM (MIG off). Sub-16 GB cards (6/8/12 GB) and Turing (CC 7.5) fail preflight: do NOT stop an active retained-cap miner to attempt it.',
+      },
+      {
+        id: 'nvidia_driver_580_cuda13',
+        severity: 'CRITICAL',
+        title: 'Verify NVIDIA host driver >= 580 before running helper 0.2.8 (CUDA 13.0 probe)',
+        detail:
+          'The gpu-probe image pinned by helper 0.2.8 uses torch 2.13 cu130 and fails CUDA init on driver 550.x ("The NVIDIA driver on your system is too old (found version 12040)", #4607). Check nvidia-smi before stopping an active miner and upgrade the host driver to 580+ first.',
+        ref: '#4607',
       },
       {
         id: 'archive_rpc_4592',
@@ -1260,20 +1332,28 @@ export async function diagnoseAgent(
         } catch {}
       }
 
+      // Include live priority tip in reclaim break-even (#4452: excluding tip causes net-loss timeouts at 100x gas)
+      const estTipFlop = isRecoverable ? recommendedTipForMultiplier(feeMultiplier) : null;
+      const estTotalReclaimFeeFlop =
+        estFeeFlop !== null
+          ? Number((estFeeFlop + (estTipFlop ?? 0)).toFixed(4))
+          : null;
       const netProfitFlop =
-        estFeeFlop !== null ? Number((escrowFlop - estFeeFlop).toFixed(4)) : null;
+        estTotalReclaimFeeFlop !== null
+          ? Number((escrowFlop - estTotalReclaimFeeFlop).toFixed(4))
+          : null;
       const baseFeeAt1x =
         estFeeFlop !== null && feeMultiplier > 0 ? estFeeFlop / feeMultiplier : 0.0136;
       const breakEvenMultiplier =
         isRecoverable && baseFeeAt1x > 0
-          ? Math.max(1, Math.floor(((escrowFlop - 0.05) / baseFeeAt1x) * 10) / 10)
+          ? Math.max(1, Math.floor(((escrowFlop - (estTipFlop ?? 0) - 0.05) / baseFeeAt1x) * 10) / 10)
           : null;
 
       let profitVerdict: AgentRescueChannel['profitVerdict'] = 'ACTIVE_WAIT_EXPIRY';
-      if (isRecoverable && estFeeFlop !== null && netProfitFlop !== null) {
+      if (isRecoverable && estTotalReclaimFeeFlop !== null && netProfitFlop !== null) {
         if (netProfitFlop <= 0.05) {
           profitVerdict = 'WAIT_LOWER_GAS';
-        } else if (freeBalanceFlop <= estFeeFlop + 0.03) {
+        } else if (freeBalanceFlop <= estTotalReclaimFeeFlop + 0.03) {
           profitVerdict = 'INSUFFICIENT_BALANCE';
         } else {
           profitVerdict = 'PROFITABLE_NOW';
@@ -1291,6 +1371,8 @@ export async function diagnoseAgent(
         isRecoverable,
         rescueAction,
         estFeeFlop,
+        estTipFlop,
+        estTotalReclaimFeeFlop,
         netProfitFlop,
         breakEvenMultiplier,
         profitVerdict,
@@ -1317,6 +1399,9 @@ export async function diagnoseAgent(
     );
     const profitableNowCount = channels.filter(
       (c) => c.profitVerdict === 'PROFITABLE_NOW'
+    ).length;
+    const settlingFinalizableCount = channels.filter(
+      (c) => c.isRecoverable && c.rescueAction === 'finalize'
     ).length;
     const waitGasCount = channels.filter((c) => c.profitVerdict === 'WAIT_LOWER_GAS').length;
     const insuffCount = channels.filter(
@@ -1355,21 +1440,21 @@ export async function diagnoseAgent(
         status: 'WARN',
         title: 'Expired Channels: Profitable Reclaim Ready',
         issueRef: '#4119',
-        value: `${profitableNowCount} ready · ${recoverableEscrowFlop} FLOP locked`,
-        detail: `${profitableNowCount} expired channel(s) have escrow exceeding the ~${estTimeoutFeeFlop} FLOP timeout fee at ${feeMultiplier}x gas.`,
+        value: `${profitableNowCount} ready · ${recoverableEscrowFlop} FLOP locked${settlingFinalizableCount > 0 ? ` (${settlingFinalizableCount} finalize)` : ''}`,
+        detail: `${profitableNowCount} expired channel(s) have escrow exceeding the ~${estTimeoutFeeFlop} FLOP base fee + priority tip at ${feeMultiplier}x gas (#4452).${settlingFinalizableCount > 0 ? ` ${settlingFinalizableCount} expired Settling channel(s) can be finalized permissionlessly (#4625).` : ''}`,
         remediation:
-          'Submit the listed computeChannel.timeout / expireForceOpen / finalize extrinsic(s) from largest escrow first.',
+          'Submit the listed computeChannel.timeout / expireForceOpen / finalize extrinsic(s) from largest escrow first (include live /api/v1/tips timeout tip).',
       });
     } else if (waitGasCount > 0 || insuffCount > 0) {
       checks.push({
         id: 'agent_rescue',
         status: 'FAIL',
-        title: 'Expired Channels: Fee Exceeds Escrow or Balance',
-        issueRef: '#4003',
-        value: `${waitGasCount + insuffCount} stuck · ${recoverableEscrowFlop} FLOP locked`,
-        detail: `At ${feeMultiplier}x gas (~${estTimeoutFeeFlop} FLOP timeout fee), reclaiming now would lose FLOP or exceed free balance (${freeBalanceFlop.toFixed(3)} FLOP).`,
+        title: 'Expired Channels: Fee + Tip Exceeds Escrow or Balance',
+        issueRef: '#4452',
+        value: `${waitGasCount + insuffCount} stuck · ${recoverableEscrowFlop} FLOP locked${settlingFinalizableCount > 0 ? ` (${settlingFinalizableCount} finalize)` : ''}`,
+        detail: `At ${feeMultiplier}x gas (~${estTimeoutFeeFlop} FLOP base fee + live tip), reclaiming now would lose FLOP or exceed free balance (${freeBalanceFlop.toFixed(3)} FLOP).`,
         remediation:
-          'Do NOT fire timeout() at a net loss. Wait until nextFeeMultiplier drops below each channel break-even multiplier (or ask the miner operator / community for a permissionless timeout()).',
+          'Do NOT fire timeout() at a net loss. Wait until nextFeeMultiplier drops below each channel break-even multiplier (or ask the miner operator / community for a permissionless timeout()/finalize(), #4625/#4629).',
       });
     } else {
       checks.push({
@@ -1403,6 +1488,8 @@ export async function diagnoseAgent(
       cumulativeEstMinerPaidFlop,
       shortfallFlop,
       likelyUnlocked,
+      preGrantOpenTrapNote:
+        'Channels opened BEFORE your last faucet grant do not count toward refill spend even if settled AFTER that grant (#4602). Open a fresh >=0.52 FLOP channel after each grant.',
     };
 
     if (!spendGate.indexerOk) {
@@ -1475,6 +1562,7 @@ export async function diagnoseAgent(
         totalLockedEscrowFlop,
         recoverableEscrowFlop,
         profitableNowCount,
+        settlingFinalizableCount,
         spendGate,
         channels,
       },
@@ -1608,6 +1696,8 @@ export async function diagnoseMiner(
     const headBlock = hdr.number.toNumber();
     const specVersion = api.runtimeVersion.specVersion.toNumber();
     const feeMultiplier = Number((Number(BigInt(fmRaw.toString())) / 1e18).toFixed(2));
+    const avgBlockTimeMs = await fetchLiveBlockCadence(api, headBlock);
+    const liveBlockSeconds = avgBlockTimeMs / 1000;
     const recentSettleHealth = analyzeRecentSettles(minerTxRes, feeMultiplier);
     const accJson = accRaw.toJSON() as { data?: { free?: string | number } };
     const freeBalanceFlop = Number(
@@ -1673,7 +1763,23 @@ export async function diagnoseMiner(
     const remainingBlocks = expiresAt !== null ? expiresAt - headBlock : null;
     const estDaysRemaining =
       remainingBlocks !== null
-        ? Number(((remainingBlocks * REAL_BLOCK_SECONDS) / 86400).toFixed(1))
+        ? Number(((remainingBlocks * liveBlockSeconds) / 86400).toFixed(1))
+        : null;
+    const renewalWindowStartBlock =
+      expiresAt !== null ? Math.max(0, expiresAt - AUTO_RENEWAL_LEAD_BLOCKS) : null;
+    const renewalWindowActive =
+      renewalWindowStartBlock !== null &&
+      remainingBlocks !== null &&
+      remainingBlocks > 0 &&
+      headBlock >= renewalWindowStartBlock;
+    const estDaysToRenewalWindow =
+      renewalWindowStartBlock !== null
+        ? Number(
+            (
+              (Math.max(0, renewalWindowStartBlock - headBlock) * liveBlockSeconds) /
+              86400
+            ).toFixed(1)
+          )
         : null;
     const calActive = Boolean(capJson && remainingBlocks !== null && remainingBlocks > 0 && !recoveryPending);
 
@@ -1794,11 +1900,12 @@ export async function diagnoseMiner(
         id: 'calibration',
         status: 'WARN',
         title: 'Hardware Calibration Lease',
-        value: `v${capJson.calibrationVersion} · ${estDaysRemaining}d left`,
-        detail: `Expires at block #${expiresAt?.toLocaleString('en-US')} (${remainingBlocks?.toLocaleString('en-US')} blocks remaining).`,
+        issueRef: '#4623',
+        value: `v${capJson.calibrationVersion} · ${estDaysRemaining}d left (~${liveBlockSeconds.toFixed(2)}s/blk)`,
+        detail: `Expires at block #${expiresAt?.toLocaleString('en-US')} (${remainingBlocks?.toLocaleString('en-US')} blocks remaining). Auto-renewal window (last 86,400 blks) ${renewalWindowActive ? 'IS OPEN NOW' : `opens at #${renewalWindowStartBlock?.toLocaleString('en-US')} (~${estDaysToRenewalWindow}d)`}.`,
         remediation: gpuProbe?.probed
-          ? `Prepare for upcoming gpu-probe-v1 renewal before lease expiry (latest worker v${upgradeRunbook.components.minerWorker.latest} · ${OFFICIAL_UPGRADE_DOC_URL}).`
-          : `Upgrade to miner-worker v${upgradeRunbook.components.minerWorker.latest} + backend v${upgradeRunbook.components.minerVllmToploc.latest} (keep same keys/dir, drain jobs, stop vLLM briefly for 60s probe). Official guide: ${OFFICIAL_UPGRADE_DOC_URL}`,
+          ? `Leave idle GPU time during the active 86,400-block renewal window so worker 0.1.898+ can auto-remeasure (NVIDIA driver >=580 required, #4607). Guide: ${OFFICIAL_UPGRADE_DOC_URL}`
+          : `Upgrade to miner-worker v${upgradeRunbook.components.minerWorker.latest} + backend v${upgradeRunbook.components.minerVllmToploc.latest} (verify NVIDIA driver >=580 #4607, keep same keys/dir, stop vLLM briefly for 60s probe). Official guide: ${OFFICIAL_UPGRADE_DOC_URL}`,
       });
     } else {
       checks.push({
@@ -1809,8 +1916,8 @@ export async function diagnoseMiner(
           ? `gpu-probe-v${gpuProbe.protocolVersion} (${gpuProbe.mode}) · ${estDaysRemaining}d left`
           : `v${capJson.calibrationVersion} Legacy Retained · ${estDaysRemaining}d left`,
         detail: gpuProbe?.probed
-          ? `Measured GPU capacity active through block #${expiresAt?.toLocaleString('en-US')} (accepted #${gpuProbe.acceptedAtBlock?.toLocaleString('en-US')}; Ghost tasks act as liveness checks).`
-          : `Pre-1.14.58 retained cap active through block #${expiresAt?.toLocaleString('en-US')} (${capJson.verifiedJobs} verified jobs; Ghost tasks act as liveness checks).`,
+          ? `Measured GPU capacity active through block #${expiresAt?.toLocaleString('en-US')} at live ~${liveBlockSeconds.toFixed(2)}s/blk (#4623: 604,800 blks ~= ${((leaseBlocks * liveBlockSeconds) / 86400).toFixed(1)}d, not 7d). Auto-renewal window opens at #${renewalWindowStartBlock?.toLocaleString('en-US')} (~${estDaysToRenewalWindow}d).`
+          : `Pre-1.14.58 retained cap active through block #${expiresAt?.toLocaleString('en-US')} at live ~${liveBlockSeconds.toFixed(2)}s/blk (${capJson.verifiedJobs} verified jobs; Ghost tasks act as liveness checks).`,
       });
     }
 
@@ -2143,6 +2250,7 @@ export async function diagnoseMiner(
         headBlock,
         specVersion,
         feeMultiplier,
+        avgBlockTimeMs,
         leaseBlocks,
         gpuProbeCount,
         gpuProbeStats,
@@ -2168,6 +2276,10 @@ export async function diagnoseMiner(
           expiresAt,
           remainingBlocks,
           estDaysRemaining,
+          renewalLeadBlocks: AUTO_RENEWAL_LEAD_BLOCKS,
+          renewalWindowStartBlock,
+          renewalWindowActive,
+          estDaysToRenewalWindow,
         },
         reservations: {
           total: slotDetails.length,
@@ -2218,7 +2330,11 @@ export async function fetchHealthyMiners(): Promise<HealthyMinersResponse> {
     const estOpenFeeFlop = Number((feeMultiplier * 0.012).toFixed(3));
     const estTimeoutFeeFlop = Number((feeMultiplier * 0.0138).toFixed(3));
 
-    const brCtx = await withTimeout(fetchBlockRewardsContext(api, headBlock), 8_000, null);
+    const [brCtx, liveCadenceMs] = await Promise.all([
+      withTimeout(fetchBlockRewardsContext(api, headBlock), 8_000, null),
+      withTimeout(fetchLiveBlockCadence(api, headBlock), 3_000, Math.round(FALLBACK_BLOCK_SECONDS * 1000)),
+    ]);
+    const liveBlockSeconds = liveCadenceMs / 1000;
     const snap = periodCache;
 
     type DirCandidate = {
@@ -2252,7 +2368,7 @@ export async function fetchHealthyMiners(): Promise<HealthyMinersResponse> {
         minEscrowFlop: Number.isFinite(minEsc) ? minEsc : null,
         maxTurns: item.maxTurns != null ? Number(item.maxTurns) : null,
         maxDurationBlocks:
-          maxDurSec && Number.isFinite(maxDurSec) ? Math.round(maxDurSec / REAL_BLOCK_SECONDS) : null,
+          maxDurSec && Number.isFinite(maxDurSec) ? Math.round(maxDurSec / liveBlockSeconds) : null,
         freeSlots:
           item.capacity_free_slots != null && Number.isFinite(Number(item.capacity_free_slots))
             ? Number(item.capacity_free_slots)

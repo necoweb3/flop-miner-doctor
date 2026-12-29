@@ -6,8 +6,10 @@ import {
   connectApi,
   diagnoseAgent,
   diagnoseMiner,
+  fetchActiveValidatorCount,
   fetchBlockRewardsContext,
   fetchFaucetStatus,
+  fetchLiveBlockCadence,
   formatPlancksFlop,
   recommendedTipForMultiplier,
   singleflight,
@@ -17,13 +19,13 @@ import {
   type NetworkBlockRewardsSummary,
 } from './flop-rpc';
 
-export const SERVICE_VERSION = '3.3.1';
+export const SERVICE_VERSION = '3.4.0';
 export const FLOP_TESTNET_GENESIS =
   '0x918abd58fb16306b30ef3886514cfaebffecb4de43e82b6f8ec4795c43cfd800';
 export const EPOCH_PRICE_PER_GFLOP_FLOP = 2e-8;
 export const PLANCK_PER_GFLOP = 20_000_000_000n;
 export const CAPACITY_INCLUSION_MARGIN_BLOCKS = 30;
-const REAL_BLOCK_SECONDS = 1.26;
+const FALLBACK_BLOCK_SECONDS = 2.0;
 
 export const PUBLIC_RPC_CANDIDATES = [
   {
@@ -46,6 +48,7 @@ export const OFFER_INDEXER_SOURCES = [
   { id: 'flopmesh', url: 'https://flopmesh.com/api/session-offers' },
   { id: 'chaindeai', url: 'https://feed.chaindeai.org/api/session-offers?limit=100' },
   { id: 'gridnode', url: 'https://gridnode-ops.net/api/session-offers?limit=100' },
+  { id: 'mailbox', url: 'https://mailbox.testnet.flop.network/api/session-offers?limit=100' },
 ] as const;
 
 const KNOWN_MODEL_SLUGS: Record<string, { modelName: string; paramsBillion: number; gflopsPerToken: number; minVramGb: number }> = {
@@ -126,6 +129,20 @@ export interface CallTipStats {
   recommendedTipFlop: number;
 }
 
+export interface MempoolRadarSnapshot {
+  checkedAt: string;
+  rpcUsed: string;
+  pendingCount: number;
+  sampledCount: number;
+  status: 'SPAM_FLOOD' | 'CONGESTED' | 'ELEVATED' | 'NORMAL';
+  transferSharePct: number;
+  openChannelSharePct: number;
+  timeoutSharePct: number;
+  untippedSharePct: number;
+  zeroNonceSharePct: number;
+  warning: string | null;
+}
+
 export interface LiveTipOracleReport {
   checkedAt: string;
   fromBlock: number;
@@ -168,6 +185,7 @@ export interface LiveTipOracleReport {
     observedBatchedMiners: number;
     sdk0190CompatNote: string | null;
   };
+  mempool: MempoolRadarSnapshot | null;
   byCall: CallTipStats[];
 }
 
@@ -217,6 +235,7 @@ export interface NetworkOracleReport {
     sdk0190BlockedWarning: string | null;
   } | null;
   faucet: FaucetStatusSummary | null;
+  mempool: MempoolRadarSnapshot | null;
   vouchers: VoucherSuppliesSnapshot | null;
   period: NetworkBlockRewardsSummary | null;
   rpc: {
@@ -333,6 +352,9 @@ export interface PickedMinerCandidate {
     onChainReservations: number;
     expiredZombies: number;
     zombieRatioPct: number;
+    zeroWorkStalled: number;
+    answeredActive: number;
+    answeredRatePct: number | null;
     periodCoopGn: number;
     recentSettled: number;
     usesBatchedSettle: boolean;
@@ -487,12 +509,159 @@ let flopscanStatsCache: { fetchedAt: number; data: FlopscanStatsSnapshot } | nul
 let voucherSuppliesCache: { fetchedAt: number; data: VoucherSuppliesSnapshot } | null = null;
 let oracleCache: { fetchedAt: number; data: NetworkOracleReport } | null = null;
 let tipOracleCache: { fetchedAt: number; blocks: number; data: LiveTipOracleReport } | null = null;
+let mempoolRadarCache: { fetchedAt: number; data: MempoolRadarSnapshot } | null = null;
 let modelCatalogCache: { fetchedAt: number; map: Map<string, ModelCatalogEntry> } | null = null;
-let offersCache: { fetchedAt: number; data: AggregatedOffersResponse } | null = null;
+let offersCache: { fetchedAt: number; data: AggregatedOffersResponse; leasePool: NormalizedOfferRow[] } | null = null;
 let settlementsCache: { fetchedAt: number; blocks: number; data: RecentSettlementsResponse } | null = null;
+const offerLeaseMap = new Map<string, number>();
 const pickResultCache = new Map<string, { fetchedAt: number; data: PickResponse }>();
 const walletCache = new Map<string, { fetchedAt: number; data: UnifiedWalletReport }>();
 const recentBatchedSettleMiners = new Set<string>();
+
+export async function fetchMempoolRadar(api?: ApiPromise): Promise<MempoolRadarSnapshot | null> {
+  if (mempoolRadarCache && Date.now() - mempoolRadarCache.fetchedAt < 60_000) {
+    return mempoolRadarCache.data;
+  }
+  return singleflight('mempoolRadar', async () => {
+    if (mempoolRadarCache && Date.now() - mempoolRadarCache.fetchedAt < 60_000) {
+      return mempoolRadarCache.data;
+    }
+    let pending: string[] | null = null;
+    let rpcUsed = PUBLIC_RPC_CANDIDATES[0].id as string;
+    for (const cand of PUBLIC_RPC_CANDIDATES) {
+      try {
+        const res = await jsonRpcCall(cand.httpUrl, 'author_pendingExtrinsics', [], 4_000);
+        if (Array.isArray(res)) {
+          pending = res as string[];
+          rpcUsed = cand.id;
+          break;
+        }
+      } catch {}
+    }
+    if (!pending) return mempoolRadarCache?.data ?? null;
+
+    const pendingCount = pending.length;
+    let transferCount = 0;
+    let openCount = 0;
+    let timeoutCount = 0;
+    let untipped = 0;
+    let zeroNonce = 0;
+    let sampledCount = 0;
+
+    let decodeApi = api ?? null;
+    if (!decodeApi && pendingCount > 0) {
+      try {
+        decodeApi = (await connectApi(6_000)).api;
+      } catch {}
+    }
+
+    if (decodeApi && pendingCount > 0) {
+      const sampleTarget = Math.min(40, pendingCount);
+      const step = Math.max(1, Math.floor(pendingCount / sampleTarget));
+      for (let i = 0; i < pendingCount && sampledCount < sampleTarget; i += step) {
+        try {
+          const ex = decodeApi.tx(pending[i]);
+          sampledCount += 1;
+          const sec = String(ex.method?.section ?? '');
+          const met = String(ex.method?.method ?? '');
+          if (sec === 'balances') transferCount += 1;
+          else if (sec === 'computeChannel' && /^(openChannel|openChannelWithProfiledOffer|forceOpen)$/i.test(met)) openCount += 1;
+          else if (sec === 'computeChannel' && /^(timeout|expireForceOpen)$/i.test(met)) timeoutCount += 1;
+          if (BigInt(String(ex.tip?.toString?.() ?? '0')) === 0n) untipped += 1;
+          if (Number(String(ex.nonce?.toString?.() ?? '1')) === 0) zeroNonce += 1;
+        } catch {}
+      }
+    }
+
+    const pct = (n: number) => (sampledCount > 0 ? Number(((n / sampledCount) * 100).toFixed(1)) : 0);
+    const transferSharePct = pct(transferCount);
+    const openChannelSharePct = pct(openCount);
+    const timeoutSharePct = pct(timeoutCount);
+    const untippedSharePct = pct(untipped);
+    const zeroNonceSharePct = pct(zeroNonce);
+
+    const status: MempoolRadarSnapshot['status'] =
+      pendingCount >= 1200 && transferSharePct >= 35
+        ? 'SPAM_FLOOD'
+        : pendingCount >= 500
+          ? 'CONGESTED'
+          : pendingCount >= 150
+            ? 'ELEVATED'
+            : 'NORMAL';
+
+    const warning =
+      status === 'SPAM_FLOOD'
+        ? `Mempool spam flood detected (${pendingCount.toLocaleString('en-US')} pending, ~${transferSharePct}% balances.* transfers, ~${zeroNonceSharePct}% nonce-0, #4621). Expect delayed faucet payouts and slower channel opens; use short mortal era + live tip.`
+        : status === 'CONGESTED'
+          ? `Mempool congested (${pendingCount.toLocaleString('en-US')} pending: ~${openChannelSharePct}% opens, ~${timeoutSharePct}% timeouts). Include live /api/v1/tips priority tip and mortal era 16-32 blocks.`
+          : null;
+
+    const data: MempoolRadarSnapshot = {
+      checkedAt: new Date().toISOString(),
+      rpcUsed,
+      pendingCount,
+      sampledCount,
+      status,
+      transferSharePct,
+      openChannelSharePct,
+      timeoutSharePct,
+      untippedSharePct,
+      zeroNonceSharePct,
+      warning,
+    };
+    mempoolRadarCache = { fetchedAt: Date.now(), data };
+    return data;
+  });
+}
+
+export function applyOfferLease(
+  rows: NormalizedOfferRow[],
+  limit: number,
+  offset: number,
+  leaseMs = 30_000
+): { page: NormalizedOfferRow[]; leasedCount: number; skippedLeasedCount: number } {
+  const now = Date.now();
+  // Prune expired leases lazily when map grows
+  if (offerLeaseMap.size > 1500) {
+    for (const [k, exp] of offerLeaseMap.entries()) {
+      if (exp <= now) offerLeaseMap.delete(k);
+    }
+    while (offerLeaseMap.size > 5000) {
+      const oldest = offerLeaseMap.keys().next().value;
+      if (oldest === undefined) break;
+      offerLeaseMap.delete(oldest);
+    }
+  }
+
+  const offerKey = (r: NormalizedOfferRow) =>
+    `${r.offer.miner}:${String(r.offer.nonce ?? r.offer.modelHash)}`;
+
+  const unleased: NormalizedOfferRow[] = [];
+  const leasedFallback: Array<{ row: NormalizedOfferRow; exp: number }> = [];
+  for (const r of rows) {
+    const exp = offerLeaseMap.get(offerKey(r)) ?? 0;
+    if (exp > now) leasedFallback.push({ row: r, exp });
+    else unleased.push(r);
+  }
+
+  // Spread buyers across unleased offers first; if pool exhausted, fall back to soonest-expiring leases
+  const candidatePool =
+    unleased.length > 0
+      ? unleased
+      : leasedFallback.sort((a, b) => a.exp - b.exp).map((x) => x.row);
+
+  const page = candidatePool.slice(offset, offset + limit);
+  const expiresAt = now + leaseMs;
+  for (const r of page) {
+    offerLeaseMap.set(offerKey(r), expiresAt);
+  }
+
+  return {
+    page,
+    leasedCount: page.length,
+    skippedLeasedCount: leasedFallback.length,
+  };
+}
 
 function percentile(sorted: number[], p: number): number {
   if (sorted.length === 0) return 0;
@@ -662,6 +831,8 @@ async function scanLiveTipOracleWithApi(
   const batchedSettlePct =
     totalSettles > 0 ? Number(((batchedSettleCount / totalSettles) * 100).toFixed(1)) : 0;
 
+  const mempool = await withTimeout(fetchMempoolRadar(api), 3_500, mempoolRadarCache?.data ?? null);
+
   const data: LiveTipOracleReport = {
     checkedAt: new Date().toISOString(),
     fromBlock,
@@ -718,6 +889,7 @@ async function scanLiveTipOracleWithApi(
           ? `${batchedSettlePct}% of cooperative settlements (${batchedSettleCount}/${totalSettles}) use utility.forceBatch. Unmodified @flop-labs/sdk@0.19.0 runDirectSession() throws RECONCILIATION_UNKNOWN on batched settles (#3583); pass ?avoidBatchedSettle=true to /api/v1/pick if using stock SDK.`
           : null,
     },
+    mempool,
     byCall,
   };
 
@@ -1048,15 +1220,21 @@ export async function fetchNetworkOracle(): Promise<NetworkOracleReport> {
     const estTimeoutFeeFlop = Number((feeMultiplier * 0.0138).toFixed(3));
     const estSettleFeeFlop = Number((feeMultiplier * 0.025).toFixed(3));
 
-    const [vouchers, br, liveTipReport] = await Promise.all([
+    const [vouchers, br, liveTipReport, liveCadenceMs, liveValidatorCount] = await Promise.all([
       withTimeout(fetchVoucherSupplies(api), 6_000, voucherSuppliesCache?.data ?? null),
       withTimeout(fetchBlockRewardsContext(api, head), 8_000, null),
       withTimeout(scanLiveTipOracleWithApi(api, 6), 5_500, tipOracleCache?.data ?? null),
+      withTimeout(fetchLiveBlockCadence(api, head), 3_000, Math.round(FALLBACK_BLOCK_SECONDS * 1000)),
+      fsStats?.activeValidators != null
+        ? Promise.resolve(fsStats.activeValidators)
+        : withTimeout(fetchActiveValidatorCount(api), 3_000, null),
     ]);
 
     const effectiveTipFlop = liveTipReport
       ? liveTipReport.recommendedTipsFlop.openChannel
       : recommendedTipFlop;
+    const avgBlockTimeMs = fsStats?.avgBlockTimeMs ?? liveCadenceMs;
+    const mempool = liveTipReport?.mempool ?? mempoolRadarCache?.data ?? null;
 
     const data: NetworkOracleReport = {
       service: {
@@ -1074,10 +1252,19 @@ export async function fetchNetworkOracle(): Promise<NetworkOracleReport> {
         finalizedHead,
         specVersion,
         genesisHash: api.genesisHash.toHex(),
-        avgBlockTimeMs: fsStats?.avgBlockTimeMs ?? Math.round(REAL_BLOCK_SECONDS * 1000),
-        tps: fsStats?.tps ?? null,
+        avgBlockTimeMs,
+        tps:
+          fsStats?.tps ??
+          (liveTipReport && liveTipReport.scannedBlocks > 0 && avgBlockTimeMs > 0
+            ? Number(
+                (
+                  liveTipReport.totalSignedExtrinsics /
+                  (liveTipReport.scannedBlocks * (avgBlockTimeMs / 1000))
+                ).toFixed(2)
+              )
+            : null),
         txVolume24h: fsStats?.txVolume24h ?? null,
-        activeValidators: fsStats?.activeValidators ?? null,
+        activeValidators: fsStats?.activeValidators ?? liveValidatorCount,
         activeAgents: fsStats?.activeAgents ?? null,
       },
       gas: {
@@ -1106,6 +1293,7 @@ export async function fetchNetworkOracle(): Promise<NetworkOracleReport> {
           }
         : null,
       faucet,
+      mempool,
       vouchers,
       period: br?.summary ?? null,
       rpc: {
@@ -1190,6 +1378,7 @@ export async function fetchAggregatedSessionOffers(): Promise<AggregatedOffersRe
     const sourceCounts: Record<string, number> = {};
     let totalRaw = 0;
     const bestByKey = new Map<string, NormalizedOfferRow>();
+    const leaseByNonce = new Map<string, NormalizedOfferRow>();
 
     for (const src of srcResults) {
       sourceCounts[src.id] = (sourceCounts[src.id] ?? 0) + src.rows.length;
@@ -1275,16 +1464,24 @@ export async function fetchAggregatedSessionOffers(): Promise<AggregatedOffersRe
               normalized.expiryDeltaBlocks > existing.expiryDeltaBlocks);
           if (better) bestByKey.set(dedupeKey, normalized);
         }
+
+        // Retain distinct (miner, nonce) offers for SDK 0.19.1 ?lease=1 anti-collision distribution (#4624)
+        const nonceKey = `${miner}:${String(off.nonce ?? mHash)}`;
+        const prevNonce = leaseByNonce.get(nonceKey);
+        if (!prevNonce || (normalized.routable && !prevNonce.routable)) {
+          leaseByNonce.set(nonceKey, normalized);
+        }
       }
     }
 
-    const sorted = Array.from(bestByKey.values()).sort(
-      (a, b) =>
-        Number(b.routable) - Number(a.routable) ||
-        a.minEscrowFlop - b.minEscrowFlop ||
-        b.maxDurationBlocks - a.maxDurationBlocks ||
-        b.maxTurns - a.maxTurns
-    );
+    const offerSort = (a: NormalizedOfferRow, b: NormalizedOfferRow) =>
+      Number(b.routable) - Number(a.routable) ||
+      a.minEscrowFlop - b.minEscrowFlop ||
+      b.maxDurationBlocks - a.maxDurationBlocks ||
+      b.maxTurns - a.maxTurns;
+
+    const sorted = Array.from(bestByKey.values()).sort(offerSort);
+    const leasePool = Array.from(leaseByNonce.values()).sort(offerSort);
     const uniqueMiners = new Set(sorted.map((r) => r.offer.miner)).size;
 
     const data: AggregatedOffersResponse = {
@@ -1302,9 +1499,17 @@ export async function fetchAggregatedSessionOffers(): Promise<AggregatedOffersRe
         totalRoutableFresh: sorted.filter((r) => r.routable).length,
       },
     };
-    offersCache = { fetchedAt: Date.now(), data };
+    offersCache = { fetchedAt: Date.now(), data, leasePool };
     return data;
   });
+}
+
+export async function fetchSessionOffersLeasePool(): Promise<{
+  agg: AggregatedOffersResponse;
+  leasePool: NormalizedOfferRow[];
+}> {
+  const agg = await fetchAggregatedSessionOffers();
+  return { agg, leasePool: offersCache?.leasePool ?? agg.data };
 }
 
 function modelSizeBonus(slug: string | null): number {
@@ -1441,6 +1646,8 @@ export async function pickBestMiners(params: {
               .slice(0, 8);
 
             let expiredZombies = 0;
+            let zeroWorkStalled = 0;
+            let answeredActive = 0;
             if (chIds.length > 0) {
               const chOpts = await Promise.all(
                 chIds.map((cid) => api!.query.computeChannel.channels(cid).catch(() => null))
@@ -1449,10 +1656,21 @@ export async function pickBestMiners(params: {
                 if (!opt || (opt as any).isNone) continue;
                 const ch = (opt as any).unwrap().toJSON() as any;
                 const st = typeof ch?.state === 'string' ? ch.state : Object.keys(ch?.state || {})[0] || '';
-                const openedAt = Number(ch?.openedAt ?? 0);
-                const maxDur = Number(ch?.sla?.maxDuration ?? 1200);
-                if (/^open$/i.test(st) && openedAt > 0 && openedAt + maxDur < headBlock) {
+                const openedAt = Number(ch?.openedAt ?? ch?.opened_at ?? 0);
+                const maxDur = Number(ch?.sla?.maxDuration ?? ch?.sla?.max_duration ?? 1200);
+                const lockedCompute = Number(
+                  ch?.lockedComputeConsumed ?? ch?.locked_compute_consumed ?? 0
+                );
+                const ageBlocks = openedAt > 0 ? Math.max(0, headBlock - openedAt) : 0;
+                const isOpen = /^open$/i.test(st);
+                if (isOpen && openedAt > 0 && openedAt + maxDur < headBlock) {
                   expiredZombies += 1;
+                }
+                if (lockedCompute > 0) {
+                  answeredActive += 1;
+                } else if (isOpen && ageBlocks >= 150) {
+                  // Opened >=150 blks ago with 0 verified work (#4603: hidden failure uncounted by refunds at 100x gas)
+                  zeroWorkStalled += 1;
                 }
               }
             }
@@ -1460,15 +1678,20 @@ export async function pickBestMiners(params: {
             const onChainReservations = resArr.length;
             const zombieRatioPct =
               chIds.length > 0 ? Math.round((expiredZombies / chIds.length) * 100) : 0;
+            const evaluatedChannels = answeredActive + zeroWorkStalled;
+            const answeredRatePct =
+              evaluatedChannels > 0 ? Math.round((answeredActive / evaluatedChannels) * 100) : null;
             const recentSettled = recentSettledByMiner.get(m) ?? 0;
             const usesBatchedSettle = recentBatchedSettleMiners.has(m);
             const isTimeoutRisk =
               expiredZombies >= 2 ||
               (chIds.length >= 2 && zombieRatioPct >= 50) ||
-              (expiredZombies >= 1 && periodCoopGn === 0 && recentSettled === 0);
+              (expiredZombies >= 1 && periodCoopGn === 0 && recentSettled === 0) ||
+              (zeroWorkStalled >= 3 && answeredActive === 0) ||
+              (zeroWorkStalled >= 2 && answeredActive === 0 && periodCoopGn === 0 && recentSettled === 0);
             const status: RelInfo['status'] = isTimeoutRisk
               ? 'TIMEOUT_RISK'
-              : periodCoopGn > 0 || recentSettled > 0
+              : periodCoopGn > 0 || recentSettled > 0 || answeredActive > 0
                 ? 'PROVEN'
                 : 'CLEAN';
 
@@ -1476,6 +1699,9 @@ export async function pickBestMiners(params: {
               onChainReservations,
               expiredZombies,
               zombieRatioPct,
+              zeroWorkStalled,
+              answeredActive,
+              answeredRatePct,
               periodCoopGn,
               recentSettled,
               usesBatchedSettle,
@@ -1509,6 +1735,9 @@ export async function pickBestMiners(params: {
         onChainReservations: 0,
         expiredZombies: 0,
         zombieRatioPct: 0,
+        zeroWorkStalled: 0,
+        answeredActive: 0,
+        answeredRatePct: null,
         periodCoopGn: 0,
         recentSettled: recentSettledByMiner.get(r.offer.miner) ?? 0,
         usesBatchedSettle: usesBatchedFallback,
@@ -1518,10 +1747,12 @@ export async function pickBestMiners(params: {
 
       let score = baseHeuristic(r);
 
-      // On-chain reliability & timeout weighting
+      // On-chain reliability, timeout & answered-turn (#4603) weighting
       if (reliability.status === 'PROVEN' && reliability.expiredZombies === 0) score += 14;
       if (reliability.recentSettled > 0) score += 6;
+      if (reliability.answeredActive > 0 && reliability.zeroWorkStalled === 0) score += 6;
       if (reliability.expiredZombies > 0) score -= reliability.expiredZombies * 18;
+      if (reliability.zeroWorkStalled > 0) score -= reliability.zeroWorkStalled * 12;
 
       const decision1Warning =
         escrow > 10

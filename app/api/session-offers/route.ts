@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { fetchAggregatedSessionOffers } from '@/lib/flop-oracle';
+import {
+  applyOfferLease,
+  fetchAggregatedSessionOffers,
+  fetchSessionOffersLeasePool,
+} from '@/lib/flop-oracle';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -9,6 +13,7 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type',
+  'Access-Control-Expose-Headers': 'X-Flop-Offer-Lease, X-Flop-Offer-Lease-Ms',
 };
 
 export async function OPTIONS() {
@@ -28,13 +33,23 @@ export async function GET(req: NextRequest) {
     const precisionRaw = sp.get('precision');
     const precision = precisionRaw !== null && precisionRaw !== '' ? Number(precisionRaw) : null;
     const routableOnly = sp.get('routable') !== 'false';
+    const leaseRaw = (sp.get('lease') ?? '').trim().toLowerCase();
+    const leaseRequested = leaseRaw === '1' || leaseRaw === 'true';
     const limitRaw = sp.get('limit');
     const limit = limitRaw ? Math.max(1, Math.min(200, Number(limitRaw) || 100)) : 100;
     const offsetRaw = sp.get('offset');
     const offset = offsetRaw ? Math.max(0, Math.floor(Number(offsetRaw) || 0)) : 0;
 
-    const agg = await fetchAggregatedSessionOffers();
-    let rows = agg.data;
+    let agg;
+    let rows;
+    if (leaseRequested) {
+      const pooled = await fetchSessionOffersLeasePool();
+      agg = pooled.agg;
+      rows = pooled.leasePool;
+    } else {
+      agg = await fetchAggregatedSessionOffers();
+      rows = agg.data;
+    }
     if (routableOnly) rows = rows.filter((r) => r.routable);
     if (modelHash) rows = rows.filter((r) => String(r.offer.modelHash || '').toLowerCase() === modelHash);
     if (model) {
@@ -56,8 +71,34 @@ export async function GET(req: NextRequest) {
     }
 
     const total = rows.length;
-    const page = rows.slice(offset, offset + limit);
+    const LEASE_MS = 30_000;
+    let page;
+    let leaseInfo: { leased: boolean; leaseMs: number; skippedLeasedCount: number } | undefined;
+    if (leaseRequested) {
+      const leased = applyOfferLease(rows, limit, offset, LEASE_MS);
+      page = leased.page;
+      leaseInfo = {
+        leased: true,
+        leaseMs: LEASE_MS,
+        skippedLeasedCount: leased.skippedLeasedCount,
+      };
+    } else {
+      page = rows.slice(offset, offset + limit);
+    }
     const hasMore = offset + page.length < total;
+
+    const responseHeaders: Record<string, string> = {
+      ...CORS_HEADERS,
+      ...(leaseRequested
+        ? {
+            'Cache-Control': 'private, no-store',
+            'X-Flop-Offer-Lease': 'leased',
+            'X-Flop-Offer-Lease-Ms': String(LEASE_MS),
+          }
+        : {
+            'Cache-Control': 'public, s-maxage=45, stale-while-revalidate=180',
+          }),
+    };
 
     return NextResponse.json(
       {
@@ -73,14 +114,10 @@ export async function GET(req: NextRequest) {
           ...agg.meta,
           returned: page.length,
           filteredTotal: total,
+          ...(leaseInfo ? { lease: leaseInfo } : {}),
         },
       },
-      {
-        headers: {
-          ...CORS_HEADERS,
-          'Cache-Control': 'public, s-maxage=45, stale-while-revalidate=180',
-        },
-      }
+      { headers: responseHeaders }
     );
   } catch (err: unknown) {
     return NextResponse.json(

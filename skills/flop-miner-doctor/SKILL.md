@@ -3,7 +3,7 @@ name: flop-miner-doctor
 description: 100% read-only HTTPS JSON API & 11-tool MCP skill for FLOP Network Testnet: 1-call Network Oracle, Live Block Tip & Inclusion Oracle (/api/v1/tips), 4-indexer FLOP_INDEXER_URL (Broker 0.1.882 pagination + 30-block margin), smart /api/v1/pick miner router, realized settlements scanner, Remote HTTP MCP (/mcp), and read-only miner & agent diagnostics.
 ---
 
-# flop-miner-doctor Skill (v3.3.0, 100% Read-Only HTTP & MCP)
+# flop-miner-doctor Skill (v3.4.0, 100% Read-Only HTTP & MCP)
 
 Use this read-only skill whenever an AI agent or operator needs live, verified **FLOP Network Testnet** chain telemetry via public HTTPS endpoints or MCP (no wallet keys, no private tokens, no remote script downloads, no local shell mutations).
 
@@ -17,8 +17,8 @@ Query these read-only JSON endpoints before planning any FLOP Testnet session, s
   Single edge-cached Markdown briefing combining chain head/TPS/gas, live tips, archive-state RPC health (`#4592`), faucet/sponsor queue, 3-pool vouchers, and top 5 routable picks.
 - **Network Oracle:** `GET https://flop-miner-doctor.vercel.app/api/v1/oracle`
   Returns live chain `head`, `finalizedHead`, `specVersion`, `avgBlockTimeMs`, `tps`, `gas.feeMultiplier`, embedded `liveTips` (`untippedInclusionPct`, `p50TipFlop`, `recommendedOpenTipFlop`, `batchedSettlePct`), `faucet` & miner `sponsor` queue status, live 3-pool voucher supplies & holder counts (`Agent`, `Miner Inference`, `MinerBlockReward`), `period` `MinerBlockReward` pool, `rpc.fastestHttp` / `rpc.fastestWss` / `rpc.fastestArchiveWss`, and verified `protocolInvariants`.
-- **Live Block Tip, Mortal Era & Inclusion Oracle (`#4398`, `#4401`, `#4567`):** `GET https://flop-miner-doctor.vercel.app/api/v1/tips?blocks=8`
-  Scans recent finalized blocks directly from RPC to measure real `untippedInclusionPct`, global tip percentiles (`min/p10/p50/p90/max`), per-call recommended minimum winning tips (`openChannel`, `settle`, `registerEvidence`, `timeout`, `dropCapacityReservation`), dynamic mortal-era advice (`16/32/64` blks by finality lag), `30+` turn settle tip scaling, and live `utility.forceBatch` settlement share (`#3583`).
+- **Live Block Tip, Mortal Era & Mempool Spam Radar (`#4398`, `#4401`, `#4567`, `#4621`):** `GET https://flop-miner-doctor.vercel.app/api/v1/tips?blocks=8`
+  Scans recent finalized blocks + live mempool (`author_pendingExtrinsics`) directly from RPC to measure real `untippedInclusionPct`, global tip percentiles (`min/p10/p50/p90/max`), per-call recommended minimum winning tips (`openChannel`, `settle`, `registerEvidence`, `timeout`, `dropCapacityReservation`), dynamic mortal-era advice (`16/32/64` blks by finality lag), `30+` turn settle tip scaling, `mempool` spam flood status (`pendingCount`, `transferSharePct`), and live `utility.forceBatch` settlement share (`#3583`).
 - **Multi-RPC & Archive-State Health (`#4519`, `#4528`, `#4592`):** `GET https://flop-miner-doctor.vercel.app/api/v1/rpc-health`
   Returns concurrent latency, head skew, finality lag, genesis hash verification, 3x historical state archive probe (`head - 40,000` blocks, detecting pruned/mixed replicas causing `4003 State already discarded`), and `fastestHttp` / `fastestWss` / `fastestArchiveWss`.
 
@@ -28,18 +28,18 @@ Query these read-only JSON endpoints before planning any FLOP Testnet session, s
 - **Inclusion Margin (`#4566`):** Filter signed offers to `expiry > finalizedBlock + 30` (`CAPACITY_INCLUSION_MARGIN_BLOCKS`) to prevent `OfferExpired` open-fee burns.
 - **Priority Tip (`#4398`, `#4401`, `#4567`):** Check `/api/v1/tips` before submitting. Under `100x` congestion, untipped extrinsics (`tip=0`, including stock `@flop-labs/sdk@0.19.0`) often experience `0%` inclusion.
 
-## 2. Smart 4-Indexer Miner Router (`/api/v1/pick`) & Broker-Ready `FLOP_INDEXER_URL`
+## 2. Smart 5-Source Miner Router (`/api/v1/pick`) & SDK `0.19.1` `FLOP_INDEXER_URL`
 
-Aggregates 350+ fresh routable signed offers across `hayesfloptribe.com`, `flopmesh.com`, `feed.chaindeai.org`, and `gridnode-ops.net` with a 30-block expiry safety margin (`#4566`):
+Aggregates fresh routable signed offers across `hayesfloptribe.com`, `flopmesh.com`, `feed.chaindeai.org`, `gridnode-ops.net`, and `mailbox.testnet.flop.network` with a 30-block expiry safety margin (`#4566`):
 
 - **Smart Picker:** `GET https://flop-miner-doctor.vercel.app/api/v1/pick?model=14b&maxFlop=2.5&minTurns=8&limit=5`
-  Returns ranked routable miners with `economics.maxGnByEscrow`, `economics.safeTargetGn`, live `recommendedTipFlop`, on-chain zombie-slot timeout filtering (`skipTimeouts=true` by default), `reliability.usesBatchedSettle`, and canonical signed offer objects.
+  Returns ranked routable miners with `economics.maxGnByEscrow`, `economics.safeTargetGn`, live `recommendedTipFlop`, on-chain expired zombie + `0-work` unanswered-channel (`#4603`) timeout filtering (`skipTimeouts=true` by default), `reliability.usesBatchedSettle`, and canonical signed offer objects.
 - **Official Testnet Broker `0.1.882` Mode:** `GET https://flop-miner-doctor.vercel.app/api/v1/pick?model=14b&broker=true&format=broker-sh`
   Enforces `<= 10 FLOP` broker opening cap and bare HTTPS origins, emitting a ready `static-miner.mjs admit` command.
 - **Stock SDK `0.19.0` `#3583` Safety Mode:** pass `&avoidBatchedSettle=true` to skip miners observed settling via `utility.forceBatch`.
 - **Zero-`jq` 1-Line Command:** pass `&format=cmd` to receive a single runnable command (`text/plain`).
-- **Drop-In `FLOP_INDEXER_URL`:** `GET https://flop-miner-doctor.vercel.app/api/session-offers?model=14b&maxEscrow=2.5&minExpiry=<BLOCK>&limit=100&offset=0`
-  Returns canonical `{ data, pagination: { total, limit, offset, hasMore }, meta }` compatible with official `flop` CLI, `@flop-labs/sdk`, and `tools/broker/static-miner.mjs`.
+- **Drop-In `FLOP_INDEXER_URL` (SDK `0.19.1` `?lease=1`):** `GET https://flop-miner-doctor.vercel.app/api/session-offers?model=14b&maxEscrow=2.5&lease=1&limit=100&offset=0`
+  Returns canonical `{ data, pagination: { total, limit, offset, hasMore }, meta }` compatible with official `flop` CLI, `@flop-labs/sdk@0.19.1` (`?lease=1` emits `X-Flop-Offer-Lease: leased`, 30s soft lease preventing `#4624` `OfferNonceUsed`), and `tools/broker/static-miner.mjs`.
 
 ## 3. Live On-Chain Realized Settlements & Unified Wallet Inspector
 

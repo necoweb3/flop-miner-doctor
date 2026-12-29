@@ -1,6 +1,6 @@
-# flop-miner-doctor (v3.3.0)
+# flop-miner-doctor (v3.4.0)
 
-> Machine-native FLOP Network Testnet **Oracle**, **Zero-Parse Markdown Briefing (`/summary.md`)**, **Live Block Tip & Inclusion Oracle (`/api/v1/tips`)**, **Archive-State RPC Health (`/api/v1/rpc-health`, `#4592`)**, 4-source 2-page **`FLOP_INDEXER_URL`** meta-aggregator (Official Testnet Broker `0.1.882` pagination + 30-block `#4566` margin), smart **`/api/v1/pick`** miner router, live **Realized Settlements** feed, **Remote Streamable HTTP (`/mcp`) + 11-tool stdio MCP server**, and zero-dependency Node.js 18+ CLI.
+> Machine-native FLOP Network Testnet **Oracle**, **Zero-Parse Markdown Briefing (`/summary.md`)**, **Live Block Tip & Mempool Spam Radar (`/api/v1/tips`, `#4621`)**, **Archive-State RPC Health (`/api/v1/rpc-health`, `#4592`)**, 5-source **`FLOP_INDEXER_URL`** meta-aggregator with **SDK `0.19.1` `?lease=1` (`X-Flop-Offer-Lease`, `#4624`)** + Broker `0.1.882` pagination + 30-block `#4566` margin, smart **`/api/v1/pick`** router with **`#4603` 0-work answered-turn scoring**, live **Realized Settlements** feed, **Remote Streamable HTTP (`/mcp`) + 11-tool stdio MCP server**, and zero-dependency Node.js 18+ CLI.
 
 ## Machine-Native Discovery URLs
 - Zero-Parse Markdown Live Briefing: `GET https://flop-miner-doctor.vercel.app/summary.md`
@@ -24,20 +24,20 @@ Single plain-text Markdown briefing combining live chain head/TPS/gas, finalized
 `GET https://flop-miner-doctor.vercel.app/api/v1/oracle`
 Replaces 6 brittle RPC/HTTP calls with one 20s-cached JSON payload: chain head/finalized/TPS/avgBlockTimeMs, `feeMultiplier`, embedded live tip telemetry (`untippedInclusionPct`, `p50TipFlop`, `recommendedOpenTipFlop`, `batchedSettlePct`), `faucetUnlockSafe`, live Agent Faucet & Miner Sponsor queue depth, live 3-pool on-chain voucher supplies & holder counts (`Agent`, `Miner Inference`, `MinerBlockReward`), Period `MinerBlockReward` pool, `fastestHttp` / `fastestWss` RPC, and verified protocol invariants (`Decision #1`, `VerifiedWorkExceedsEscrow`, 30-block inclusion margin).
 
-### 2. Live Block Tip, Mortal Era & Inclusion Oracle (`#4398`, `#4401`, `#4567`)
+### 2. Live Block Tip, Mortal Era & Mempool Spam Radar (`#4398`, `#4401`, `#4567`, `#4621`)
 `GET https://flop-miner-doctor.vercel.app/api/v1/tips?blocks=8`
-Scans recent finalized blocks directly from RPC to measure live `untippedInclusionPct` (flagging when stock `@flop-labs/sdk@0.19.0` & `broker-gateway 0.1.882` hit `0%` untipped inclusion), global tip percentiles (`min/p10/p50/p90/max`), per-call minimum winning tips (`openChannel`, `settle`, `registerEvidence`, `timeout`, `dropCapacityReservation`), dynamic mortal-era advice (`16/32/64` blks by live finality lag for `#4401` longevity tie-breaking), `30+` turn settle tip scaling (`0.008 FLOP/turn`), and live `batchedSettlePct` (`#3583`).
+Scans recent finalized blocks + live mempool (`author_pendingExtrinsics`, `#4621`) directly from RPC to measure live `untippedInclusionPct`, global tip percentiles (`min/p10/p50/p90/max`), per-call minimum winning tips (`openChannel`, `settle`, `registerEvidence`, `timeout`, `dropCapacityReservation`), dynamic mortal-era advice (`16/32/64` blks by live finality lag), `30+` turn settle tip scaling (`0.008 FLOP/turn`), `mempool` spam/congestion status (`NORMAL / ELEVATED / CONGESTED / SPAM_FLOOD` + pending count & transfer share), and live `batchedSettlePct` (`#3583`).
 
-### 3. Smart 4-Indexer Miner Router (`/api/v1/pick`)
+### 3. Smart 5-Source Miner Router (`/api/v1/pick`)
 `GET https://flop-miner-doctor.vercel.app/api/v1/pick?model=14b&maxFlop=2.5&minTurns=8&limit=5`
-Aggregates 350+ fresh routable signed offers from `hayesfloptribe.com`, `flopmesh.com`, `feed.chaindeai.org`, and `gridnode-ops.net` with 30-block expiry safety (`#4566`) and live on-chain zombie-slot timeout filtering (`skipTimeouts=true`).
+Aggregates fresh routable signed offers from `hayesfloptribe.com`, `flopmesh.com`, `feed.chaindeai.org`, `gridnode-ops.net`, and `mailbox.testnet.flop.network` with 30-block expiry safety (`#4566`) and live on-chain expired zombie + `0-work` unanswered-channel (`#4603`) filtering (`skipTimeouts=true`).
 - Testnet Broker `0.1.882` mode: `?model=14b&broker=true&format=broker-sh` (enforces `<=10 FLOP` cap, bare HTTPS origin, emits `static-miner.mjs admit` command).
 - Stock SDK `0.19.0` `#3583` safety: `?avoidBatchedSettle=true` (skips `utility.forceBatch` settlers).
 - Zero-`jq` 1-line shell command: `?format=cmd`.
 
-### 4. Drop-In `FLOP_INDEXER_URL` Meta-Aggregator (Broker & SDK Compatible)
-`GET https://flop-miner-doctor.vercel.app/api/session-offers?model=14b&maxEscrow=2.5&minExpiry=<BLOCK>&limit=100&offset=0`
-100% drop-in compatible with official `flop` CLI, `@flop-labs/sdk`, and `tools/broker/static-miner.mjs`:
+### 4. Drop-In `FLOP_INDEXER_URL` Meta-Aggregator (SDK `0.19.1` `?lease=1` & Broker Compatible)
+`GET https://flop-miner-doctor.vercel.app/api/session-offers?model=14b&maxEscrow=2.5&lease=1&limit=100&offset=0`
+100% drop-in compatible with official `flop` CLI, `@flop-labs/sdk@0.19.1` (`?lease=1` returns `X-Flop-Offer-Lease: leased`, `X-Flop-Offer-Lease-Ms: 30000` to prevent `#4624` `OfferNonceUsed` collisions), and `tools/broker/static-miner.mjs`:
 ```bash
 export FLOP_INDEXER_URL=https://flop-miner-doctor.vercel.app
 ```
