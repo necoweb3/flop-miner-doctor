@@ -26,7 +26,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameS
 import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const VERSION = '3.5.1';
+const VERSION = '3.5.2';
 const DEFAULT_API_BASE = 'https://flop-miner-doctor.vercel.app';
 const DEFAULT_RPCS = [
   'https://flop-testnet-rpc.publicnode.com',

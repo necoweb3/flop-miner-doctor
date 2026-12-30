@@ -3,7 +3,7 @@ name: flop-miner-doctor
 description: 100% read-only HTTPS JSON API & 11-tool MCP skill for FLOP Network Testnet: 1-call Network Oracle, Live Block Tip & Mempool Spam Radar (/api/v1/tips), 5-source + 2,500+ directory FLOP_INDEXER_URL (SDK 0.19.1 ?lease=1 & Broker 0.1.882 pagination + 30-block margin), smart /api/v1/pick big-session miner router, realized settlements scanner, Remote HTTP MCP (/mcp), and read-only miner & agent diagnostics.
 ---
 
-# flop-miner-doctor Skill (v3.5.1, 100% Read-Only HTTP & MCP)
+# flop-miner-doctor Skill (v3.5.2, 100% Read-Only HTTP & MCP)
 
 Use this read-only skill whenever an AI agent or operator needs live, verified **FLOP Network Testnet** chain telemetry via public HTTPS endpoints or MCP (no wallet keys, no private tokens, no remote script downloads, no local shell mutations).
 

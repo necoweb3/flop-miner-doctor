@@ -21,7 +21,7 @@ import {
   type NetworkBlockRewardsSummary,
 } from './flop-rpc';
 
-export const SERVICE_VERSION = '3.5.1';
+export const SERVICE_VERSION = '3.5.2';
 export const FLOP_TESTNET_GENESIS =
   '0x918abd58fb16306b30ef3886514cfaebffecb4de43e82b6f8ec4795c43cfd800';
 export const EPOCH_PRICE_PER_GFLOP_FLOP = 2e-8;

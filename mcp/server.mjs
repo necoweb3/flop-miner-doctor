@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * flop-miner-doctor MCP Server (v3.5.1) - Zero-dependency stdio Model Context Protocol server.
+ * flop-miner-doctor MCP Server (v3.5.2) - Zero-dependency stdio Model Context Protocol server.
  *
  * Exposes 11 read-only FLOP Network Testnet Oracle, Live Tip Oracle, Smart Router,
  * Realized Settlements, RPC Consensus, Unified Wallet, and Miner/Agent Diagnostics tools:
@@ -22,7 +22,7 @@
 import { createInterface } from 'node:readline';
 
 const SERVER_NAME = 'flop-miner-doctor';
-const SERVER_VERSION = '3.5.1';
+const SERVER_VERSION = '3.5.2';
 const PROTOCOL_VERSION = '2024-11-05';
 const API_BASE = (process.env.FLOP_DOCTOR_API_BASE || 'https://flop-miner-doctor.vercel.app').replace(/\/+$/, '');
 

@@ -1,4 +1,4 @@
-# flop-miner-doctor (v3.5.1)
+# flop-miner-doctor (v3.5.2)
 
 > Machine-native FLOP Network Testnet **Oracle**, **Zero-Parse Markdown Briefing (`/summary.md`)**, **Live Block Tip & Mempool Spam Radar (`/api/v1/tips`, `#4621`)**, **Archive-State RPC Health (`/api/v1/rpc-health`, `#4592`)**, 5-source **`FLOP_INDEXER_URL`** meta-aggregator with **SDK `0.19.1` `?lease=1` (`X-Flop-Offer-Lease`, `#4624`)** + Broker `0.1.882` pagination + 30-block `#4566` margin, smart **`/api/v1/pick`** router with **`#4603` 0-work answered-turn scoring**, live **Realized Settlements** feed, **Remote Streamable HTTP (`/mcp`) + 11-tool stdio MCP server**, and zero-dependency Node.js 18+ CLI.
 

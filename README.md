@@ -113,7 +113,7 @@ This toolkit is built directly from live mainnet-prep debugging and bug reports 
 
 ---
 
-## Zero-Dependency Local CLI (`v3.5.1`, Node.js 18+)
+## Zero-Dependency Local CLI (`v3.5.2`, Node.js 18+)
 
 Zero runtime dependencies (`"dependencies": {}`):
 
@@ -145,6 +145,11 @@ Add `--json` for cron, Prometheus textfile collectors, or webhooks. Exit codes: 
 ---
 
 ## Release Highlights
+
+### `v3.5.2`
+- **MCP Protocol Read-Only Annotations:** Added standard `annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true }` to all 11 tools in both Remote HTTP (`/mcp`) and zero-dep stdio (`mcp/server.mjs`) servers.
+- **CLI Local Security Guards:** Locked `.session-auth-token` and `INFERENCE_API_KEY` transmission strictly to loopback hosts (`127.0.0.1`, `localhost`, `::1`), added systemd unit-name validation (`^[a-zA-Z0-9][a-zA-Z0-9_.@-]{0,127}$`), enforced `/tmp/flop-session-da-` prefix checks before pruning, and included `SECURITY.md` in the npm package.
+- **HTTP Security Headers & Role-Based Docs:** Added `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, and `HSTS` in `next.config.mjs`, plus restructured `README.md` by role with explicit Read-Only vs opt-in `--fix` trust boundaries.
 
 ### `v3.5.1`
 - **Zero-502 RPC Hardening:** Added `withRpcTimeout()`, `resetSharedApi()`, and stale-cache fallback across all network/oracle/tip/offer/settlement fetchers plus `maxDuration = 25` on `/api/network`.
