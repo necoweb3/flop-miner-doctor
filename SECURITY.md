@@ -14,8 +14,8 @@
 
 ## Safe Usage Guidelines
 
-1. **Hosted Web / API / MCP:** Only uses public SS58 addresses and public HTTPS endpoints. Public endpoint probing (`/api/diagnose?endpoint=...`) enforces `https://` only and blocks loopback, private RFC1918, `.local`, `.internal`, and raw IP targets.
-2. **CLI `--fix` Auditing:** Never run `--fix` blindly on a live miner. Always preview first with `--fix --dry-run` and inspect the single-file, zero-dependency implementation in [`cli/flop-miner-doctor.mjs`](./cli/flop-miner-doctor.mjs).
+1. **Hosted Web / API / MCP:** Only uses public SS58 addresses and public HTTPS endpoints. Public endpoint probing (`/api/diagnose?endpoint=...`) enforces `https://` only and blocks loopback, private RFC1918, `.local`, `.internal`, and raw IP targets. All 11 Remote & Stdio MCP tools declare standard MCP `annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true }`.
+2. **CLI Local Auth & `--fix` Guards:** Local bearer tokens (`.session-auth-token`, `INFERENCE_API_KEY`) are strictly locked to loopback hosts (`127.0.0.1`, `localhost`, `::1`) and are never transmitted to remote URLs. Systemd unit names are validated (`^[a-zA-Z0-9][a-zA-Z0-9_.@-]{0,127}$`), and `/tmp` pruning only removes `/tmp/flop-session-da-*` directories. Never run `--fix` blindly on a live miner: preview first with `--fix --dry-run` and inspect [`cli/flop-miner-doctor.mjs`](./cli/flop-miner-doctor.mjs).
 3. **No Single Point of Failure (SPOF):** Treat `https://flop-miner-doctor.vercel.app` as a convenience oracle/aggregator. Keep official endpoints (`wss://testnet.flop.network`, `https://mailbox.testnet.flop.network`) as fallbacks, or self-host this MIT repository directly.
 
 ## Reporting a Vulnerability

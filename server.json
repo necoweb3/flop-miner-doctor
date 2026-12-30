@@ -8,7 +8,7 @@
     "url": "https://github.com/necoweb3/flop-miner-doctor",
     "source": "github"
   },
-  "version": "3.5.0",
+  "version": "3.5.1",
   "websiteUrl": "https://flop-miner-doctor.vercel.app",
   "remotes": [
     {
@@ -20,7 +20,7 @@
     {
       "registryType": "npm",
       "identifier": "flop-miner-doctor",
-      "version": "3.5.0",
+      "version": "3.5.1",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"

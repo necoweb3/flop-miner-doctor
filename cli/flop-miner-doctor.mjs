@@ -26,7 +26,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameS
 import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const VERSION = '3.5.0';
+const VERSION = '3.5.1';
 const DEFAULT_API_BASE = 'https://flop-miner-doctor.vercel.app';
 const DEFAULT_RPCS = [
   'https://flop-testnet-rpc.publicnode.com',
@@ -207,10 +207,25 @@ Persistent=true
 [Install]
 WantedBy=timers.target
 
-# 3) Enable & start:
+# 3) Enable & start (avoid running daemon-reload while a live GPU container is actively serving inference):
 # sudo systemctl daemon-reload
 # sudo systemctl enable --now flop-miner-doctor.timer
 `);
+}
+
+function isLoopbackUrl(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+    const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    return h === '127.0.0.1' || h === 'localhost' || h === '::1';
+  } catch {
+    return false;
+  }
+}
+
+function isValidSystemdUnit(name) {
+  return typeof name === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_.@-]{0,127}$/.test(name);
 }
 
 async function rpcCall(urls, method, params = []) {
@@ -309,7 +324,7 @@ async function runDiagnostics(opts) {
     ? readFileSync(resolvedAuthFile, 'utf8').trim()
     : '';
   let liveFence = null;
-  if (token && opts.workerUrl) {
+  if (token && opts.workerUrl && isLoopbackUrl(opts.workerUrl)) {
     try {
       const r = await fetch(`${opts.workerUrl.replace(/\/$/, '')}/internal/signer-fence`, {
         headers: { Authorization: `Bearer ${token}` },
@@ -317,6 +332,15 @@ async function runDiagnostics(opts) {
       });
       if (r.ok) liveFence = await r.json();
     } catch {}
+  } else if (token && opts.workerUrl && !isLoopbackUrl(opts.workerUrl)) {
+    add(
+      'loopback_guard',
+      'WARN',
+      'Local Auth Token Loopback Guard',
+      'security',
+      'blocked remote bearer send',
+      `Refused to transmit local .session-auth-token to non-loopback --worker-url (${opts.workerUrl}).`
+    );
   }
 
   if (opts.stateDir) {
@@ -430,7 +454,9 @@ async function runDiagnostics(opts) {
       if (staleTmpDirs.length > 0) {
         applyOrPlan('prune_tmp_da', `Remove ${staleTmpDirs.length} stale (>2h) /tmp/flop-session-da-* dir(s)`, () => {
           for (const d of staleTmpDirs) {
-            try { rmSync(d, { recursive: true, force: true }); } catch {}
+            if (typeof d === 'string' && d.startsWith('/tmp/flop-session-da-') && !d.includes('..')) {
+              try { rmSync(d, { recursive: true, force: true }); } catch {}
+            }
           }
         });
       }
@@ -521,7 +547,7 @@ async function runDiagnostics(opts) {
   if (runLocalWorker) {
     const base = opts.workerUrl.replace(/\/$/, '');
     let checkedViaInfo = false;
-    if (opts.fix && token) {
+    if (opts.fix && token && isLoopbackUrl(base)) {
       try {
         const rInfo = await fetch(`${base}/session/info`, {
           headers: { Authorization: `Bearer ${token}` },
@@ -657,7 +683,8 @@ async function runDiagnostics(opts) {
       bKey = (envTxt.match(/^INFERENCE_API_KEY=(.+)$/m)?.[1] || '').trim().replace(/^["']|["']$/g, '');
     }
     try {
-      const headers = bKey ? { Authorization: `Bearer ${bKey}` } : {};
+      const allowBackendAuth = Boolean(bKey) && isLoopbackUrl(bBase);
+      const headers = allowBackendAuth ? { Authorization: `Bearer ${bKey}` } : {};
       const r = await fetch(`${bBase}/health`, { headers, signal: AbortSignal.timeout(5000) });
       if (r.status === 401 || r.status === 403) {
         add('backend_health', 'WARN', 'vLLM TOPLOC Backend /health', '#3937', `HTTP ${r.status} (auth required)`, 'Backend is reachable and enforcing bearer auth, but no INFERENCE_API_KEY was supplied.', 'Pass --backend-env /path/to/backend.env or --backend-key to complete /health probe.');
@@ -781,12 +808,12 @@ async function runDiagnostics(opts) {
       }
     }
 
-    if (needsBackendRestart && opts.backendService) {
+    if (needsBackendRestart && opts.backendService && isValidSystemdUnit(opts.backendService)) {
       applyOrPlan('restart_backend', `systemctl restart ${opts.backendService}`, () => {
         execFileSync('systemctl', ['restart', opts.backendService], { stdio: 'ignore', timeout: 30_000 });
       });
     }
-    if (needsWorkerRestart && opts.service) {
+    if (needsWorkerRestart && opts.service && isValidSystemdUnit(opts.service)) {
       applyOrPlan('restart_worker', `systemctl restart ${opts.service}`, () => {
         execFileSync('systemctl', ['restart', opts.service], { stdio: 'ignore', timeout: 30_000 });
       });

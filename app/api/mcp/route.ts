@@ -29,6 +29,13 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Headers': 'Content-Type, Accept, Mcp-Session-Id',
 };
 
+const READ_ONLY_ANNOTATIONS = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: true,
+};
+
 const MCP_TOOLS = [
   {
     name: 'get_network_oracle',
@@ -283,7 +290,13 @@ export async function POST(req: NextRequest) {
       return { jsonrpc: '2.0', id: id ?? null, result: {} };
     }
     if (method === 'tools/list') {
-      return { jsonrpc: '2.0', id: id ?? null, result: { tools: MCP_TOOLS } };
+      return {
+        jsonrpc: '2.0',
+        id: id ?? null,
+        result: {
+          tools: MCP_TOOLS.map((t) => ({ ...t, annotations: READ_ONLY_ANNOTATIONS })),
+        },
+      };
     }
     if (method === 'tools/call') {
       try {
