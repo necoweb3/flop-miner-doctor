@@ -19,7 +19,7 @@ const CORS_HEADERS = {
 // Lightweight per-IP soft rate-limit for uncached ?lease=1 calls to stop runaway bot loops
 const leaseRateMap = new Map<string, { count: number; resetAt: number }>();
 const LEASE_WINDOW_MS = 60_000;
-const LEASE_MAX_PER_MIN = 20;
+const LEASE_MAX_PER_MIN = 12;
 
 function checkLeaseRateLimit(ip: string): { allowed: boolean; retryAfterSec: number } {
   const now = Date.now();
@@ -64,9 +64,9 @@ export async function GET(req: NextRequest) {
     const verboseRaw = (sp.get('verbose') ?? '').trim().toLowerCase();
     const verbose = verboseRaw === '1' || verboseRaw === 'true' || includeFacts;
     const limitRaw = sp.get('limit');
-    const requestedLimit = limitRaw ? Math.max(1, Math.min(100, Number(limitRaw) || 35)) : 35;
-    // SDK 0.19.1 ?lease=1 only selects 1 offer after filtering; capping to 12 fresh matching offers cuts uncached bandwidth ~85%
-    const limit = leaseRequested ? Math.min(requestedLimit, 12) : requestedLimit;
+    const requestedLimit = limitRaw ? Math.max(1, Math.min(50, Number(limitRaw) || 35)) : 35;
+    // SDK 0.19.1 ?lease=1 only selects 1 offer after filtering; capping to 8 fresh matching offers cuts uncached bandwidth ~90%
+    const limit = leaseRequested ? Math.min(requestedLimit, 8) : requestedLimit;
     const offsetRaw = sp.get('offset');
     const offset = offsetRaw ? Math.max(0, Math.floor(Number(offsetRaw) || 0)) : 0;
 
@@ -169,6 +169,21 @@ export async function GET(req: NextRequest) {
           return out;
         });
 
+    const etag = !leaseRequested
+      ? `W/"${agg.updatedAt}-${total}-${limit}-${offset}-${verbose ? 1 : 0}"`
+      : null;
+
+    if (etag && req.headers.get('if-none-match') === etag) {
+      return new NextResponse(null, {
+        status: 304,
+        headers: {
+          ...CORS_HEADERS,
+          ETag: etag,
+          'Cache-Control': 'public, max-age=30, s-maxage=120, stale-while-revalidate=600',
+        },
+      });
+    }
+
     const responseHeaders: Record<string, string> = {
       ...CORS_HEADERS,
       ...(leaseRequested
@@ -178,7 +193,8 @@ export async function GET(req: NextRequest) {
             'X-Flop-Offer-Lease-Ms': String(LEASE_MS),
           }
         : {
-            'Cache-Control': 'public, s-maxage=120, stale-while-revalidate=600',
+            ETag: etag!,
+            'Cache-Control': 'public, max-age=30, s-maxage=120, stale-while-revalidate=600',
           }),
     };
 

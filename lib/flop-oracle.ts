@@ -1042,7 +1042,7 @@ export async function fetchLiveTipOracle(requestedBlocks = 8): Promise<LiveTipOr
   if (
     tipOracleCache &&
     tipOracleCache.blocks >= blocks &&
-    Date.now() - tipOracleCache.fetchedAt < 45_000
+    Date.now() - tipOracleCache.fetchedAt < 90_000
   ) {
     return tipOracleCache.data;
   }
@@ -1485,12 +1485,12 @@ export async function fetchNetworkOracle(): Promise<NetworkOracleReport> {
 }
 
 export async function fetchAggregatedSessionOffers(): Promise<AggregatedOffersResponse> {
-  if (offersCache && Date.now() - offersCache.fetchedAt < 90_000) {
+  if (offersCache && Date.now() - offersCache.fetchedAt < 120_000) {
     return offersCache.data;
   }
 
   return singleflight('sessionOffers', async () => {
-    if (offersCache && Date.now() - offersCache.fetchedAt < 90_000) {
+    if (offersCache && Date.now() - offersCache.fetchedAt < 120_000) {
       return offersCache.data;
     }
     try {
@@ -1715,13 +1715,13 @@ export async function pickBestMiners(params: {
 
   const filterKey = `${modelQuery ?? ''}|${maxFlop ?? ''}|${minTurns}|${minDuration}|${skipTimeouts ? 1 : 0}|${broker ? 1 : 0}|${bigSession ? 1 : 0}|${avoidBatchedSettle ? 1 : 0}|${limit}`;
   const cachedPick = pickResultCache.get(filterKey);
-  if (cachedPick && Date.now() - cachedPick.fetchedAt < 90_000) {
+  if (cachedPick && Date.now() - cachedPick.fetchedAt < 120_000) {
     return cachedPick.data;
   }
 
   return singleflight(`pick:${filterKey}`, async () => {
     const cachedAgain = pickResultCache.get(filterKey);
-    if (cachedAgain && Date.now() - cachedAgain.fetchedAt < 90_000) {
+    if (cachedAgain && Date.now() - cachedAgain.fetchedAt < 120_000) {
       return cachedAgain.data;
     }
 
