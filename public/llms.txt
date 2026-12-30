@@ -1,4 +1,4 @@
-# flop-miner-doctor (v3.5.0)
+# flop-miner-doctor (v3.5.1)
 
 > Machine-native FLOP Network Testnet **Oracle**, **Zero-Parse Markdown Briefing (`/summary.md`)**, **Live Block Tip & Mempool Spam Radar (`/api/v1/tips`, `#4621`)**, **Archive-State RPC Health (`/api/v1/rpc-health`, `#4592`)**, 5-source **`FLOP_INDEXER_URL`** meta-aggregator with **SDK `0.19.1` `?lease=1` (`X-Flop-Offer-Lease`, `#4624`)** + Broker `0.1.882` pagination + 30-block `#4566` margin, smart **`/api/v1/pick`** router with **`#4603` 0-work answered-turn scoring**, live **Realized Settlements** feed, **Remote Streamable HTTP (`/mcp`) + 11-tool stdio MCP server**, and zero-dependency Node.js 18+ CLI.
 
@@ -22,7 +22,7 @@ Single plain-text Markdown briefing combining live chain head/TPS/gas, finalized
 
 ### 1. 1-Call Network Oracle
 `GET https://flop-miner-doctor.vercel.app/api/v1/oracle`
-Replaces 6 brittle RPC/HTTP calls with one 20s-cached JSON payload: chain head/finalized/TPS/avgBlockTimeMs, `feeMultiplier`, embedded live tip telemetry (`untippedInclusionPct`, `p50TipFlop`, `recommendedOpenTipFlop`, `batchedSettlePct`), `faucetUnlockSafe`, live Agent Faucet & Miner Sponsor queue depth, live 3-pool on-chain voucher supplies & holder counts (`Agent`, `Miner Inference`, `MinerBlockReward`), Period `MinerBlockReward` pool, `fastestHttp` / `fastestWss` RPC, and verified protocol invariants (`Decision #1`, `VerifiedWorkExceedsEscrow`, 30-block inclusion margin).
+Replaces 6 brittle RPC/HTTP calls with one 60s edge-cached JSON payload (stale-cache RPC fallback): chain head/finalized/TPS/avgBlockTimeMs, `feeMultiplier`, embedded live tip telemetry (`untippedInclusionPct`, `p50TipFlop`, `recommendedOpenTipFlop`, `batchedSettlePct`), `faucetUnlockSafe`, live Agent Faucet & Miner Sponsor queue depth, live 3-pool on-chain voucher supplies & holder counts (`Agent`, `Miner Inference`, `MinerBlockReward`), Period `MinerBlockReward` pool, `fastestHttp` / `fastestWss` RPC, and verified protocol invariants (`Decision #1`, `VerifiedWorkExceedsEscrow`, 30-block inclusion margin).
 
 ### 2. Live Block Tip, Mortal Era & Mempool Spam Radar (`#4398`, `#4401`, `#4567`, `#4621`)
 `GET https://flop-miner-doctor.vercel.app/api/v1/tips?blocks=8`
@@ -72,7 +72,8 @@ npx -y flop-miner-doctor --wallet <SS58>
 npx -y -p flop-miner-doctor flop-miner-doctor-mcp
 ```
 
-## Security Guarantees
-- 100% read-only web API and MCP server; never requests, stores, or transmits mnemonics or signing keys.
-- CLI `--worker-env` strictly allowlists non-secret keys (`MINER_TX_TIP_RAW`, `SESSION_OFFER_*`).
-- CLI `--fix` performs safe local-only remediations (`#4381`, mortal-expired fences, stale DA files, false-200 vLLM hangs).
+## Security & Trust Boundaries (see SECURITY.md)
+- Hosted Web Console, HTTP API, `/summary.md`, and Remote/Stdio MCP are **100% strictly read-only** (never request, store, or transmit mnemonics, seeds, or signing keys).
+- CLI default commands (`--summary`, `--oracle`, `--tips`, `--pick`, `--check-probe`, host audit) are **strictly read-only** (`--worker-env` only reads an explicit allowlist of non-secret keys: `MINER_TX_TIP_RAW`, `SESSION_OFFER_*`).
+- CLI `--fix` is **opt-in local host maintenance only** (never touches keys or chain txs; preview with `--fix --dry-run` and audit `cli/flop-miner-doctor.mjs` first).
+- Non-SPOF guidance: keep official `wss://testnet.flop.network` and `https://mailbox.testnet.flop.network` as fallbacks, or self-host this MIT repo (`npm ci && npm run build && npm start`).

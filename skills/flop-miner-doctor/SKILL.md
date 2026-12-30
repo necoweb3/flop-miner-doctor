@@ -1,9 +1,9 @@
 ---
 name: flop-miner-doctor
-description: 100% read-only HTTPS JSON API & 11-tool MCP skill for FLOP Network Testnet: 1-call Network Oracle, Live Block Tip & Inclusion Oracle (/api/v1/tips), 4-indexer FLOP_INDEXER_URL (Broker 0.1.882 pagination + 30-block margin), smart /api/v1/pick miner router, realized settlements scanner, Remote HTTP MCP (/mcp), and read-only miner & agent diagnostics.
+description: 100% read-only HTTPS JSON API & 11-tool MCP skill for FLOP Network Testnet: 1-call Network Oracle, Live Block Tip & Mempool Spam Radar (/api/v1/tips), 5-source + 2,500+ directory FLOP_INDEXER_URL (SDK 0.19.1 ?lease=1 & Broker 0.1.882 pagination + 30-block margin), smart /api/v1/pick big-session miner router, realized settlements scanner, Remote HTTP MCP (/mcp), and read-only miner & agent diagnostics.
 ---
 
-# flop-miner-doctor Skill (v3.5.0, 100% Read-Only HTTP & MCP)
+# flop-miner-doctor Skill (v3.5.1, 100% Read-Only HTTP & MCP)
 
 Use this read-only skill whenever an AI agent or operator needs live, verified **FLOP Network Testnet** chain telemetry via public HTTPS endpoints or MCP (no wallet keys, no private tokens, no remote script downloads, no local shell mutations).
 
@@ -38,8 +38,9 @@ Aggregates fresh routable signed offers across `hayesfloptribe.com`, `flopmesh.c
   Enforces `<= 10 FLOP` broker opening cap and bare HTTPS origins, emitting a ready `static-miner.mjs admit` command.
 - **Stock SDK `0.19.0` `#3583` Safety Mode:** pass `&avoidBatchedSettle=true` to skip miners observed settling via `utility.forceBatch`.
 - **Zero-`jq` 1-Line Command:** pass `&format=cmd` to receive a single runnable command (`text/plain`).
+- **Big-Session `<= 15`-Turn Mode:** `GET https://flop-miner-doctor.vercel.app/api/v1/pick?model=14b&bigSession=true&format=direct-offer` (enforces `<= 1.5 FLOP`, `>= 15` turns, `>= 10M G_n` on-chain ceiling and emits exclusive `POST <endpoint>/session/offer` curl).
 - **Drop-In `FLOP_INDEXER_URL` (SDK `0.19.1` `?lease=1`):** `GET https://flop-miner-doctor.vercel.app/api/session-offers?model=14b&maxEscrow=2.5&lease=1&limit=100&offset=0`
-  Returns canonical `{ data, pagination: { total, limit, offset, hasMore }, meta }` compatible with official `flop` CLI, `@flop-labs/sdk@0.19.1` (`?lease=1` emits `X-Flop-Offer-Lease: leased`, 30s soft lease preventing `#4624` `OfferNonceUsed`), and `tools/broker/static-miner.mjs`.
+  Returns canonical `{ data, pagination: { total, limit, offset, hasMore }, meta }` compatible with official `flop` CLI, `@flop-labs/sdk@0.19.1` (`?lease=1` emits `X-Flop-Offer-Lease: leased`, leases top 3 offers with tied-escrow rotation `#4641`), and `tools/broker/static-miner.mjs` (pass `?includeFacts=1` for raw `onChainFacts`).
 
 ## 3. Live On-Chain Realized Settlements & Unified Wallet Inspector
 
