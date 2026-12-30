@@ -6,6 +6,12 @@ import type { NetworkSummary } from './helpers';
 import { FLOP_ISSUES_URL, buildUpgradeAiPrompt } from './helpers';
 import { LinkedText } from './LinkedText';
 
+const GPU_RENTAL_LINKS = [
+  { label: 'Vast.ai', href: 'https://cloud.vast.ai/?ref_id=852603' },
+  { label: 'RunPod', href: 'https://runpod.io?ref=egwdpgiy' },
+  { label: 'Spheron', href: 'https://www.spheron.network/?via=neco' },
+] as const;
+
 const GPU_PRESETS = [
   { label: 'Apple M1/M2', tflops: '2' },
   { label: 'RTX 3090', tflops: '71' },
@@ -306,6 +312,38 @@ export function ProbeTab({
               <span className="metric-sub mono">
                 {calc.slots17b.toLocaleString('en-US')} × 1.7B slots
               </span>
+            </div>
+          </div>
+
+          <div
+            style={{
+              marginTop: '14px',
+              paddingTop: '12px',
+              borderTop: '1px solid var(--border)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '10px',
+              flexWrap: 'wrap',
+            }}
+          >
+            <span style={{ fontSize: '12px', color: 'var(--text-3)' }}>
+              Comparing CC &gt;= 8.0 / 16GB+ GPUs?{' '}
+              <span className="mono">(affiliate links help cover free hosting · zero ranking impact)</span>
+            </span>
+            <div className="btn-group">
+              {GPU_RENTAL_LINKS.map((g) => (
+                <a
+                  key={g.label}
+                  href={g.href}
+                  target="_blank"
+                  rel="noreferrer sponsored"
+                  className="btn btn-xs"
+                >
+                  <span>{g.label}</span>
+                  <ArrowUpRight size={11} />
+                </a>
+              ))}
             </div>
           </div>
         </div>

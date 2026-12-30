@@ -466,7 +466,11 @@ export function DiagnosticConsole() {
           <div className="footer-left">
             <span className="mono">flop-miner-doctor v3.5.2</span>
             <span className="sep">·</span>
-            <span>MIT License · Unofficial FLOP Testnet Oracle &amp; Diagnostics</span>
+            <span>Independent MIT tool · 100% neutral routing</span>
+            <span className="sep">·</span>
+            <a href={REPO_URL} target="_blank" rel="noreferrer" className="mono">
+              Star on GitHub
+            </a>
           </div>
           <div className="footer-links mono">
             <a href="/summary.md" target="_blank" rel="noreferrer">
