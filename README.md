@@ -1,7 +1,7 @@
 # flop-miner-doctor
 
-[![CI](https://github.com/necoweb3/flop-miner-doctor/actions/workflows/ci.yml/badge.svg)](https://github.com/necoweb3/flop-miner-doctor/actions/workflows/ci.yml)
 [![npm version](https://img.shields.io/npm/v/flop-miner-doctor.svg)](https://www.npmjs.com/package/flop-miner-doctor)
+[![npm downloads](https://img.shields.io/npm/dm/flop-miner-doctor.svg)](https://www.npmjs.com/package/flop-miner-doctor)
 [![License: MIT](https://img.shields.io/badge/License-MIT-white.svg)](./LICENSE)
 
 Unofficial, open-source (MIT) diagnostic console, live network oracle, and zero-dependency CLI / MCP toolkit for **FLOP Network Testnet**.
