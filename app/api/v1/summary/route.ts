@@ -52,6 +52,7 @@ export async function GET() {
         `- **Mortal Era & Multi-Turn Settle (#4401):** recommended open era \`${tips.mortalEraAdvice.recommendedOpenEraBlocks} blocks\` (timeout \`${tips.mortalEraAdvice.recommendedTimeoutEraBlocks}\`, miner \`${tips.mortalEraAdvice.recommendedPeriodBlocks}\`, finality lag ${tips.mortalEraAdvice.finalityLagBlocks} blks). ${tips.mortalEraAdvice.multiTurnSettleTipRule}`,
         `- **Agent 120s Open Timeout Trap:** ${tips.mortalEraAdvice.agentOpenTimeoutWarning}`,
         `- **Batched Settlements (#3583):** ${tips.batchedSettleTelemetry.batchedSettlePct}% (${tips.batchedSettleTelemetry.batchedSettleCount}/${tips.batchedSettleTelemetry.batchedSettleCount + tips.batchedSettleTelemetry.standaloneSettleCount} settles via \`utility.forceBatch\`)`,
+        `- **Open Route Health (#4710):** \`forceOpen\` share **${tips.openRouteTelemetry.forceOpenSharePct}%** (${tips.openRouteTelemetry.forceOpenCount} forceOpen vs ${tips.openRouteTelemetry.profiledOpenCount} profiled offers)`,
         ...(tips.mempool
           ? [
               `- **Live Mempool Radar (#4621):** \`${tips.mempool.status}\` | **${tips.mempool.pendingCount.toLocaleString('en-US')} pending** (sample n=${tips.mempool.sampledCount}: ${tips.mempool.transferSharePct}% transfers, ${tips.mempool.openChannelSharePct}% opens, ${tips.mempool.timeoutSharePct}% timeouts, ${tips.mempool.untippedSharePct}% untipped)${tips.mempool.warning ? ` | ${tips.mempool.warning}` : ''}`,
@@ -61,6 +62,9 @@ export async function GET() {
       );
       if (tips.sdk0190BlockedWarning) {
         lines.push(`> **WARNING (#4398 / #4567):** ${tips.sdk0190BlockedWarning}`, '');
+      }
+      if (tips.openRouteTelemetry.stormWarning) {
+        lines.push(`> **FORCE-OPEN STORM (#4710):** ${tips.openRouteTelemetry.stormWarning}`, '');
       }
     }
 
@@ -123,8 +127,9 @@ export async function GET() {
       `- **Escrow Cap:** ${oracle.protocolInvariants.verifiedWorkCapRule}`,
       `- **Big-Session Sweet Spot (<= 15 Turns):** Probe Turn 0 with \`<= 270k G_n\` (cuts Turn-0 disconnects from 13.6% to 1.9%), run heavy Turns 1..14, and stop at \`<= 15\` turns (Turn 16+ triggers an extra on-chain spot-check). Request exclusive offers via \`POST <miner>/session/offer\` (\`>= 45\` blks expiry) or filter \`/api/v1/pick?bigSession=true\`.`,
       `- **Inclusion Margin & SDK 0.19.1 Lease (#4566 / #4624 / #4641):** Filter offers to \`expiry > head + ${oracle.protocolInvariants.inclusionMarginBlocks}\` blocks and pass \`?lease=1\` to \`/api/session-offers\` (30s \`X-Flop-Offer-Lease\` anti-collision protection against \`OfferNonceUsed\`).`,
+      `- **Refund-Safe Wallet Reserve (#4707):** SDK 0.19.1 computes \`refundFeeCovered\` without enforcing it. Keep wallet free balance \`>= escrow + openFee + timeoutFee + 2*tip + 0.10 FLOP\` (see \`economics.minSafeWalletBalanceFlop\` in \`/api/v1/pick\`) so a failed session never deadlocks the wallet.`,
       `- **Faucet Spend-Gate (#4270 / #4602):** Open a fresh \`>= 0.52 FLOP\` channel AFTER your last faucet grant (channels opened pre-grant may still return \`403 agent_spend_missing\` even if settled after).`,
-      `- **Upgrade Helper 0.2.8 (#4592 / #4601 / #4607 / #4623):** Pins worker v0.1.891; requires NVIDIA driver \`>= 580\` (CUDA 13.0 probe fails on 550.x), CC >= 8.0, and >= 16,000 MiB VRAM. Do not run with pending \`recoveryRenewals\`; at live ~${(oracle.chain.avgBlockTimeMs / 1000).toFixed(2)}s/blk a 604,800-block lease lasts ~${((604800 * (oracle.chain.avgBlockTimeMs / 1000)) / 86400).toFixed(1)} days (auto-renewal opens in the final 86,400 blocks).`,
+      `- **Upgrade Helper 0.2.8 & Idle Re-Probe (#4592 / #4601 / #4607 / #4623 / #4716):** Pins worker v0.1.891 (latest \`releases.json\` v0.1.906); requires NVIDIA driver \`>= 580\` (CUDA 13.0 probe fails on 550.x), CC >= 8.0, and >= 16,000 MiB VRAM. Do not wait for automatic 1h idle re-measurement on \`0.1.891..0.1.914\` if a cap-less miner was offline \`>= 1h\` (#4716); run explicit probe/helper instead. At live ~${(oracle.chain.avgBlockTimeMs / 1000).toFixed(2)}s/blk a 604,800-block lease lasts ~${((604800 * (oracle.chain.avgBlockTimeMs / 1000)) / 86400).toFixed(1)} days (auto-renewal opens in the final 86,400 blocks).`,
       '',
       '## Machine-Native Endpoints',
       '- JSON Oracle: `GET https://flop-miner-doctor.vercel.app/api/v1/oracle`',

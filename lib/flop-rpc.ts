@@ -344,6 +344,8 @@ export interface AgentDiagnosticReport {
     recoverableEscrowFlop: number;
     profitableNowCount: number;
     settlingFinalizableCount: number;
+    minSafeBalanceFor052Flop: number;
+    safeMaxNewSessionEscrowFlop: number;
     spendGate: AgentSpendGateStats;
     channels: AgentRescueChannel[];
   };
@@ -1050,10 +1052,10 @@ export async function fetchUpgradeRunbook(): Promise<UpgradeRunbook> {
       {
         id: 'timing_and_known_issues',
         severity: 'IMPORTANT',
-        title: 'Check pending recoveryRenewals (#4601) and period payout timing first',
+        title: 'Check pending recoveryRenewals (#4601), #4716 idle re-probe trap, and period payout timing',
         detail:
-          'Do NOT run helper 0.2.8 if your miner already has a pending recoveryRenewals record (#4601). Legacy retained caps remain valid until expiry (604,800-block lease under Runtime 1.14.58); avoid mid-period restarts and check #4216 and #4275 before upgrading.',
-        ref: '#4601',
+          'Do NOT run helper 0.2.8 if your miner already has a pending recoveryRenewals record (#4601). Note (#4716): on miner-worker 0.1.891 to 0.1.914, a cap-less miner that was offline >=1h will NOT auto-start idle GPU re-measurement once the local downtime mark is set; run an explicit probe/upgrade instead of waiting. Legacy retained caps remain valid until expiry (604,800-block lease under Runtime 1.14.58).',
+        ref: '#4716',
       },
     ],
     preFlightCli:
@@ -1426,28 +1428,44 @@ export async function diagnoseAgent(
     ).length;
 
     const checks: DiagnosticCheck[] = [];
-    const minToOpenNext = Number((estOpenFeeFlop + 0.52).toFixed(2));
+    const liveTipFlop = recommendedTipForMultiplier(feeMultiplier);
+    const minToOpenNext = Number((estOpenFeeFlop + liveTipFlop + 0.52).toFixed(2));
+    const refundReserveFlop = Number((estTimeoutFeeFlop + liveTipFlop + 0.1).toFixed(2));
+    const minSafeBalanceFor052Flop = Number((minToOpenNext + refundReserveFlop).toFixed(2));
+    const safeMaxNewSessionEscrowFlop = Number(
+      Math.max(0, freeBalanceFlop - (estOpenFeeFlop + estTimeoutFeeFlop + liveTipFlop * 2 + 0.1)).toFixed(3)
+    );
 
     if (freeBalanceFlop < minToOpenNext) {
       checks.push({
         id: 'agent_balance',
         status: recoverableEscrowFlop > 0 ? 'WARN' : 'FAIL',
         title: 'Agent Free Balance vs. Current Open Gas',
-        issueRef: '#4003',
-        value: `${freeBalanceFlop.toFixed(4)} FLOP (need ~${minToOpenNext} FLOP)`,
-        detail: `At ${feeMultiplier}x gas, opening a refill-eligible >=0.52 FLOP session costs ~${estOpenFeeFlop} FLOP gas + 0.52 FLOP escrow (~${minToOpenNext} FLOP total).`,
+        issueRef: '#4707',
+        value: `${freeBalanceFlop.toFixed(4)} FLOP (need ~${minToOpenNext} open / ${minSafeBalanceFor052Flop} refund-safe)`,
+        detail: `At ${feeMultiplier}x gas, opening a refill-eligible >=0.52 FLOP session costs ~${minToOpenNext} FLOP (escrow + open gas + tip), and staying refund-safe (#4707) requires ~${minSafeBalanceFor052Flop} FLOP.`,
         remediation:
           profitableNowCount > 0
             ? `Reclaim your ${profitableNowCount} profitable expired channel(s) below first to restore free balance.`
             : 'Wait for feeMultiplier to drop or check faucet refill eligibility (>=0.425 FLOP minerPaid settled spend required).',
       });
+    } else if (freeBalanceFlop < minSafeBalanceFor052Flop) {
+      checks.push({
+        id: 'agent_balance',
+        status: 'WARN',
+        title: 'Agent Balance Below Refund-Safe Reserve (#4707)',
+        issueRef: '#4707',
+        value: `${freeBalanceFlop.toFixed(4)} FLOP (need ~${minSafeBalanceFor052Flop} FLOP refund-safe)`,
+        detail: `Balance can open a 0.52 FLOP channel (~${minToOpenNext} FLOP), but leaves < ${refundReserveFlop} FLOP timeout reserve. SDK 0.19.1 computes refundFeeCovered without enforcing it (#4707), so a failed session would deadlock this wallet.`,
+        remediation: `Wait for lower gas or keep free balance >= ${minSafeBalanceFor052Flop} FLOP before opening a new channel.`,
+      });
     } else {
       checks.push({
         id: 'agent_balance',
         status: 'PASS',
-        title: 'Agent Free Balance vs. Current Open Gas',
-        value: `${freeBalanceFlop.toFixed(4)} FLOP (gas ${feeMultiplier}x)`,
-        detail: `Sufficient balance to open a >=0.52 FLOP escrow session (~${estOpenFeeFlop} FLOP open gas + 0.52 FLOP escrow).`,
+        title: 'Agent Free Balance vs. Open & Refund Gas (#4707)',
+        value: `${freeBalanceFlop.toFixed(4)} FLOP (safe max escrow ${safeMaxNewSessionEscrowFlop.toFixed(2)} FLOP)`,
+        detail: `Covers a >=0.52 FLOP open (~${minToOpenNext} FLOP) plus timeout refund reserve (~${refundReserveFlop} FLOP, total >=${minSafeBalanceFor052Flop} FLOP at ${feeMultiplier}x gas).`,
       });
     }
 
@@ -1580,6 +1598,8 @@ export async function diagnoseAgent(
         recoverableEscrowFlop,
         profitableNowCount,
         settlingFinalizableCount,
+        minSafeBalanceFor052Flop,
+        safeMaxNewSessionEscrowFlop,
         spendGate,
         channels,
       },
@@ -1905,12 +1925,12 @@ export async function diagnoseMiner(
         id: 'calibration',
         status: 'FAIL',
         title: 'Hardware Calibration Lease',
-        issueRef: '#3629',
+        issueRef: '#4716',
         value: capJson ? 'EXPIRED' : 'UNREGISTERED',
         detail: capJson
-          ? `Calibration lease expired at block #${expiresAt?.toLocaleString('en-US')}.`
-          : 'No benchmarkBurstCaps entry found on-chain for this miner address.',
-        remediation: 'Confirm miner enrollment, signed gpu-probe-v1 completion, and Ghost liveness task delivery.',
+          ? `Calibration lease expired at block #${expiresAt?.toLocaleString('en-US')}. Note (#4716): on miner-worker 0.1.891 to 0.1.914, automatic 1h idle GPU re-measurement never starts once a local downtime mark is recorded.`
+          : 'No benchmarkBurstCaps entry found on-chain for this miner address. Note (#4716): do not rely on automatic 1h idle re-measurement on worker 0.1.891 to 0.1.914 after downtime.',
+        remediation: 'Run an explicit signed gpu-probe-v1 calibration / upgrade helper 0.2.8 (NVIDIA driver >=580 #4607) and verify Ghost liveness task delivery rather than waiting for idle auto-remeasure (#4716).',
       });
     } else if (estDaysRemaining !== null && estDaysRemaining < 5) {
       checks.push({
@@ -2042,8 +2062,11 @@ export async function diagnoseMiner(
       });
     }
 
-    // 4. Operating Fee Balance under Current Gas Multiplier
-    const estTxCost = Number((feeMultiplier * 0.012).toFixed(2));
+    // 4. Operating Fee Balance & Tx Runway under Current Gas Multiplier (#4089 / #4691)
+    const minerTipFlop = recommendedTipForMultiplier(feeMultiplier);
+    const estTxCost = Number((feeMultiplier * 0.012 + minerTipFlop).toFixed(2));
+    const estSettleCost = Number((feeMultiplier * 0.025 + minerTipFlop).toFixed(2));
+    const estRemainingSettles = Math.floor(freeBalanceFlop / Math.max(0.05, estSettleCost));
     const fmtBal = freeBalanceFlop.toLocaleString('en-US', {
       minimumFractionDigits: 2,
       maximumFractionDigits: 3,
@@ -2052,29 +2075,29 @@ export async function diagnoseMiner(
       checks.push({
         id: 'ops_balance',
         status: 'FAIL',
-        title: 'Miner Operating-Fee Balance',
-        issueRef: '#4089',
-        value: `${fmtBal} FLOP (gas ${feeMultiplier}x)`,
-        detail: `At ${feeMultiplier}x (~${estTxCost} FLOP/tx), balance is critically low and will fail registerSessionEvidence / settle.`,
+        title: 'Miner Operating-Fee Balance & Runway',
+        issueRef: '#4691',
+        value: `${fmtBal} FLOP (~${estRemainingSettles} settles left at ${feeMultiplier}x)`,
+        detail: `At ${feeMultiplier}x (~${estTxCost} FLOP/reg, ~${estSettleCost} FLOP/settle incl. tip), balance is critically low and will soon fail registerSessionEvidence / settle (#4691).`,
         remediation: 'Top up miner operating balance immediately to prevent settlement failures.',
       });
     } else if (freeBalanceFlop < 60) {
       checks.push({
         id: 'ops_balance',
         status: 'WARN',
-        title: 'Miner Operating-Fee Balance',
-        issueRef: '#4089',
-        value: `${fmtBal} FLOP (gas ${feeMultiplier}x)`,
-        detail: `Low operating cushion under sustained ${feeMultiplier}x fees (~${estTxCost} FLOP per extrinsic).`,
-        remediation: 'Keep >= 60 FLOP operating reserve during 80x-100x congestion spikes.',
+        title: 'Miner Operating-Fee Balance & Runway',
+        issueRef: '#4691',
+        value: `${fmtBal} FLOP (~${estRemainingSettles} settles left at ${feeMultiplier}x)`,
+        detail: `Low operating cushion under sustained ${feeMultiplier}x fees (~${estTxCost} FLOP/reg, ~${estSettleCost} FLOP/settle). High-throughput GPUs can burn <60 FLOP in 1-2 hours (#4691).`,
+        remediation: 'Keep >= 60-150 FLOP operating reserve during 80x-100x congestion spikes.',
       });
     } else {
       checks.push({
         id: 'ops_balance',
         status: 'PASS',
-        title: 'Miner Operating-Fee Balance',
-        value: `${fmtBal} FLOP (gas ${feeMultiplier}x)`,
-        detail: `Healthy operating fee reserve (~${Math.floor(freeBalanceFlop / Math.max(0.05, estTxCost)).toLocaleString('en-US')} extrinsics at current fee multiplier).`,
+        title: 'Miner Operating-Fee Balance & Runway',
+        value: `${fmtBal} FLOP (~${estRemainingSettles.toLocaleString('en-US')} settles at ${feeMultiplier}x)`,
+        detail: `Healthy operating fee reserve (~${Math.floor(freeBalanceFlop / Math.max(0.05, estTxCost)).toLocaleString('en-US')} reg txs or ~${estRemainingSettles.toLocaleString('en-US')} settles at ${feeMultiplier}x gas incl. tip).`,
       });
     }
 

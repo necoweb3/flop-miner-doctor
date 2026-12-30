@@ -189,6 +189,12 @@ export interface LiveTipOracleReport {
     observedBatchedMiners: number;
     sdk0190CompatNote: string | null;
   };
+  openRouteTelemetry: {
+    profiledOpenCount: number;
+    forceOpenCount: number;
+    forceOpenSharePct: number;
+    stormWarning: string | null;
+  };
   mempool: MempoolRadarSnapshot | null;
   byCall: CallTipStats[];
 }
@@ -236,6 +242,8 @@ export interface NetworkOracleReport {
     recommendedDropCapTipFlop: number;
     recommendedMortalEraBlocks: 16 | 32 | 64;
     batchedSettlePct: number;
+    forceOpenSharePct: number;
+    forceOpenStormWarning: string | null;
     sdk0190BlockedWarning: string | null;
   } | null;
   faucet: FaucetStatusSummary | null;
@@ -352,8 +360,11 @@ export interface PickedMinerCandidate {
     estSettleWaitBlocks: number | null;
     bigSessionReady: boolean;
     estOpenFeeFlop: number;
+    estTimeoutFeeFlop: number;
     recommendedTipFlop: number;
     estTotalCostFlop: number;
+    refundFeeReserveFlop: number;
+    minSafeWalletBalanceFlop: number;
     maxPossibleVouchers: number;
     maxVouchersPerFlop: number;
     decision1Warning: string | null;
@@ -404,6 +415,7 @@ export interface PickResponse {
     tipRule: string;
     escrowCapRule: string;
     bigSessionRule: string;
+    refundFeeRule: string;
   };
   recommended: PickedMinerCandidate | null;
   picks: PickedMinerCandidate[];
@@ -813,6 +825,8 @@ async function scanLiveTipOracleWithApi(
   let tippedCount = 0;
   let standaloneSettleCount = 0;
   let batchedSettleCount = 0;
+  let profiledOpenCount = 0;
+  let forceOpenCount = 0;
   const batchedMinersThisScan = new Set<string>();
   const byCallMap = new Map<string, { untipped: number; tips: number[] }>();
 
@@ -844,6 +858,15 @@ async function scanLiveTipOracleWithApi(
       if (tipRaw === 0n) bucket.untipped += 1;
       bucket.tips.push(tipFlop);
       byCallMap.set(callName, bucket);
+
+      if (callName === 'computeChannel.forceOpen') {
+        forceOpenCount += 1;
+      } else if (
+        callName === 'computeChannel.openChannelWithProfiledOffer' ||
+        callName === 'computeChannel.openChannel'
+      ) {
+        profiledOpenCount += 1;
+      }
 
       if (callName === 'computeChannel.settle') {
         standaloneSettleCount += 1;
@@ -931,6 +954,13 @@ async function scanLiveTipOracleWithApi(
   const totalSettles = standaloneSettleCount + batchedSettleCount;
   const batchedSettlePct =
     totalSettles > 0 ? Number(((batchedSettleCount / totalSettles) * 100).toFixed(1)) : 0;
+  const totalOpens = profiledOpenCount + forceOpenCount;
+  const forceOpenSharePct =
+    totalOpens > 0 ? Number(((forceOpenCount / totalOpens) * 100).toFixed(1)) : 0;
+  const forceOpenStormWarning =
+    forceOpenCount >= 3 && forceOpenSharePct >= 15
+      ? `forceOpen storm detected (${forceOpenCount}/${totalOpens} = ${forceOpenSharePct}% of channel opens). Official mailbox.testnet.flop.network may be returning HTTP 503 Reader capacity exhausted on ?lease=1 (#4710), causing @flop-labs/sdk@0.19.1 to fall back to forceOpen. Set FLOP_INDEXER_URL=https://flop-miner-doctor.vercel.app for healthy 5-source ?lease=1 offers.`
+      : null;
 
   const mempool = await withTimeout(fetchMempoolRadar(api), 3_500, mempoolRadarCache?.data ?? null);
 
@@ -991,6 +1021,12 @@ async function scanLiveTipOracleWithApi(
         batchedSettlePct >= 10
           ? `${batchedSettlePct}% of cooperative settlements (${batchedSettleCount}/${totalSettles}) use utility.forceBatch. Unmodified @flop-labs/sdk@0.19.0 runDirectSession() throws RECONCILIATION_UNKNOWN on batched settles (#3583); pass ?avoidBatchedSettle=true to /api/v1/pick if using stock SDK.`
           : null,
+    },
+    openRouteTelemetry: {
+      profiledOpenCount,
+      forceOpenCount,
+      forceOpenSharePct,
+      stormWarning: forceOpenStormWarning,
     },
     mempool,
     byCall,
@@ -1403,6 +1439,8 @@ export async function fetchNetworkOracle(): Promise<NetworkOracleReport> {
             recommendedDropCapTipFlop: liveTipReport.recommendedTipsFlop.dropCapacityReservation,
             recommendedMortalEraBlocks: liveTipReport.mortalEraAdvice.recommendedPeriodBlocks,
             batchedSettlePct: liveTipReport.batchedSettleTelemetry.batchedSettlePct,
+            forceOpenSharePct: liveTipReport.openRouteTelemetry.forceOpenSharePct,
+            forceOpenStormWarning: liveTipReport.openRouteTelemetry.stormWarning,
             sdk0190BlockedWarning: liveTipReport.sdk0190BlockedWarning,
           }
         : null,
@@ -1692,6 +1730,7 @@ export async function pickBestMiners(params: {
   const feeMult = agg.meta.feeMultiplier;
   const recommendedTipFlop = agg.meta.recommendedTipFlop;
   const estOpenFeeFlop = Number((feeMult * 0.012).toFixed(3));
+  const estTimeoutFeeFlop = Number((feeMult * 0.0138).toFixed(3));
   const headBlock = agg.meta.headBlock;
 
   const baseHeuristic = (r: NormalizedOfferRow): number => {
@@ -1881,6 +1920,8 @@ export async function pickBestMiners(params: {
           effectiveMaxGn >= 10_000_000
       );
       const estTotalCostFlop = Number((escrow + estOpenFeeFlop + recommendedTipFlop).toFixed(3));
+      const refundFeeReserveFlop = Number((estTimeoutFeeFlop + recommendedTipFlop).toFixed(3));
+      const minSafeWalletBalanceFlop = Number((estTotalCostFlop + refundFeeReserveFlop + 0.1).toFixed(3));
       const maxPossibleVouchers = Number(
         Math.min(escrow * 0.85, effectiveMaxGn * EPOCH_PRICE_PER_GFLOP_FLOP).toFixed(4)
       );
@@ -1964,8 +2005,11 @@ export async function pickBestMiners(params: {
           estSettleWaitBlocks,
           bigSessionReady,
           estOpenFeeFlop,
+          estTimeoutFeeFlop,
           recommendedTipFlop,
           estTotalCostFlop,
+          refundFeeReserveFlop,
+          minSafeWalletBalanceFlop,
           maxPossibleVouchers,
           maxVouchersPerFlop,
           decision1Warning,
@@ -2031,6 +2075,7 @@ export async function pickBestMiners(params: {
           : 'Low gas regime: 0 tip is sufficient.',
       escrowCapRule: 'Stop multi-turn sessions at <=95% of min(escrow / 2e-8, perSlotRateGn * maxDurationBlocks) to prevent VerifiedWorkExceedsEscrow and SettlementExceedsCalibrationCap reverts.',
       bigSessionRule: 'Optimal large session: Turn 0 <= 270k G_n (cuts Turn-0 disconnects from 13.6% to 1.9%), heavy Turns 1..14, stop at <= 15 turns (Turn 16+ triggers an extra on-chain spot-check). Use directOfferCurl (POST /session/offer, >= 45 blks expiry) to avoid OfferNonceUsed races.',
+      refundFeeRule: 'SDK 0.19.1 computes refundFeeCovered but does not enforce it (#4707). Keep free balance >= economics.minSafeWalletBalanceFlop (escrow + open fee + timeout fee + tips + 0.10 FLOP) before opening, or a failed session can deadlock your wallet.',
     },
     recommended: picks[0] ?? null,
     picks,

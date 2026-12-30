@@ -123,6 +123,7 @@ export function AgentTab({
   const totalOpenFeeFlop = Number((openGasFlop + simTipFlop).toFixed(3));
   const timeoutGasFlop = Number((effectiveGasMul * 0.0138 + simTipFlop).toFixed(3));
   const totalCostFlop = Number((escrowVal + totalOpenFeeFlop).toFixed(3));
+  const minSafeWalletFlop = Number((totalCostFlop + timeoutGasFlop + 0.1).toFixed(2));
   const gasOverheadPct = totalCostFlop > 0 ? Math.round((totalOpenFeeFlop / totalCostFlop) * 100) : 0;
   const estMinerPaid = Number((escrowVal * 0.85).toFixed(3));
   const clearsGate = estMinerPaid >= 0.425;
@@ -754,7 +755,7 @@ export function AgentTab({
                 <span className="metric-unit"> FLOP</span>
               </span>
               <span className={`metric-sub mono ${gasOverheadPct >= 50 ? 'sub-warn' : ''}`}>
-                {gasOverheadPct}% fee (~{totalOpenFeeFlop.toFixed(2)} FLOP)
+                {gasOverheadPct}% fee · safe bal &gt;={minSafeWalletFlop.toFixed(2)} F (#4707)
               </span>
             </div>
 

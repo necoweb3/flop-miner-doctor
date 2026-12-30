@@ -298,6 +298,11 @@ export function CliMcpTab({ copiedId, onCopy, onInspectMiner }: CliMcpTabProps) 
             {mempool.warning}
           </div>
         )}
+        {tips?.openRouteTelemetry?.stormWarning && (
+          <div className="notice-warn" style={{ margin: '12px 16px 0', fontSize: '12px' }}>
+            {tips.openRouteTelemetry.stormWarning}
+          </div>
+        )}
         {tips?.sdk0190BlockedWarning && (
           <div className="notice-warn" style={{ margin: '12px 16px 12px', fontSize: '12px' }}>
             {tips.sdk0190BlockedWarning}
