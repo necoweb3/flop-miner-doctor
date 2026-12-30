@@ -64,7 +64,7 @@ export async function GET(req: NextRequest) {
         headers: {
           ...CORS_HEADERS,
           'Content-Type': 'text/plain; charset=utf-8',
-          'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=240',
+          'Cache-Control': 'public, s-maxage=120, stale-while-revalidate=360',
         },
       });
     }
@@ -72,7 +72,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(data, {
       headers: {
         ...CORS_HEADERS,
-        'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=240',
+        'Cache-Control': 'public, s-maxage=120, stale-while-revalidate=360',
       },
     });
   } catch (err: unknown) {

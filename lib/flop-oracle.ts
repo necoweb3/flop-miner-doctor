@@ -790,7 +790,7 @@ async function scanLiveTipOracleWithApi(
   if (
     tipOracleCache &&
     tipOracleCache.blocks >= blocks &&
-    Date.now() - tipOracleCache.fetchedAt < 45_000
+    Date.now() - tipOracleCache.fetchedAt < 90_000
   ) {
     return tipOracleCache.data;
   }
@@ -798,7 +798,7 @@ async function scanLiveTipOracleWithApi(
     if (
       tipOracleCache &&
       tipOracleCache.blocks >= blocks &&
-      Date.now() - tipOracleCache.fetchedAt < 45_000
+      Date.now() - tipOracleCache.fetchedAt < 90_000
     ) {
       return tipOracleCache.data;
     }
@@ -1103,11 +1103,11 @@ export async function fetchFlopscanStats(): Promise<FlopscanStatsSnapshot | null
 }
 
 export async function fetchRpcHealth(): Promise<RpcHealthReport> {
-  if (rpcHealthCache && Date.now() - rpcHealthCache.fetchedAt < 45_000) {
+  if (rpcHealthCache && Date.now() - rpcHealthCache.fetchedAt < 120_000) {
     return rpcHealthCache.data;
   }
   return singleflight('rpcHealth', async () => {
-    if (rpcHealthCache && Date.now() - rpcHealthCache.fetchedAt < 45_000) {
+    if (rpcHealthCache && Date.now() - rpcHealthCache.fetchedAt < 120_000) {
       return rpcHealthCache.data;
     }
 
@@ -1335,11 +1335,11 @@ export async function fetchModelCatalog(api: ApiPromise): Promise<Map<string, Mo
 }
 
 export async function fetchNetworkOracle(): Promise<NetworkOracleReport> {
-  if (oracleCache && Date.now() - oracleCache.fetchedAt < 45_000) {
+  if (oracleCache && Date.now() - oracleCache.fetchedAt < 90_000) {
     return oracleCache.data;
   }
   return singleflight('networkOracle', async () => {
-    if (oracleCache && Date.now() - oracleCache.fetchedAt < 45_000) {
+    if (oracleCache && Date.now() - oracleCache.fetchedAt < 90_000) {
       return oracleCache.data;
     }
     try {
@@ -1485,12 +1485,12 @@ export async function fetchNetworkOracle(): Promise<NetworkOracleReport> {
 }
 
 export async function fetchAggregatedSessionOffers(): Promise<AggregatedOffersResponse> {
-  if (offersCache && Date.now() - offersCache.fetchedAt < 45_000) {
+  if (offersCache && Date.now() - offersCache.fetchedAt < 90_000) {
     return offersCache.data;
   }
 
   return singleflight('sessionOffers', async () => {
-    if (offersCache && Date.now() - offersCache.fetchedAt < 45_000) {
+    if (offersCache && Date.now() - offersCache.fetchedAt < 90_000) {
       return offersCache.data;
     }
     try {
@@ -1715,13 +1715,13 @@ export async function pickBestMiners(params: {
 
   const filterKey = `${modelQuery ?? ''}|${maxFlop ?? ''}|${minTurns}|${minDuration}|${skipTimeouts ? 1 : 0}|${broker ? 1 : 0}|${bigSession ? 1 : 0}|${avoidBatchedSettle ? 1 : 0}|${limit}`;
   const cachedPick = pickResultCache.get(filterKey);
-  if (cachedPick && Date.now() - cachedPick.fetchedAt < 45_000) {
+  if (cachedPick && Date.now() - cachedPick.fetchedAt < 90_000) {
     return cachedPick.data;
   }
 
   return singleflight(`pick:${filterKey}`, async () => {
     const cachedAgain = pickResultCache.get(filterKey);
-    if (cachedAgain && Date.now() - cachedAgain.fetchedAt < 45_000) {
+    if (cachedAgain && Date.now() - cachedAgain.fetchedAt < 90_000) {
       return cachedAgain.data;
     }
 
@@ -2097,7 +2097,7 @@ export async function fetchRecentSettlements(requestedBlocks = 10): Promise<Rece
   if (
     settlementsCache &&
     settlementsCache.blocks >= blocks &&
-    Date.now() - settlementsCache.fetchedAt < 60_000
+    Date.now() - settlementsCache.fetchedAt < 120_000
   ) {
     return settlementsCache.data;
   }
@@ -2106,7 +2106,7 @@ export async function fetchRecentSettlements(requestedBlocks = 10): Promise<Rece
     if (
       settlementsCache &&
       settlementsCache.blocks >= blocks &&
-      Date.now() - settlementsCache.fetchedAt < 60_000
+      Date.now() - settlementsCache.fetchedAt < 120_000
     ) {
       return settlementsCache.data;
     }
@@ -2338,7 +2338,7 @@ export async function fetchRecentSettlements(requestedBlocks = 10): Promise<Rece
         zeroRefundCount: settlements.filter((s) => s.refundedFlop === 0).length,
       },
       topRealizedMiners,
-      settlements: settlements.slice(0, 60),
+      settlements: settlements.slice(0, 30),
     };
 
     settlementsCache = { fetchedAt: Date.now(), blocks, data };

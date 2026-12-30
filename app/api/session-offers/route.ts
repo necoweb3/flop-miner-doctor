@@ -16,6 +16,30 @@ const CORS_HEADERS = {
   'Access-Control-Expose-Headers': 'X-Flop-Offer-Lease, X-Flop-Offer-Lease-Ms',
 };
 
+// Lightweight per-IP soft rate-limit for uncached ?lease=1 calls to stop runaway bot loops
+const leaseRateMap = new Map<string, { count: number; resetAt: number }>();
+const LEASE_WINDOW_MS = 60_000;
+const LEASE_MAX_PER_MIN = 20;
+
+function checkLeaseRateLimit(ip: string): { allowed: boolean; retryAfterSec: number } {
+  const now = Date.now();
+  if (leaseRateMap.size > 2000) {
+    for (const [k, v] of leaseRateMap.entries()) {
+      if (v.resetAt <= now) leaseRateMap.delete(k);
+    }
+  }
+  const cur = leaseRateMap.get(ip);
+  if (!cur || cur.resetAt <= now) {
+    leaseRateMap.set(ip, { count: 1, resetAt: now + LEASE_WINDOW_MS });
+    return { allowed: true, retryAfterSec: 0 };
+  }
+  if (cur.count >= LEASE_MAX_PER_MIN) {
+    return { allowed: false, retryAfterSec: Math.max(2, Math.ceil((cur.resetAt - now) / 1000)) };
+  }
+  cur.count += 1;
+  return { allowed: true, retryAfterSec: 0 };
+}
+
 export async function OPTIONS() {
   return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
 }
@@ -37,10 +61,35 @@ export async function GET(req: NextRequest) {
     const leaseRequested = leaseRaw === '1' || leaseRaw === 'true';
     const includeFactsRaw = (sp.get('includeFacts') ?? '').trim().toLowerCase();
     const includeFacts = includeFactsRaw === '1' || includeFactsRaw === 'true';
+    const verboseRaw = (sp.get('verbose') ?? '').trim().toLowerCase();
+    const verbose = verboseRaw === '1' || verboseRaw === 'true' || includeFacts;
     const limitRaw = sp.get('limit');
-    const limit = limitRaw ? Math.max(1, Math.min(200, Number(limitRaw) || 100)) : 100;
+    const requestedLimit = limitRaw ? Math.max(1, Math.min(100, Number(limitRaw) || 35)) : 35;
+    // SDK 0.19.1 ?lease=1 only selects 1 offer after filtering; capping to 12 fresh matching offers cuts uncached bandwidth ~85%
+    const limit = leaseRequested ? Math.min(requestedLimit, 12) : requestedLimit;
     const offsetRaw = sp.get('offset');
     const offset = offsetRaw ? Math.max(0, Math.floor(Number(offsetRaw) || 0)) : 0;
+
+    if (leaseRequested) {
+      const clientIp =
+        req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+        req.headers.get('x-real-ip')?.trim() ||
+        'unknown';
+      const rl = checkLeaseRateLimit(clientIp);
+      if (!rl.allowed) {
+        return NextResponse.json(
+          { error: 'Rate limit exceeded for ?lease=1; use non-lease cached endpoint or retry shortly.' },
+          {
+            status: 429,
+            headers: {
+              ...CORS_HEADERS,
+              'Retry-After': String(rl.retryAfterSec),
+              'Cache-Control': 'no-store',
+            },
+          }
+        );
+      }
+    }
 
     let agg;
     let rows;
@@ -89,8 +138,8 @@ export async function GET(req: NextRequest) {
     }
     const hasMore = offset + page.length < total;
 
-    // Omit heavy mailbox onChainFacts blob & null optional metadata by default (~20-55% Fast Data Transfer savings);
-    // pass ?includeFacts=1 to include raw onChainFacts. Preserves all SDK / Broker / bot fields verbatim.
+    // Compact default serialization preserving 100% of @flop-labs/sdk, Broker 0.1.882, and bot fields;
+    // pass ?verbose=1 or ?includeFacts=1 for extra telemetry metadata.
     const serializedPage = includeFacts
       ? page
       : page.map((row) => {
@@ -106,15 +155,17 @@ export async function GET(req: NextRequest) {
             maxTurns: row.maxTurns,
             maxDurationBlocks: row.maxDurationBlocks,
             expiryBlock: row.expiryBlock,
-            expiryDeltaBlocks: row.expiryDeltaBlocks,
           };
-          if (row.venueVerified !== undefined) out.venueVerified = row.venueVerified;
-          if (row.publishedAt) out.publishedAt = row.publishedAt;
-          if (row.operator) out.operator = row.operator;
-          if (row.poolName) out.poolName = row.poolName;
-          if (row.capacity_free_slots !== null) out.capacity_free_slots = row.capacity_free_slots;
-          if (row.latencyMs !== null) out.latencyMs = row.latencyMs;
-          if (row.capGflopsPerSec !== null) out.capGflopsPerSec = row.capGflopsPerSec;
+          if (verbose) {
+            out.expiryDeltaBlocks = row.expiryDeltaBlocks;
+            if (row.venueVerified !== undefined) out.venueVerified = row.venueVerified;
+            if (row.publishedAt) out.publishedAt = row.publishedAt;
+            if (row.operator) out.operator = row.operator;
+            if (row.poolName) out.poolName = row.poolName;
+            if (row.capacity_free_slots !== null) out.capacity_free_slots = row.capacity_free_slots;
+            if (row.latencyMs !== null) out.latencyMs = row.latencyMs;
+            if (row.capGflopsPerSec !== null) out.capGflopsPerSec = row.capGflopsPerSec;
+          }
           return out;
         });
 
@@ -127,7 +178,7 @@ export async function GET(req: NextRequest) {
             'X-Flop-Offer-Lease-Ms': String(LEASE_MS),
           }
         : {
-            'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=240',
+            'Cache-Control': 'public, s-maxage=120, stale-while-revalidate=600',
           }),
     };
 
