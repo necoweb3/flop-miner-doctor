@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { fetchUnifiedWallet } from '@/lib/flop-oracle';
+import { isTransientWsError, resetSharedApi } from '@/lib/flop-rpc';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -22,11 +23,18 @@ export async function GET(
   try {
     const { address } = await context.params;
     const fast = req.nextUrl.searchParams.get('fast') === '1' || req.nextUrl.searchParams.get('fast') === 'true';
-    const data = await fetchUnifiedWallet(address, !fast);
+    let data;
+    try {
+      data = await fetchUnifiedWallet(address, !fast);
+    } catch (firstErr) {
+      if (!isTransientWsError(firstErr)) throw firstErr;
+      resetSharedApi();
+      data = await fetchUnifiedWallet(address, !fast);
+    }
     return NextResponse.json(data, {
       headers: {
         ...CORS_HEADERS,
-        'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=120',
+        'Cache-Control': 'public, max-age=15, s-maxage=30, stale-while-revalidate=120',
       },
     });
   } catch (err: unknown) {

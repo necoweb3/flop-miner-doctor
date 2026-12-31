@@ -461,8 +461,10 @@ function formatVoucher8(raw: string | bigint | null | undefined): string {
 // and SCALE-decoding ~3 MB of Substrate metadata on every call (~100x Fluid CPU reduction).
 let _sharedProvider: WsProvider | null = null;
 let _sharedApi: ApiPromise | null = null;
+let _sharedApiLastUsedAt = 0;
 let _connectingPromise: Promise<{ api: ApiPromise; provider: WsProvider }> | null = null;
 const _inflight = new Map<string, Promise<unknown>>();
+const WS_IDLE_PING_THRESHOLD_MS = 40_000;
 
 export function singleflight<T>(key: string, fn: () => Promise<T>): Promise<T> {
   const existing = _inflight.get(key);
@@ -481,9 +483,17 @@ export function resetSharedApi() {
   const prevProv = _sharedProvider;
   _sharedApi = null;
   _sharedProvider = null;
+  _sharedApiLastUsedAt = 0;
   _connectingPromise = null;
   if (prevApi) prevApi.disconnect().catch(() => {});
   else if (prevProv) prevProv.disconnect().catch(() => {});
+}
+
+export function isTransientWsError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return /WebSocket is not connected|disconnected from wss:|Abnormal Closure|Connection timeout exceeded|1006::|1013::|timed out/i.test(
+    msg
+  );
 }
 
 export async function withRpcTimeout<T>(promise: Promise<T>, ms: number, label = 'RPC call'): Promise<T> {
@@ -505,7 +515,19 @@ export async function withRpcTimeout<T>(promise: Promise<T>, ms: number, label =
 
 export async function connectApi(timeoutMs = 12_000): Promise<{ api: ApiPromise; provider: WsProvider }> {
   if (_sharedApi && _sharedProvider && _sharedApi.isConnected) {
-    return { api: _sharedApi, provider: _sharedProvider };
+    const idleMs = Date.now() - _sharedApiLastUsedAt;
+    if (idleMs < WS_IDLE_PING_THRESHOLD_MS) {
+      _sharedApiLastUsedAt = Date.now();
+      return { api: _sharedApi, provider: _sharedProvider };
+    }
+    // Warm Fluid container resumed after idle gap: verify socket is still alive before handing it out
+    try {
+      await withRpcTimeout(_sharedApi.rpc.system.health(), 2_000, 'WS liveness ping');
+      _sharedApiLastUsedAt = Date.now();
+      return { api: _sharedApi, provider: _sharedProvider };
+    } catch {
+      resetSharedApi();
+    }
   }
   if (_sharedApi && !_sharedApi.isConnected) {
     resetSharedApi();
@@ -515,9 +537,17 @@ export async function connectApi(timeoutMs = 12_000): Promise<{ api: ApiPromise;
   }
   const connPromise = (async () => {
     const provider = new WsProvider(FLOP_TESTNET_WS, 2_500);
+    provider.on('disconnected', () => {
+      if (_sharedProvider === provider) {
+        _sharedApi = null;
+        _sharedProvider = null;
+        _sharedApiLastUsedAt = 0;
+      }
+    });
     const api = await ApiPromise.create({ provider, noInitWarn: true });
     _sharedProvider = provider;
     _sharedApi = api;
+    _sharedApiLastUsedAt = Date.now();
     return { api, provider };
   })()
     .catch((err) => {

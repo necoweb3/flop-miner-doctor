@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { diagnoseMiner } from '@/lib/flop-rpc';
+import { diagnoseMiner, isTransientWsError, resetSharedApi } from '@/lib/flop-rpc';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -27,11 +27,18 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const report = await diagnoseMiner(miner, endpoint);
+    let report;
+    try {
+      report = await diagnoseMiner(miner, endpoint);
+    } catch (firstErr) {
+      if (!isTransientWsError(firstErr)) throw firstErr;
+      resetSharedApi();
+      report = await diagnoseMiner(miner, endpoint);
+    }
     return NextResponse.json(report, {
       headers: {
         ...CORS_HEADERS,
-        'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=120',
+        'Cache-Control': 'public, max-age=15, s-maxage=30, stale-while-revalidate=120',
       },
     });
   } catch (err: unknown) {
