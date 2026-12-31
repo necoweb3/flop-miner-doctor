@@ -27,6 +27,7 @@ export const AGENT_VOUCHER_ID =
 export const OFFICIAL_UPGRADE_DOC_URL =
   'https://ask.flop.finance/docs/run-miner#upgrade-an-existing-testnet-miner';
 export const OFFICIAL_RELEASES_JSON_URL = 'https://flop.network/releases.json';
+export const FAUCET_WALLET_ADDRESS = '5CcDr5BcVWGqdyk7EK3S43PPd4E1yTFHPMGjtjqvRLttgXtw';
 
 export interface ReleaseComponentInfo {
   latest: string;
@@ -182,6 +183,8 @@ export interface FaucetStatusSummary {
   minerSponsorFreePositions: number;
   minerSponsorUncalibrated: number;
   minerSponsorMaxUncalibrated: number;
+  walletBalanceFlop?: number | null;
+  lowBalanceWarning?: string | null;
 }
 
 export interface HealthyMinerEntry {

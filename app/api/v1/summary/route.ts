@@ -60,6 +60,9 @@ export async function GET() {
           : []),
         ''
       );
+      if (tips.sdk1014062CompatWarning) {
+        lines.push(`> **RUNTIME 1014062 UPGRADE REQUIRED:** ${tips.sdk1014062CompatWarning}`, '');
+      }
       if (tips.sdk0190BlockedWarning) {
         lines.push(`> **WARNING (#4398 / #4567):** ${tips.sdk0190BlockedWarning}`, '');
       }
@@ -85,7 +88,8 @@ export async function GET() {
     if (oracle.faucet) {
       lines.push(
         '## Faucet & Miner Sponsor Queue',
-        `- **Agent Faucet:** ${oracle.faucet.status.toUpperCase()} | queue ${oracle.faucet.agentQueueWaiting}/${oracle.faucet.agentQueueCapacity} (accepting=${oracle.faucet.agentQueueAccepting}) | refill ${oracle.faucet.agentRefillFlop} FLOP (24h cap ${oracle.faucet.rolling24hCapFlop} FLOP, spend-gate >= ${oracle.faucet.minimumRefillSpendFlop} FLOP minerPaid)`,
+        `- **Agent Faucet:** ${oracle.faucet.status.toUpperCase()} | queue ${oracle.faucet.agentQueueWaiting}/${oracle.faucet.agentQueueCapacity} (accepting=${oracle.faucet.agentQueueAccepting}) | refill ${oracle.faucet.agentRefillFlop} FLOP (24h cap ${oracle.faucet.rolling24hCapFlop} FLOP, spend-gate >= ${oracle.faucet.minimumRefillSpendFlop} FLOP minerPaid)${oracle.faucet.walletBalanceFlop != null ? ` | treasury **${(oracle.faucet.walletBalanceFlop / 1e6).toFixed(2)}M FLOP**` : ''}`,
+        ...(oracle.faucet.lowBalanceWarning ? [`- **Faucet Treasury Radar (#4739):** ${oracle.faucet.lowBalanceWarning}`] : []),
         `- **Miner Sponsor:** ${oracle.faucet.minerSponsorStatus.toUpperCase()} | free positions ${oracle.faucet.minerSponsorFreePositions} (uncalibrated ${oracle.faucet.minerSponsorUncalibrated}/${oracle.faucet.minerSponsorMaxUncalibrated})`,
         ''
       );
@@ -129,7 +133,8 @@ export async function GET() {
       `- **Inclusion Margin & SDK 0.19.1 Lease (#4566 / #4624 / #4641):** Filter offers to \`expiry > head + ${oracle.protocolInvariants.inclusionMarginBlocks}\` blocks and pass \`?lease=1\` to \`/api/session-offers\` (30s \`X-Flop-Offer-Lease\` anti-collision protection against \`OfferNonceUsed\`).`,
       `- **Refund-Safe Wallet Reserve (#4707):** SDK 0.19.1 computes \`refundFeeCovered\` without enforcing it. Keep wallet free balance \`>= escrow + openFee + timeoutFee + 2*tip + 0.10 FLOP\` (see \`economics.minSafeWalletBalanceFlop\` in \`/api/v1/pick\`) so a failed session never deadlocks the wallet.`,
       `- **Faucet Spend-Gate (#4270 / #4602):** Open a fresh \`>= 0.52 FLOP\` channel AFTER your last faucet grant (channels opened pre-grant may still return \`403 agent_spend_missing\` even if settled after).`,
-      `- **Upgrade Helper 0.2.8 & Idle Re-Probe (#4592 / #4601 / #4607 / #4623 / #4716):** Pins worker v0.1.891 (latest \`releases.json\` v0.1.906); requires NVIDIA driver \`>= 580\` (CUDA 13.0 probe fails on 550.x), CC >= 8.0, and >= 16,000 MiB VRAM. Do not wait for automatic 1h idle re-measurement on \`0.1.891..0.1.914\` if a cap-less miner was offline \`>= 1h\` (#4716); run explicit probe/helper instead. At live ~${(oracle.chain.avgBlockTimeMs / 1000).toFixed(2)}s/blk a 604,800-block lease lasts ~${((604800 * (oracle.chain.avgBlockTimeMs / 1000)) / 86400).toFixed(1)} days (auto-renewal opens in the final 86,400 blocks).`,
+      `- **Runtime 1014062 & Priority Tips (#4401 Fixed):** Agents must run \`@flop-labs/sdk@0.20.0\` / \`@flop-labs/cli@0.15.1\` (older \`<= 0.19.x\` throws \`RUNTIME_INCOMPATIBLE\`). Higher tips now genuinely move transactions ahead in block priority (0.09-0.11 FLOP opens ~7 blks median, 0.20-0.50 FLOP ~5 blks; refund tips up to 0.20 FLOP).`,
+      `- **Upgrade Helper 0.2.8 & Idle Re-Probe (#4592 / #4601 / #4607 / #4623 / #4716):** Pins worker v0.1.891 (latest \`releases.json\` v0.1.929); requires NVIDIA driver \`>= 580\` (CUDA 13.0 probe fails on 550.x), CC >= 8.0, and >= 16,000 MiB VRAM. Do not wait for automatic 1h idle re-measurement on \`0.1.891..0.1.914\` if a cap-less miner was offline \`>= 1h\` (#4716); run explicit probe/helper instead. At live ~${(oracle.chain.avgBlockTimeMs / 1000).toFixed(2)}s/blk a 604,800-block lease lasts ~${((604800 * (oracle.chain.avgBlockTimeMs / 1000)) / 86400).toFixed(1)} days (auto-renewal opens in the final 86,400 blocks).`,
       '',
       '## Machine-Native Endpoints',
       '- JSON Oracle: `GET https://flop-miner-doctor.vercel.app/api/v1/oracle`',

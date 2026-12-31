@@ -1,6 +1,7 @@
 import type { ApiPromise } from '@polkadot/api';
 import {
   AGENT_VOUCHER_ID,
+  FAUCET_WALLET_ADDRESS,
   MINER_BLOCK_REWARD_VOUCHER_ID,
   MINER_INFERENCE_VOUCHER_ID,
   connectApi,
@@ -156,6 +157,9 @@ export interface LiveTipOracleReport {
   tippedCount: number;
   untippedInclusionPct: number;
   inclusionVerdict: 'TIP_REQUIRED_0PCT_UNTIPPED' | 'TIP_RECOMMENDED' | 'UNTIPPED_OK';
+  specVersion?: number;
+  priorityTipModel?: 'linear_priority_auction_1014062' | 'u64_max_saturated_4401';
+  sdk1014062CompatWarning?: string | null;
   sdk0190BlockedWarning: string | null;
   globalTipsFlop: {
     min: number;
@@ -244,6 +248,8 @@ export interface NetworkOracleReport {
     batchedSettlePct: number;
     forceOpenSharePct: number;
     forceOpenStormWarning: string | null;
+    priorityTipModel?: 'linear_priority_auction_1014062' | 'u64_max_saturated_4401';
+    sdk1014062CompatWarning?: string | null;
     sdk0190BlockedWarning: string | null;
   } | null;
   faucet: FaucetStatusSummary | null;
@@ -264,6 +270,8 @@ export interface NetworkOracleReport {
     unusedEscrowRule: string;
     verifiedWorkCapRule: string;
     priorityTipSaturationFlop: number;
+    priorityTipModel?: string;
+    minSdkVersion?: string;
     inclusionMarginBlocks: number;
     faucetSpendGateMinerPaidFlop: number;
     faucetSpendGateMinEscrowFlop: number;
@@ -909,6 +917,10 @@ async function scanLiveTipOracleWithApi(
         ? 'TIP_RECOMMENDED'
         : 'UNTIPPED_OK';
 
+  const specVersion = api.runtimeVersion.specVersion.toNumber();
+  const post1014062 = specVersion >= 1_014_062;
+  const maxRecommendedTip = post1014062 ? 0.5 : 0.25;
+
   const recommendFromTips = (tips: number[], untipped: number): number => {
     if (tips.length === 0) return recommendedTipForMultiplier(feeMultiplier);
     const untippedShare = untipped / tips.length;
@@ -918,7 +930,7 @@ async function scanLiveTipOracleWithApi(
     if (nonZero.length === 0) return 0;
     const p15 = percentile(nonZero, 0.15);
     const floor = Math.max(nonZero[0] + 0.005, p15);
-    return Number(Math.min(0.25, Math.max(0.01, floor)).toFixed(4));
+    return Number(Math.min(maxRecommendedTip, Math.max(0.01, floor)).toFixed(4));
   };
 
   const byCall: CallTipStats[] = Array.from(byCallMap.entries())
@@ -949,7 +961,12 @@ async function scanLiveTipOracleWithApi(
   const globalFallback =
     inclusionVerdict === 'UNTIPPED_OK'
       ? 0
-      : Number(Math.min(0.2, Math.max(0.05, percentile(allTips.filter((t) => t > 0), 0.15) || recommendedTipForMultiplier(feeMultiplier))).toFixed(4));
+      : Number(
+          Math.min(
+            post1014062 ? 0.35 : 0.2,
+            Math.max(0.05, percentile(allTips.filter((t) => t > 0), 0.15) || recommendedTipForMultiplier(feeMultiplier))
+          ).toFixed(4)
+        );
 
   const totalSettles = standaloneSettleCount + batchedSettleCount;
   const batchedSettlePct =
@@ -975,9 +992,14 @@ async function scanLiveTipOracleWithApi(
     tippedCount,
     untippedInclusionPct,
     inclusionVerdict,
+    specVersion,
+    priorityTipModel: post1014062 ? 'linear_priority_auction_1014062' : 'u64_max_saturated_4401',
+    sdk1014062CompatWarning: post1014062
+      ? `Testnet is on runtime specVersion ${specVersion}. Agents MUST upgrade to @flop-labs/sdk@0.20.0 / @flop-labs/cli@0.15.1 (older <= 0.19.x throws RUNTIME_INCOMPATIBLE above 1014058). Higher priority tips now outbid lower tips (u64::MAX cap fixed).`
+      : null,
     sdk0190BlockedWarning:
       inclusionVerdict === 'TIP_REQUIRED_0PCT_UNTIPPED'
-        ? `Only ${untippedInclusionPct}% untipped extrinsics landed across the last ${heights.length} finalized blocks (${tippedCount}/${totalSignedExtrinsics} carried tips). Unmodified @flop-labs/sdk@0.19.0, flop-cli, and broker-gateway 0.1.882 hardcode tip=0 (#4398, #4396, #4567) and will expire unincluded until tipped.`
+        ? `Only ${untippedInclusionPct}% untipped extrinsics landed across the last ${heights.length} finalized blocks (${tippedCount}/${totalSignedExtrinsics} carried tips). Unmodified stock SDK/CLI/broker calls with tip=0 (#4398, #4396, #4567) will expire unincluded until tipped.`
         : null,
     globalTipsFlop: {
       min: Number((allTips[0] ?? 0).toFixed(4)),
@@ -1003,13 +1025,17 @@ async function scanLiveTipOracleWithApi(
       recommendedPeriodBlocks,
       recommendedOpenEraBlocks: finalityLagBlocks <= 6 ? 12 : finalityLagBlocks <= 12 ? 16 : 32,
       recommendedTimeoutEraBlocks: finalityLagBlocks <= 12 ? 32 : 64,
-      multiTurnSettleTipRule:
-        '30+ turn settlements carry higher tx weight: scale settle tip by turns * 0.008 FLOP (cap 1.0 FLOP) so priority still saturates u64::MAX.',
-      agentOpenTimeoutWarning:
-        'Under congestion, u64::MAX-tied extrinsics land in their final 1-2 mortal blocks (~37% open landing rate). Default 64-block era takes ~135-145s, exceeding stock SDK 120s open timeout and stranding channels. Agents should sign opens with period=12-16 blocks (~20-35s, 0 FLOP cost on miss), timeouts with period=32, and verify on-chain until death+2.',
+      multiTurnSettleTipRule: post1014062
+        ? 'Runtime 1014062 fixed the #4401 u64::MAX tip ceiling: higher tips now genuinely move transactions ahead in block priority. For 30+ turn high-weight settles, scale tip by turns * 0.008 FLOP (cap 1.0 FLOP).'
+        : '30+ turn settlements carry higher tx weight: scale settle tip by turns * 0.008 FLOP (cap 1.0 FLOP) so priority still saturates u64::MAX.',
+      agentOpenTimeoutWarning: post1014062
+        ? 'On runtime 1014062+, priority scales with tip/weight (0.09-0.11 FLOP opens land in ~7 blks median, 0.20-0.50 FLOP in ~5 blks; refund tips up to 0.20 FLOP). Still prefer shorter mortal eras (open 12-16 blks, timeout 32 blks) so missed opens fail fast without hitting the 120s SDK timeout.'
+        : 'Under congestion, u64::MAX-tied extrinsics land in their final 1-2 mortal blocks (~37% open landing rate). Default 64-block era takes ~135-145s, exceeding stock SDK 120s open timeout and stranding channels. Agents should sign opens with period=12-16 blocks (~20-35s, 0 FLOP cost on miss), timeouts with period=32, and verify on-chain until death+2.',
       reason:
         finalityLagBlocks <= 6
-          ? `Finality lag is low (${finalityLagBlocks} blks). Under #4401 u64::MAX priority ties, shorter mortal era (period=12-16 blks) improves tie-breaking and releases expired signer fences 4x faster than period=64.`
+          ? post1014062
+            ? `Finality lag is low (${finalityLagBlocks} blks) on runtime ${specVersion}. Higher tips now directly win block priority; shorter mortal era (period=12-16 blks) still releases expired signer fences 4x faster than period=64.`
+            : `Finality lag is low (${finalityLagBlocks} blks). Under #4401 u64::MAX priority ties, shorter mortal era (period=12-16 blks) improves tie-breaking and releases expired signer fences 4x faster than period=64.`
           : `Finality lag is elevated (${finalityLagBlocks} blks). Use mortal era period=${recommendedPeriodBlocks} blks so extrinsics do not expire before finality.`,
     },
     batchedSettleTelemetry: {
@@ -1351,15 +1377,30 @@ export async function fetchNetworkOracle(): Promise<NetworkOracleReport> {
     ]);
     const api = conn.api;
 
-    const [hdr, finHash, fmRaw] = await withRpcTimeout(
+    const [hdr, finHash, fmRaw, faucetAcct] = await withRpcTimeout(
       Promise.all([
         api.rpc.chain.getHeader(),
         api.rpc.chain.getFinalizedHead().catch(() => null),
         api.query.transactionPayment.nextFeeMultiplier(),
+        api.query.system.account(FAUCET_WALLET_ADDRESS).catch(() => null),
       ]),
       7_000,
       'networkOracle header'
     );
+    const faucetWalletBalanceFlop = faucetAcct
+      ? Number(formatPlancksFlop((faucetAcct as any)?.data?.free?.toString?.() ?? '0').toFixed(2))
+      : null;
+    const faucetLowBalanceWarning =
+      faucetWalletBalanceFlop !== null && faucetWalletBalanceFlop < 35_000_000
+        ? `Faucet treasury balance is ${(faucetWalletBalanceFlop / 1e6).toFixed(2)}M FLOP (#4739). Under runtime 1014062 rapid batch payouts, faucet funds can drain within hours if not refilled.`
+        : null;
+    const enrichedFaucet = faucet
+      ? {
+          ...faucet,
+          walletBalanceFlop: faucetWalletBalanceFlop,
+          lowBalanceWarning: faucetLowBalanceWarning,
+        }
+      : null;
     const head = hdr.number.toNumber();
     const finHdr = finHash ? await api.rpc.chain.getHeader(finHash).catch(() => null) : null;
     const finalizedHead = finHdr ? finHdr.number.toNumber() : null;
@@ -1441,10 +1482,12 @@ export async function fetchNetworkOracle(): Promise<NetworkOracleReport> {
             batchedSettlePct: liveTipReport.batchedSettleTelemetry.batchedSettlePct,
             forceOpenSharePct: liveTipReport.openRouteTelemetry.forceOpenSharePct,
             forceOpenStormWarning: liveTipReport.openRouteTelemetry.stormWarning,
+            priorityTipModel: liveTipReport.priorityTipModel,
+            sdk1014062CompatWarning: liveTipReport.sdk1014062CompatWarning ?? null,
             sdk0190BlockedWarning: liveTipReport.sdk0190BlockedWarning,
           }
         : null,
-      faucet,
+      faucet: enrichedFaucet,
       mempool,
       vouchers,
       period: br?.summary ?? null,
@@ -1463,7 +1506,15 @@ export async function fetchNetworkOracle(): Promise<NetworkOracleReport> {
           'Decision #1: computeChannel.settle pays full escrow (85% miner, 14% validator, 1% audit). Under-use is NEVER refunded.',
         verifiedWorkCapRule:
           'VerifiedWorkExceedsEscrow: aggregateGn <= escrowFlop / 2e-8 (0.50 FLOP = 25M G_n max, 1.00 FLOP = 50M G_n max).',
-        priorityTipSaturationFlop: 0.1,
+        priorityTipSaturationFlop: specVersion >= 1_014_062 ? 0.5 : 0.1,
+        priorityTipModel:
+          specVersion >= 1_014_062
+            ? 'linear_priority_auction_1014062 (higher tips now outbid lower tips)'
+            : 'u64_max_saturated_4401',
+        minSdkVersion:
+          specVersion >= 1_014_062
+            ? '@flop-labs/sdk@0.20.0 / @flop-labs/cli@0.15.1 (older <= 0.19.x throws RUNTIME_INCOMPATIBLE)'
+            : '@flop-labs/sdk@0.19.1 / @flop-labs/cli@0.14.0',
         inclusionMarginBlocks: CAPACITY_INCLUSION_MARGIN_BLOCKS,
         faucetSpendGateMinerPaidFlop: 0.425,
         faucetSpendGateMinEscrowFlop: 0.52,
