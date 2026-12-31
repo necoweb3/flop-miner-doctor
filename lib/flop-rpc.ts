@@ -355,6 +355,20 @@ export interface AgentDiagnosticReport {
   checks: DiagnosticCheck[];
 }
 
+export interface MinerFeeEconomics {
+  source: 'live_offer' | 'reference_1flop_20t';
+  minEscrowFlop: number;
+  maxTurns: number;
+  minerNetPayoutFlop: number;
+  estEvidenceFeePerTurnFlop: number;
+  estSettleFeeFlop: number;
+  estFullJobGasFlop: number;
+  estFullJobNetFlop: number;
+  breakEvenMaxTurns: number;
+  estRunwayFullJobs: number | null;
+  abandonedNoCloseRiskNote: string;
+}
+
 export interface MinerDiagnosticReport {
   checkedAt: string;
   verdict: 'HEALTHY' | 'DEGRADED' | 'CRITICAL';
@@ -376,6 +390,7 @@ export interface MinerDiagnosticReport {
     blockRewards: MinerBlockRewardsStats | null;
     gpuProbe: MinerGpuProbeRecord | null;
     recentSettleHealth: RecentSettleHealth | null;
+    feeEconomics?: MinerFeeEconomics;
     calibration: {
       active: boolean;
       recoveryPending: boolean;
@@ -465,9 +480,11 @@ function formatVoucher8(raw: string | bigint | null | undefined): string {
 let _sharedProvider: WsProvider | null = null;
 let _sharedApi: ApiPromise | null = null;
 let _sharedApiLastUsedAt = 0;
+let _wsPreferOfficialUntil = 0;
 let _connectingPromise: Promise<{ api: ApiPromise; provider: WsProvider }> | null = null;
 const _inflight = new Map<string, Promise<unknown>>();
 const WS_IDLE_PING_THRESHOLD_MS = 40_000;
+const WS_ROTATE_COOLDOWN_MS = 5 * 60_000;
 
 export function singleflight<T>(key: string, fn: () => Promise<T>): Promise<T> {
   const existing = _inflight.get(key);
@@ -481,20 +498,28 @@ export function singleflight<T>(key: string, fn: () => Promise<T>): Promise<T> {
   return p;
 }
 
-export function resetSharedApi() {
+export function resetSharedApi(preferOfficial = false) {
   const prevApi = _sharedApi;
   const prevProv = _sharedProvider;
   _sharedApi = null;
   _sharedProvider = null;
   _sharedApiLastUsedAt = 0;
   _connectingPromise = null;
+  if (preferOfficial) {
+    _wsPreferOfficialUntil = Date.now() + WS_ROTATE_COOLDOWN_MS;
+  }
   if (prevApi) prevApi.disconnect().catch(() => {});
   else if (prevProv) prevProv.disconnect().catch(() => {});
 }
 
+export function isRateLimitRpcError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return /-32005|Rate limit exceeded/i.test(msg);
+}
+
 export function isTransientWsError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err ?? '');
-  return /WebSocket is not connected|disconnected from wss:|Abnormal Closure|Connection timeout exceeded|1006::|1013::|timed out/i.test(
+  return /WebSocket is not connected|disconnected from wss:|Abnormal Closure|Connection timeout exceeded|1006::|1013::|timed out|-32005|Rate limit exceeded/i.test(
     msg
   );
 }
@@ -539,7 +564,9 @@ export async function connectApi(timeoutMs = 12_000): Promise<{ api: ApiPromise;
     return withRpcTimeout(_connectingPromise, timeoutMs, 'FLOP Testnet RPC connection');
   }
   const connPromise = (async () => {
-    const provider = new WsProvider(FLOP_TESTNET_WS, 2_500);
+    const endpoints =
+      Date.now() < _wsPreferOfficialUntil ? [...FLOP_TESTNET_WS].reverse() : FLOP_TESTNET_WS;
+    const provider = new WsProvider(endpoints, 2_500);
     provider.on('disconnected', () => {
       if (_sharedProvider === provider) {
         _sharedApi = null;
@@ -2095,11 +2122,47 @@ export async function diagnoseMiner(
       });
     }
 
-    // 4. Operating Fee Balance & Tx Runway under Current Gas Multiplier (#4089 / #4691)
+    // 4. Operating Fee Balance, Break-Even Turns & Tx Runway under Current Gas (#4089 / #4691 / #4752 / #4728)
     const minerTipFlop = recommendedTipForMultiplier(feeMultiplier);
+    const estEvidenceFeePerTurnFlop = Number((feeMultiplier * 0.0117 + minerTipFlop).toFixed(3));
     const estTxCost = Number((feeMultiplier * 0.012 + minerTipFlop).toFixed(2));
     const estSettleCost = Number((feeMultiplier * 0.025 + minerTipFlop).toFixed(2));
     const estRemainingSettles = Math.floor(freeBalanceFlop / Math.max(0.05, estSettleCost));
+    const probedEscrow =
+      offerProbe?.minEscrowFlop && Number.isFinite(Number(offerProbe.minEscrowFlop)) && Number(offerProbe.minEscrowFlop) > 0
+        ? Number(offerProbe.minEscrowFlop)
+        : null;
+    const probedTurns =
+      offerProbe?.maxTurns && Number.isFinite(offerProbe.maxTurns) && offerProbe.maxTurns > 0
+        ? Math.min(1024, offerProbe.maxTurns)
+        : null;
+    const econEscrow = probedEscrow ?? 1.0;
+    const econTurns = probedTurns ?? 20;
+    const minerNetPayoutFlop = Number((econEscrow * 0.85).toFixed(3));
+    const estFullJobGasFlop = Number((econTurns * estEvidenceFeePerTurnFlop + estSettleCost).toFixed(2));
+    const estFullJobNetFlop = Number((minerNetPayoutFlop - estFullJobGasFlop).toFixed(2));
+    const breakEvenMaxTurns =
+      estEvidenceFeePerTurnFlop > 0
+        ? Math.max(0, Math.floor((minerNetPayoutFlop - estSettleCost) / estEvidenceFeePerTurnFlop))
+        : econTurns;
+    const estRunwayFullJobs =
+      estFullJobNetFlop < 0
+        ? Math.max(0, Math.floor(freeBalanceFlop / Math.abs(estFullJobNetFlop)))
+        : null;
+    const feeEconomics: MinerFeeEconomics = {
+      source: probedEscrow !== null ? 'live_offer' : 'reference_1flop_20t',
+      minEscrowFlop: econEscrow,
+      maxTurns: econTurns,
+      minerNetPayoutFlop,
+      estEvidenceFeePerTurnFlop,
+      estSettleFeeFlop: estSettleCost,
+      estFullJobGasFlop,
+      estFullJobNetFlop,
+      breakEvenMaxTurns,
+      estRunwayFullJobs,
+      abandonedNoCloseRiskNote:
+        '#4728: ~9-10% of served sessions are never closed by buyers and refund full escrow at deadline, leaving the miner with 0 FLOP and 0 G_n after paying per-turn evidence gas.',
+    };
     const fmtBal = freeBalanceFlop.toLocaleString('en-US', {
       minimumFractionDigits: 2,
       maximumFractionDigits: 3,
@@ -2310,6 +2373,22 @@ export async function diagnoseMiner(
       }
     }
 
+    // 4b. Deposit-to-Turns Fee Burn & Operating Runway (#4752 / #4728)
+    if (feeMultiplier >= 50 && estFullJobNetFlop < 0) {
+      const urgentRunway = estRunwayFullJobs !== null && estRunwayFullJobs < 25;
+      checks.push({
+        id: 'fee_burn_runway',
+        status: urgentRunway ? 'FAIL' : 'WARN',
+        title: 'Per-Job Operating Fee Burn & Break-Even (#4752)',
+        issueRef: '#4752',
+        value: `${estFullJobNetFlop.toFixed(2)} FLOP/job (${econTurns}t) · ~${estRunwayFullJobs ?? '?'} jobs runway`,
+        detail: `At ${feeMultiplier}x gas (~${estEvidenceFeePerTurnFlop} FLOP/turn evidence + ~${estSettleCost} FLOP settle), a ${econEscrow} FLOP min-deposit job (${minerNetPayoutFlop} FLOP miner payout) breaks even at ${breakEvenMaxTurns} turns and burns ~${Math.abs(estFullJobNetFlop).toFixed(2)} FLOP net at ${econTurns} turns. Also factor ~9-10% unclosed buyer sessions (#4728).`,
+        remediation: urgentRunway
+          ? 'Operating runway is low (<25 full-turn jobs). Raise SESSION_OFFER_BASE_MINER_FEES_FLOP / minEscrow, cap maxTurns, or top up operating FLOP before hitting #4752 exhaustion.'
+          : 'Normal when intentionally subsidizing gas to farm Period G_n block rewards; monitor runway so freeBalanceFlop stays ahead of multi-hour 100x burn (#4752).',
+      });
+    }
+
     const fail = checks.filter((c) => c.status === 'FAIL').length;
     const warn = checks.filter((c) => c.status === 'WARN').length;
     const pass = checks.filter((c) => c.status === 'PASS').length;
@@ -2336,6 +2415,7 @@ export async function diagnoseMiner(
         blockRewards,
         gpuProbe,
         recentSettleHealth,
+        feeEconomics,
         calibration: {
           active: calActive,
           recoveryPending,

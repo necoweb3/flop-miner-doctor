@@ -29,12 +29,12 @@ curl -fsS "https://flop-miner-doctor.vercel.app/api/v1/pick?model=14b&bigSession
   },
   indexer: {
     label: 'Broker & Indexer',
-    desc: 'Drop-in FLOP_INDEXER_URL meta-aggregator (5 sources + 2,500+ directory, SDK 0.19.1 ?lease=1 anti-collision #4641, Broker 0.1.882 pagination).',
-    code: `# Drop-in FLOP_INDEXER_URL for official flop CLI, @flop-labs/sdk@0.19.1, and Testnet Broker 0.1.882
+    desc: 'Drop-in FLOP_INDEXER_URL meta-aggregator (5 sources + 2,500+ directory, SDK 0.20.0 ?lease=1 anti-collision #4641, Broker 0.1.882 pagination).',
+    code: `# Drop-in FLOP_INDEXER_URL for official flop CLI 0.15.1, @flop-labs/sdk@0.20.0 (runtime 1014062), and Broker 0.1.882
 export FLOP_INDEXER_URL=https://flop-miner-doctor.vercel.app
 
-# SDK 0.19.1 ?lease=1 anti-collision pool (30s X-Flop-Offer-Lease + tied-escrow rotation #4641)
-curl -sS "https://flop-miner-doctor.vercel.app/api/session-offers?model=14b&maxEscrow=1.5&lease=1&limit=20" | jq '{pagination, meta}'
+# SDK 0.20.0 ?lease=1 anti-collision pool (30s X-Flop-Offer-Lease + tied-escrow rotation #4641)
+curl -sS "https://flop-miner-doctor.vercel.app/api/session-offers?model=14b&maxEscrow=1.5&lease=1&limit=8" | jq '{pagination, meta}'
 
 # Official Testnet Broker 0.1.882: 1-line static-miner.mjs admit command (<=10 FLOP, 30-block margin #4566)
 curl -fsS "https://flop-miner-doctor.vercel.app/api/v1/pick?model=14b&broker=true&format=broker-sh"
@@ -109,7 +109,7 @@ const ENDPOINTS = [
   { method: 'GET', path: '/summary.md', href: '/summary.md', desc: 'Zero-parse Markdown AI Briefing combining chain, live tips, mempool spam radar, archive RPC (#4592), faucet, vouchers & top 5 picks' },
   { method: 'GET', path: '/api/v1/tips?blocks=8', href: '/api/v1/tips?blocks=8', desc: 'Live finalized-block Tip, Mortal Era (12-16b open / 32b timeout) & Mempool Spam Radar (#4398 / #4401 / #4621)' },
   { method: 'GET', path: '/api/v1/pick?model=14b&bigSession=true', href: '/api/v1/pick?model=14b&bigSession=true', desc: 'Smart 5-source + 2,500+ directory router: bigSession=true (<=1.5 FLOP, >=15t, >=10M G_n), broker=true, format=direct-offer & 0-work filter (#4603)' },
-  { method: 'GET', path: '/api/session-offers?lease=1', href: '/api/session-offers?lease=1', desc: 'Drop-in FLOP_INDEXER_URL meta-aggregator (5 sources, 30-block margin #4566, SDK 0.19.1 ?lease=1 anti-collision #4641, Broker pagination)' },
+  { method: 'GET', path: '/api/session-offers?lease=1', href: '/api/session-offers?lease=1', desc: 'Drop-in FLOP_INDEXER_URL meta-aggregator (5 sources, 30-block margin #4566, SDK 0.20.0 ?lease=1 anti-collision #4641, Broker pagination)' },
   { method: 'GET', path: '/api/v1/settlements?blocks=10', href: '/api/v1/settlements?blocks=10', desc: 'Direct finalized-block computeChannel.Settled scanner (multi-settle forceBatch aware): realized Vouchers/FLOP & burn flags' },
   { method: 'GET', path: '/api/v1/rpc-health', href: '/api/v1/rpc-health', desc: 'Multi-RPC latency, head skew, finality lag, genesis hash & 3x historical archive-state probe (-40k blks) returning fastestArchiveWss (#4592)' },
   { method: 'GET', path: '/api/v1/wallet/<SS58>?fast=0', href: null, desc: 'Unified wallet balance, live share % across Agent / Miner Inference / BlockReward pools + miner & agent summaries' },
@@ -290,6 +290,11 @@ export function CliMcpTab({ copiedId, onCopy, onInspectMiner }: CliMcpTabProps) 
             <span>{loadingLive ? 'Scanning…' : 'Refresh'}</span>
           </button>
         </div>
+        {tips?.sdk1014062CompatWarning && (
+          <div className="notice-warn" style={{ margin: '12px 16px 0', fontSize: '12px' }}>
+            {tips.sdk1014062CompatWarning}
+          </div>
+        )}
         {mempool?.warning && (
           <div
             className={mempool.status === 'SPAM_FLOOD' ? 'notice-err' : 'notice-warn'}

@@ -914,6 +914,9 @@ export function MinerTab({
               </span>
               <span className="metric-sub mono">
                 Vouchers: {formatVoucherDisplay(report.miner.inferenceVouchers, 2)}
+                {report.miner.feeEconomics && report.miner.feeEconomics.estRunwayFullJobs !== null
+                  ? ` · ~${report.miner.feeEconomics.estRunwayFullJobs.toLocaleString('en-US')} full-job runway`
+                  : ''}
               </span>
             </div>
 

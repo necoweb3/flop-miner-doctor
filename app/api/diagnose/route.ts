@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { diagnoseMiner, isTransientWsError, resetSharedApi } from '@/lib/flop-rpc';
+import { diagnoseMiner, isRateLimitRpcError, isTransientWsError, resetSharedApi } from '@/lib/flop-rpc';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -32,7 +32,7 @@ export async function GET(req: NextRequest) {
       report = await diagnoseMiner(miner, endpoint);
     } catch (firstErr) {
       if (!isTransientWsError(firstErr)) throw firstErr;
-      resetSharedApi();
+      resetSharedApi(isRateLimitRpcError(firstErr));
       report = await diagnoseMiner(miner, endpoint);
     }
     return NextResponse.json(report, {

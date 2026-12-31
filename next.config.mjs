@@ -26,6 +26,8 @@ const nextConfig = {
     return [
       { source: '/mcp', destination: '/api/mcp' },
       { source: '/summary.md', destination: '/api/v1/summary' },
+      { source: '/.well-known/agent-card.json', destination: '/.well-known/agent.json' },
+      { source: '/api/offers', destination: '/api/session-offers' },
     ];
   },
 };

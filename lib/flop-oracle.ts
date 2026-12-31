@@ -12,6 +12,7 @@ import {
   fetchFaucetStatus,
   fetchLiveBlockCadence,
   formatPlancksFlop,
+  isRateLimitRpcError,
   recommendedTipForMultiplier,
   resetSharedApi,
   singleflight,
@@ -1076,7 +1077,7 @@ export async function fetchLiveTipOracle(requestedBlocks = 8): Promise<LiveTipOr
     const conn = await connectApi(10_000);
     return await scanLiveTipOracleWithApi(conn.api, blocks);
   } catch (err) {
-    resetSharedApi();
+    resetSharedApi(isRateLimitRpcError(err));
     if (tipOracleCache) return tipOracleCache.data;
     throw err;
   }
@@ -1528,7 +1529,7 @@ export async function fetchNetworkOracle(): Promise<NetworkOracleReport> {
     oracleCache = { fetchedAt: Date.now(), data };
     return data;
     } catch (err) {
-      resetSharedApi();
+      resetSharedApi(isRateLimitRpcError(err));
       if (oracleCache) return oracleCache.data;
       throw err;
     }
@@ -1706,7 +1707,7 @@ export async function fetchAggregatedSessionOffers(): Promise<AggregatedOffersRe
     offersCache = { fetchedAt: Date.now(), data, leasePool };
     return data;
     } catch (err) {
-      resetSharedApi();
+      resetSharedApi(isRateLimitRpcError(err));
       if (offersCache) return offersCache.data;
       throw err;
     }

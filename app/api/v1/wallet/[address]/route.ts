@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { fetchUnifiedWallet } from '@/lib/flop-oracle';
-import { isTransientWsError, resetSharedApi } from '@/lib/flop-rpc';
+import { isRateLimitRpcError, isTransientWsError, resetSharedApi } from '@/lib/flop-rpc';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -28,7 +28,7 @@ export async function GET(
       data = await fetchUnifiedWallet(address, !fast);
     } catch (firstErr) {
       if (!isTransientWsError(firstErr)) throw firstErr;
-      resetSharedApi();
+      resetSharedApi(isRateLimitRpcError(firstErr));
       data = await fetchUnifiedWallet(address, !fast);
     }
     return NextResponse.json(data, {

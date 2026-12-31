@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { diagnoseAgent, isTransientWsError, resetSharedApi } from '@/lib/flop-rpc';
+import { diagnoseAgent, isRateLimitRpcError, isTransientWsError, resetSharedApi } from '@/lib/flop-rpc';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -32,7 +32,7 @@ export async function GET(req: NextRequest) {
       report = await diagnoseAgent(agent, channels);
     } catch (firstErr) {
       if (!isTransientWsError(firstErr)) throw firstErr;
-      resetSharedApi();
+      resetSharedApi(isRateLimitRpcError(firstErr));
       report = await diagnoseAgent(agent, channels);
     }
     return NextResponse.json(report, {
