@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.necoweb3/flop-miner-doctor",
   "title": "FLOP Doctor | FLOP Testnet Oracle, Incidents, Validator Audit & Router",
-  "description": "FLOP Doctor (flopdoctor.xyz): FLOP Testnet Oracle (1014062), auto-detected incidents, same-GPU peer benchmark & D-0418 stake margin (#4782), validator & DA audit, live tip & mempool radar, SDK 0.20.0 lease indexer, 0-work router & miner/agent doctor.",
+  "description": "Read-only FLOP Testnet Oracle, incidents, peer benchmarks, tip radar, router & diagnostics.",
   "status": "active",
   "repository": {
     "url": "https://github.com/necoweb3/flop-miner-doctor",
