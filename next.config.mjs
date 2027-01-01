@@ -93,6 +93,24 @@ const nextConfig = {
         destination: `${CANONICAL_ORIGIN}/.well-known/:path*`,
         permanent: true,
       },
+      {
+        source: '/api/session-offers',
+        has: [{ type: 'host', value: LEGACY_HOST }],
+        destination: `${CANONICAL_ORIGIN}/api/session-offers`,
+        permanent: true,
+      },
+      {
+        source: '/api/offers',
+        has: [{ type: 'host', value: LEGACY_HOST }],
+        destination: `${CANONICAL_ORIGIN}/api/session-offers`,
+        permanent: true,
+      },
+      {
+        source: '/api/v1/:path*',
+        has: [{ type: 'host', value: LEGACY_HOST }],
+        destination: `${CANONICAL_ORIGIN}/api/v1/:path*`,
+        permanent: true,
+      },
     ];
   },
   async rewrites() {
