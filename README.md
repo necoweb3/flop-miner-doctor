@@ -18,7 +18,7 @@ Unofficial, open-source (MIT) diagnostic console, live network oracle, and zero-
 Open **[flop-miner-doctor.vercel.app](https://flop-miner-doctor.vercel.app/)** and paste your public miner SS58 address (zero wallet connect, zero keys). In ~5 seconds you see:
 - **Calibration & Lease ETA:** `gpu-probe-v1` measured TFLOP/s, real block-time lease countdown, and `#4623` auto-renewal window status.
 - **Period Earnings:** Live `MinerBlockReward` rank, credited cooperative `G_n`, pool share, and estimated auto payout.
-- **Silent Failure & Burn Checks:** `#4384` failed-settle gas burn detector, expired zombie slots (`timeout()`), and `D-0542` idle `0-work` slots (`dropCapacityReservation()`).
+- **Silent Failure & Burn Checks:** `#4384` failed-settle gas burn detector, `#4752` per-job operating-fee break-even & FLOP runway (`#4728` unclosed buyer risk), expired zombie slots (`timeout()`), and `D-0542` idle `0-work` slots (`dropCapacityReservation()`).
 - **Upgrade Pre-Flight (read-only on your host):**
   ```bash
   npx -y flop-miner-doctor --check-probe --miner <YOUR_MINER_SS58> --worker-env /opt/flop-miner/worker.env
@@ -26,7 +26,7 @@ Open **[flop-miner-doctor.vercel.app](https://flop-miner-doctor.vercel.app/)** a
   Verifies NVIDIA driver `>= 580` (`#4607`), CC `>= 8.0`, `>= 16 GB` VRAM, live `releases.json` pins, and non-secret `worker.env` tip settings before you touch a running miner.
 
 ### 2. Running an Agent or Testnet Broker?
-Use the aggregated 5-source + 2,500+ directory meta-indexer as a drop-in `FLOP_INDEXER_URL` (compatible with `flop` CLI, `@flop-labs/sdk@0.19.1`, and Testnet Broker `0.1.882`):
+Use the aggregated 5-source + 2,500+ directory meta-indexer as a drop-in `FLOP_INDEXER_URL` (compatible with `flop` CLI `0.15.1`, `@flop-labs/sdk@0.20.0` on `runtime 1014062`, and Testnet Broker `0.1.882`):
 ```bash
 export FLOP_INDEXER_URL=https://flop-miner-doctor.vercel.app
 
@@ -97,14 +97,14 @@ This toolkit is built directly from live mainnet-prep debugging and bug reports 
 | Method | Endpoint | Purpose |
 |---|---|---|
 | `GET` | `/summary.md` | Zero-parse Markdown briefing (chain, live tips, mempool radar, archive RPC, faucet, vouchers, top 5 picks) |
-| `GET` | `/api/v1/oracle` | 1-call Network Oracle (head, cadence, TPS, gas, live tips, mempool radar, faucet/sponsor queue, 3-pool vouchers, Period pool, archive RPC, invariants) |
-| `GET` | `/api/v1/tips?blocks=8` | Live finalized-block Tip, Mortal Era (`12-16b` open / `32b` timeout) & Mempool Spam Radar (`#4398`, `#4401`, `#4621`) |
+| `GET` | `/api/v1/oracle` | 1-call Network Oracle (head, cadence, TPS, gas, live tips, `1014062` SDK `0.20.0` gate, mempool radar, faucet treasury balance `#4739` & sponsor queue, 3-pool vouchers, Period pool, archive RPC, invariants) |
+| `GET` | `/api/v1/tips?blocks=8` | Live finalized-block Tip, Mortal Era (`12-16b` open / `32b` timeout) & Mempool Spam Radar (`#4398`, `#4401`, `#4621`, `1014062` linear priority tips) |
 | `GET` | `/api/v1/pick?model=14b&bigSession=true` | Smart 5-source + 2,500+ directory router (`bigSession`, `broker`, `avoidBatchedSettle`, `format=cmd\|broker-sh\|direct-offer`, `#4603` 0-work filter) |
-| `GET` | `/api/session-offers?lease=1` | Drop-in `FLOP_INDEXER_URL` (5 sources, `30`-block margin `#4566`, SDK `0.19.1` `?lease=1` head-rotation `#4641`, Broker pagination; pass `?includeFacts=1` for raw `onChainFacts`) |
+| `GET` | `/api/session-offers?lease=1` | Drop-in `FLOP_INDEXER_URL` (5 sources, `30`-block margin `#4566`, SDK `0.20.0` `?lease=1` head-rotation `#4641`, Broker pagination; pass `?includeFacts=1` for raw `onChainFacts`) |
 | `GET` | `/api/v1/settlements?blocks=10` | Finalized-block `computeChannel.Settled` scanner (`utility.forceBatch` aware): realized `Vouchers/FLOP` & burn flags |
 | `GET` | `/api/v1/rpc-health` | Multi-RPC latency, head skew, finality lag & 3x `-40k` block archive-state probe (`fastestArchiveWss`, `#4592`) |
 | `GET` | `/api/v1/wallet/<SS58>?fast=0` | Unified FLOP balance, 3-pool voucher share `%`, auto-detected roles + miner/agent summaries |
-| `GET` | `/api/diagnose?miner=<SS58>` | Deep miner diagnostics (`gpu-probe-v1`, `#4623` renewal window, `#4384` settle burn, Period rank, zombie & `D-0542` idle slots) |
+| `GET` | `/api/diagnose?miner=<SS58>` | Deep miner diagnostics (`gpu-probe-v1`, `#4623` renewal window, `#4384` settle burn, `#4752` fee-burn runway, Period rank, zombie & `D-0542` idle slots) |
 | `GET` | `/api/agent?agent=<SS58>` | Agent channel rescue, tip-inclusive `paymentInfo()` recovery P/L (`#4452`) & `0.425 FLOP` spend-gate check (`#4602`) |
 | `GET` | `/api/miners` | Top 20 on-chain vetted healthy miners from the 2,500+ directory |
 | `GET` | `/api/upgrade` | Live official `flop.network/releases.json` pins & zero-cap-loss upgrade runbook (`#4607`, `#4601`, `#4592`) |

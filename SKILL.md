@@ -1,9 +1,9 @@
 ---
 name: flop-miner-doctor
-description: 100% read-only HTTPS JSON API & 11-tool MCP skill for FLOP Network Testnet: 1-call Network Oracle, Live Block Tip & Mempool Spam Radar (/api/v1/tips), 5-source + 2,500+ directory FLOP_INDEXER_URL (SDK 0.19.1 ?lease=1 & Broker 0.1.882), smart /api/v1/pick big-session router, realized settlements, Remote HTTP MCP (/mcp), and miner/agent diagnostics.
+description: 100% read-only HTTPS JSON API & 11-tool MCP skill for FLOP Network Testnet (runtime 1014062): 1-call Network Oracle + Faucet Treasury Radar (#4739), Live Block Tip & Mempool Spam Radar (/api/v1/tips), 5-source + 2,500+ directory FLOP_INDEXER_URL (SDK 0.20.0 ?lease=1 & Broker 0.1.882), smart /api/v1/pick big-session router, realized settlements, Remote HTTP MCP (/mcp), and miner fee-burn (#4752) & agent diagnostics.
 ---
 
-# flop-miner-doctor (v3.5.2, Read-Only HTTP & MCP Skill)
+# flop-miner-doctor (v3.5.3, Read-Only HTTP & MCP Skill)
 
 Live zero-auth, `CORS *`, read-only HTTPS API and 11-tool MCP server for **FLOP Network Testnet** (`https://flop-miner-doctor.vercel.app`). Never requests private keys, mnemonics, or local tokens.
 
@@ -12,11 +12,11 @@ Live zero-auth, `CORS *`, read-only HTTPS API and 11-tool MCP server for **FLOP 
 - **1-Call Network Oracle:** `GET https://flop-miner-doctor.vercel.app/api/v1/oracle`
 - **Live Block Tip & Mempool Spam Radar (`#4398`, `#4567`, `#4621`):** `GET https://flop-miner-doctor.vercel.app/api/v1/tips?blocks=8`
 - **Smart 5-Source + 2,500+ Directory Miner Picker (`#4603` 0-work scoring, `?bigSession=true`, `?broker=true`, `?avoidBatchedSettle=true`, `?format=cmd|direct-offer`):** `GET https://flop-miner-doctor.vercel.app/api/v1/pick?model=14b&bigSession=true&limit=5`
-- **Drop-In `FLOP_INDEXER_URL` (SDK `0.19.1` `?lease=1` `#4624`/`#4641` head rotation, 5 feeds, Broker pagination, 30-block margin `#4566`, opt-in `?includeFacts=1`):** `GET https://flop-miner-doctor.vercel.app/api/session-offers?model=14b&maxEscrow=1.5&lease=1&routable=true`
+- **Drop-In `FLOP_INDEXER_URL` (SDK `0.20.0` `?lease=1` `#4624`/`#4641` head rotation, 5 feeds, Broker pagination, 30-block margin `#4566`, opt-in `?includeFacts=1`):** `GET https://flop-miner-doctor.vercel.app/api/session-offers?model=14b&maxEscrow=1.5&lease=1&routable=true`
 - **Live On-Chain Realized Settlements (multi-settle `forceBatch` aware):** `GET https://flop-miner-doctor.vercel.app/api/v1/settlements?blocks=10`
 - **Multi-RPC & Archive-State Health (`#4519`, `#4528`, `#4592`):** `GET https://flop-miner-doctor.vercel.app/api/v1/rpc-health`
 - **Unified Wallet & 3-Pool Voucher Share:** `GET https://flop-miner-doctor.vercel.app/api/v1/wallet/<SS58>?fast=1`
-- **Deep Miner Diagnostics (`#4384`, `gpu-probe-v1`, Period rank, expired zombies + `D-0542` idle 0-work `dropCapacityReservation`):** `GET https://flop-miner-doctor.vercel.app/api/diagnose?miner=<SS58>&endpoint=<OPTIONAL_HTTPS>`
+- **Deep Miner Diagnostics (`#4384`, `#4752` fee-burn runway, `#4728` unclosed buyer risk, `gpu-probe-v1`, Period rank, expired zombies + `D-0542` idle 0-work `dropCapacityReservation`):** `GET https://flop-miner-doctor.vercel.app/api/diagnose?miner=<SS58>&endpoint=<OPTIONAL_HTTPS>`
 - **Agent Channel Rescue (`paymentInfo()` P/L & `0.425 FLOP` spend-gate):** `GET https://flop-miner-doctor.vercel.app/api/agent?agent=<SS58>`
 - **Official Upgrade Runbook:** `GET https://flop-miner-doctor.vercel.app/api/upgrade`
 

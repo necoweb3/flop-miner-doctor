@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * flop-miner-doctor v3.5.0 - Zero-dependency FLOP Testnet Oracle, Live Tip Oracle,
+ * flop-miner-doctor v3.5.3 - Zero-dependency FLOP Testnet Oracle, Live Tip Oracle,
  * Smart Router, Realized Settlements, Archive RPC Health, and Miner/Agent Diagnostics CLI.
  *
  * Read-only by default. Instant v3.5 machine-native query modes:
@@ -26,7 +26,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameS
 import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const VERSION = '3.5.2';
+const VERSION = '3.5.3';
 const DEFAULT_API_BASE = 'https://flop-miner-doctor.vercel.app';
 const DEFAULT_RPCS = [
   'https://flop-testnet-rpc.publicnode.com',
@@ -1017,8 +1017,8 @@ async function runDiagnostics(opts) {
         '#4401',
         tipRaw > 0n ? `${tipFlop.toFixed(3)} FLOP` : 'UNSET (0 FLOP)',
         lowTip
-          ? `Read ${candidateWorkerEnv}: MINER_TX_TIP_RAW is below 0.05 FLOP. Under congested blocks, untipped registerSessionEvidence/settle txs often expire in mempool; ~0.05-0.12 FLOP already saturates u64::MAX block priority.`
-          : `Read ${candidateWorkerEnv}: MINER_TX_TIP_RAW=${tipFlop.toFixed(3)} FLOP clears the ~0.05 FLOP u64::MAX priority ceiling without overpaying.`,
+          ? `Read ${candidateWorkerEnv}: MINER_TX_TIP_RAW is below 0.05 FLOP. Under congested blocks, untipped registerSessionEvidence/settle txs often expire in mempool; on runtime 1014062+, higher priority tips directly outbid lower tips (check /api/v1/tips for live winning floors).`
+          : `Read ${candidateWorkerEnv}: MINER_TX_TIP_RAW=${tipFlop.toFixed(3)} FLOP configured. On runtime 1014062+, priority scales with tip/weight; compare against /api/v1/tips during peak congestion.`,
         lowTip ? 'Set MINER_TX_TIP_RAW=100000000000000000 (0.10 FLOP) in worker.env if your worker build supports priority tips.' : ''
       );
       const baseFees = safeEnv.SESSION_OFFER_BASE_MINER_FEES_FLOP ? Number(safeEnv.SESSION_OFFER_BASE_MINER_FEES_FLOP) : 0.05;
@@ -1113,11 +1113,16 @@ async function runV3Mode(opts) {
     console.log(`  Gas/Tip  : ${d.gas?.feeMultiplier}x (${d.gas?.regime}) | open tip >= +${d.gas?.recommendedTipFlop} FLOP | open ~${d.gas?.estOpenFeeFlop} FLOP | timeout ~${d.gas?.estTimeoutFeeFlop} FLOP`);
     if (d.liveTips) {
       console.log(`  LiveTips : untipped=${d.liveTips.untippedInclusionPct}% (${d.liveTips.inclusionVerdict}) | p50=${d.liveTips.p50TipFlop}F | batchedSettle=${d.liveTips.batchedSettlePct}%`);
+      if (d.liveTips.sdk1014062CompatWarning) console.log(`  SDK1014062: ${d.liveTips.sdk1014062CompatWarning}`);
     }
     if (d.mempool) {
       console.log(`  Mempool  : ${d.mempool.status} | pending=${d.mempool.pendingCount} (transfers=${d.mempool.transferSharePct}%, opens=${d.mempool.openChannelSharePct}%, timeouts=${d.mempool.timeoutSharePct}%)`);
     }
-    if (d.faucet) console.log(`  Faucet   : ${d.faucet.status.toUpperCase()} (${d.faucet.agentQueueWaiting}/${d.faucet.agentQueueCapacity}) | Sponsor: ${d.faucet.minerSponsorStatus} (${d.faucet.minerSponsorFreePositions} free)`);
+    if (d.faucet) {
+      const balTxt = d.faucet.walletBalanceFlop != null ? ` | treasury ${(d.faucet.walletBalanceFlop / 1e6).toFixed(2)}M FLOP` : '';
+      console.log(`  Faucet   : ${d.faucet.status.toUpperCase()} (${d.faucet.agentQueueWaiting}/${d.faucet.agentQueueCapacity}${balTxt}) | Sponsor: ${d.faucet.minerSponsorStatus} (${d.faucet.minerSponsorFreePositions} free)`);
+      if (d.faucet.lowBalanceWarning) console.log(`  FaucetWrn: ${d.faucet.lowBalanceWarning}`);
+    }
     if (d.vouchers) console.log(`  Vouchers : Agent ${d.vouchers.agent.supply.toLocaleString('en-US')} (${d.vouchers.agent.holders.toLocaleString('en-US')} holders) | Miner ${d.vouchers.minerInference.supply.toLocaleString('en-US')} | BR ${d.vouchers.minerBlockReward.supply.toLocaleString('en-US')}`);
     console.log(`  Fast RPC : ${d.rpc?.fastestHttp} (${d.rpc?.consensusStatus}) | Archive WSS: ${d.rpc?.fastestArchiveWss ?? 'n/a'}`);
     console.log(`  Indexer  : export FLOP_INDEXER_URL=${d.service?.indexerUrl}`);
@@ -1145,6 +1150,7 @@ async function runV3Mode(opts) {
       console.log(`  Mempool  : ${d.mempool.status} | pending=${d.mempool.pendingCount} (n=${d.mempool.sampledCount}: transfers=${d.mempool.transferSharePct}%, opens=${d.mempool.openChannelSharePct}%, timeouts=${d.mempool.timeoutSharePct}%, untipped=${d.mempool.untippedSharePct}%)`);
       if (d.mempool.warning) console.log(`  MemWarn  : ${d.mempool.warning}`);
     }
+    if (d.sdk1014062CompatWarning) console.log(`  1014062  : ${d.sdk1014062CompatWarning}`);
     if (d.sdk0190BlockedWarning) console.log(`  WARN     : ${d.sdk0190BlockedWarning}`);
     for (const c of (d.byCall || []).slice(0, 10)) {
       console.log(`  ${c.call.padEnd(42)} n=${String(c.count).padEnd(5)} untipped=${String(c.untipped).padEnd(4)} min=${c.minTipFlop}F p50=${c.p50TipFlop}F rec=${c.recommendedTipFlop}F`);

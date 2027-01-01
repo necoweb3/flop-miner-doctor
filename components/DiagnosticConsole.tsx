@@ -464,7 +464,7 @@ export function DiagnosticConsole() {
 
         <footer className="footer">
           <div className="footer-left">
-            <span className="mono">flop-miner-doctor v3.5.2</span>
+            <span className="mono">flop-miner-doctor v3.5.3</span>
             <span className="sep">·</span>
             <span>Independent MIT tool · 100% neutral routing</span>
             <span className="sep">·</span>

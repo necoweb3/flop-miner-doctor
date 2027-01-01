@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * flop-miner-doctor MCP Server (v3.5.2) - Zero-dependency stdio Model Context Protocol server.
+ * flop-miner-doctor MCP Server (v3.5.3) - Zero-dependency stdio Model Context Protocol server.
  *
  * Exposes 11 read-only FLOP Network Testnet Oracle, Live Tip Oracle, Smart Router,
  * Realized Settlements, RPC Consensus, Unified Wallet, and Miner/Agent Diagnostics tools:
@@ -22,7 +22,7 @@
 import { createInterface } from 'node:readline';
 
 const SERVER_NAME = 'flop-miner-doctor';
-const SERVER_VERSION = '3.5.2';
+const SERVER_VERSION = '3.5.3';
 const PROTOCOL_VERSION = '2024-11-05';
 const API_BASE = (process.env.FLOP_DOCTOR_API_BASE || 'https://flop-miner-doctor.vercel.app').replace(/\/+$/, '');
 
@@ -37,7 +37,7 @@ const TOOLS = [
   {
     name: 'get_network_oracle',
     description:
-      '1-call edge-cached FLOP Network Testnet Oracle: live chain head/finalized/TPS/on-chain avgBlockTimeMs, feeMultiplier & gas regime, live block-verified tip telemetry & untipped inclusion %, live mempool spam/congestion radar (#4621), Agent Faucet & Miner Sponsor queue depth, live 3-pool on-chain voucher supplies & holder counts, Period BlockReward pool, fastest healthy & archive RPC endpoints, and verified protocol invariants.',
+      '1-call edge-cached FLOP Network Testnet Oracle (runtime 1014062): live chain head/finalized/TPS/on-chain avgBlockTimeMs, feeMultiplier & gas regime, live block-verified tip telemetry & SDK 0.20.0 compatibility gate, live mempool spam/congestion radar (#4621), Agent Faucet treasury balance (#4739) & Miner Sponsor queue depth, live 3-pool on-chain voucher supplies & holder counts, Period BlockReward pool, fastest healthy & archive RPC endpoints, and verified protocol invariants.',
     inputSchema: {
       type: 'object',
       properties: {},
@@ -47,7 +47,7 @@ const TOOLS = [
   {
     name: 'get_live_tip_oracle',
     description:
-      'Scan recent finalized FLOP Testnet blocks + live mempool (author_pendingExtrinsics, #4621) to measure real untipped inclusion %, global tip percentiles, per-call recommended minimum winning tips (openChannel, settle, registerSessionEvidence, timeout, dropCapacityReservation), live mortal-era recommendation (16/32/64 blks, #4401), 30+ turn settle tip rule, mempool spam flood status, and utility.forceBatch settlement share (#3583 / #4398 / #4567).',
+      'Scan recent finalized FLOP Testnet blocks + live mempool (author_pendingExtrinsics, #4621) to measure real untipped inclusion %, runtime 1014062 linear priority-tip percentiles & SDK 0.20.0 compatibility warning, per-call recommended winning tips (openChannel, settle, registerSessionEvidence, timeout, dropCapacityReservation), live mortal-era recommendation (12-16b open / 32b timeout), 30+ turn settle tip rule, mempool spam flood status, and utility.forceBatch settlement share (#3583 / #4398 / #4567).',
     inputSchema: {
       type: 'object',
       properties: {

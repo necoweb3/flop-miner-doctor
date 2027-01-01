@@ -12,9 +12,9 @@ const OPENAPI_SPEC = {
   openapi: '3.1.0',
   info: {
     title: 'flop-miner-doctor FLOP Testnet Oracle, Live Tip & Mempool Oracle, Smart Router & Diagnostics API',
-    version: '3.5.0',
+    version: '3.5.3',
     description:
-      'Zero-auth, read-only, edge-cached FLOP Network Testnet machine-native infrastructure API for AI agents, trading/farming bots, Testnet brokers, CLI tools, and miner operators. Includes 1-call Network Oracle, zero-parse Markdown AI Briefing (/summary.md), Live Block Tip & Mempool Spam Radar (/api/v1/tips, #4621), 5-source SDK 0.19.1 ?lease=1 FLOP_INDEXER_URL meta-aggregator (/api/session-offers with X-Flop-Offer-Lease #4624 + Broker pagination + 30-block margin #4566), smart /api/v1/pick miner router with #4603 0-work answered-turn scoring & Decision #1 filters, live realized settlement tape (/api/v1/settlements), multi-RPC consensus & -40k block archive-state health (/api/v1/rpc-health, #4592), unified 3-pool voucher wallet lookup (/api/v1/wallet/{address}), remote Streamable HTTP MCP (/mcp), and deep miner/agent diagnostics (real block-time lease/renewal ETA #4623, NVIDIA 580+ pre-check #4607, tip-inclusive agent rescue #4452).',
+      'Zero-auth, read-only, edge-cached FLOP Network Testnet machine-native infrastructure API (runtime 1014062) for AI agents, trading/farming bots, Testnet brokers, CLI tools, and miner operators. Includes 1-call Network Oracle + Faucet Treasury Radar (#4739), zero-parse Markdown AI Briefing (/summary.md), Live Block Tip & Mempool Spam Radar (/api/v1/tips, #4621, linear priority tips), 5-source SDK 0.20.0 ?lease=1 FLOP_INDEXER_URL meta-aggregator (/api/session-offers with X-Flop-Offer-Lease #4624 + #4641 + Broker pagination + 30-block margin #4566), smart /api/v1/pick miner router with #4603 0-work answered-turn scoring & Decision #1 filters, live realized settlement tape (/api/v1/settlements), multi-RPC consensus & -40k block archive-state health (/api/v1/rpc-health, #4592), unified 3-pool voucher wallet lookup (/api/v1/wallet/{address}), remote Streamable HTTP MCP (/mcp), and deep miner/agent diagnostics (#4752/#4728 fee-burn runway, real block-time lease/renewal ETA #4623, NVIDIA 580+ pre-check #4607, tip-inclusive agent rescue #4452).',
     license: { name: 'MIT', url: 'https://github.com/necoweb3/flop-miner-doctor/blob/main/LICENSE' },
     contact: { name: 'necoweb3', url: 'https://github.com/necoweb3/flop-miner-doctor' },
   },
@@ -66,7 +66,7 @@ const OPENAPI_SPEC = {
     '/api/session-offers': {
       get: {
         operationId: 'getSessionOffersIndexer',
-        summary: 'Drop-in FLOP_INDEXER_URL meta-aggregator (SDK 0.19.1 ?lease=1 X-Flop-Offer-Lease + Broker 0.1.882 pagination compatible) combining 5 offer sources with 30-block expiry margin (#4566) and 30s anti-collision offer leasing (#4624)',
+        summary: 'Drop-in FLOP_INDEXER_URL meta-aggregator (SDK 0.20.0 ?lease=1 X-Flop-Offer-Lease + Broker 0.1.882 pagination compatible) combining 5 offer sources with 30-block expiry margin (#4566) and 30s anti-collision offer leasing (#4624 / #4641)',
         parameters: [
           { name: 'modelHash', in: 'query', schema: { type: 'string' }, description: 'Optional 0x... 32-byte modelHash filter.' },
           { name: 'model', in: 'query', schema: { type: 'string' }, description: 'Optional 0x... modelHash or case-insensitive model slug filter.' },
@@ -75,8 +75,8 @@ const OPENAPI_SPEC = {
           { name: 'minExpiry', in: 'query', schema: { type: 'integer' }, description: 'Minimum offer expiry block number.' },
           { name: 'maxEscrow', in: 'query', schema: { type: 'number' }, description: 'Optional upper cap on minEscrowFlop.' },
           { name: 'routable', in: 'query', schema: { type: 'boolean', default: true }, description: 'Filter out offers without an HTTPS endpoint (#4525).' },
-          { name: 'lease', in: 'query', schema: { type: 'string', enum: ['1', 'true'] }, description: 'Enable SDK 0.19.1 30-second soft offer leasing (emits X-Flop-Offer-Lease: leased and X-Flop-Offer-Lease-Ms: 30000 to prevent OfferNonceUsed collisions, #4624).' },
-          { name: 'limit', in: 'query', schema: { type: 'integer', default: 100 }, description: 'Max offers per page (1-200).' },
+          { name: 'lease', in: 'query', schema: { type: 'string', enum: ['1', 'true'] }, description: 'Enable SDK 0.20.0 30-second soft offer leasing (emits X-Flop-Offer-Lease: leased and X-Flop-Offer-Lease-Ms: 30000 to prevent OfferNonceUsed collisions, #4624 / #4641).' },
+          { name: 'limit', in: 'query', schema: { type: 'integer', default: 35 }, description: 'Max offers per page (1-50 non-lease; capped to 8 for ?lease=1).' },
           { name: 'offset', in: 'query', schema: { type: 'integer', default: 0 }, description: 'Pagination offset.' },
         ],
         responses: { '200': { description: 'Canonical FLOP_INDEXER_URL signed-offer list with pagination object.' } },

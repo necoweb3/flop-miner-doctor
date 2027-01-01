@@ -23,7 +23,7 @@ import {
   type NetworkBlockRewardsSummary,
 } from './flop-rpc';
 
-export const SERVICE_VERSION = '3.5.2';
+export const SERVICE_VERSION = '3.5.3';
 export const FLOP_TESTNET_GENESIS =
   '0x918abd58fb16306b30ef3886514cfaebffecb4de43e82b6f8ec4795c43cfd800';
 export const EPOCH_PRICE_PER_GFLOP_FLOP = 2e-8;
@@ -1725,9 +1725,9 @@ export async function fetchSessionOffersLeasePool(): Promise<{
 function modelSizeBonus(slug: string | null): number {
   if (!slug) return 0;
   const s = slug.toLowerCase();
-  if (/deepseek|32b|35b|30b|27b|70b/.test(s)) return 26;
+  if (/deepseek|qwen4|arete|32b|35b|30b|27b|70b/.test(s)) return 26;
   if (/14b/.test(s)) return 22;
-  if (/8b|7b|9b/.test(s)) return 10;
+  if (/inkling|8b|7b|9b/.test(s)) return 10;
   return 4;
 }
 

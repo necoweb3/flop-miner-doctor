@@ -1,6 +1,6 @@
-# flop-miner-doctor (v3.5.2)
+# flop-miner-doctor (v3.5.3)
 
-> Machine-native FLOP Network Testnet **Oracle**, **Zero-Parse Markdown Briefing (`/summary.md`)**, **Live Block Tip & Mempool Spam Radar (`/api/v1/tips`, `#4621`)**, **Archive-State RPC Health (`/api/v1/rpc-health`, `#4592`)**, 5-source **`FLOP_INDEXER_URL`** meta-aggregator with **SDK `0.19.1` `?lease=1` (`X-Flop-Offer-Lease`, `#4624`)** + Broker `0.1.882` pagination + 30-block `#4566` margin, smart **`/api/v1/pick`** router with **`#4603` 0-work answered-turn scoring**, live **Realized Settlements** feed, **Remote Streamable HTTP (`/mcp`) + 11-tool stdio MCP server**, and zero-dependency Node.js 18+ CLI.
+> Machine-native FLOP Network Testnet **Oracle (runtime 1014062)**, **Zero-Parse Markdown Briefing (`/summary.md`)**, **Live Block Tip & Mempool Spam Radar (`/api/v1/tips`, `#4621`, `#4401` linear priority tips)**, **Faucet Treasury Radar (`#4739`)**, **Miner Operating-Fee Break-Even & Runway (`#4752`, `#4728`)**, **Archive-State RPC Health (`/api/v1/rpc-health`, `#4592`)**, 5-source **`FLOP_INDEXER_URL`** meta-aggregator with **SDK `0.20.0` `?lease=1` (`X-Flop-Offer-Lease`, `#4624`, `#4641`)** + Broker `0.1.882` pagination + 30-block `#4566` margin, smart **`/api/v1/pick`** router with **`#4603` 0-work answered-turn scoring**, live **Realized Settlements** feed, **Remote Streamable HTTP (`/mcp`) + 11-tool stdio MCP server**, and zero-dependency Node.js 18+ CLI.
 
 ## Machine-Native Discovery URLs
 - Zero-Parse Markdown Live Briefing: `GET https://flop-miner-doctor.vercel.app/summary.md`
@@ -36,9 +36,9 @@ Aggregates fresh routable signed offers from `hayesfloptribe.com`, `flopmesh.com
 - Stock SDK `0.19.0` `#3583` safety: `?avoidBatchedSettle=true` (skips `utility.forceBatch` settlers).
 - Zero-`jq` 1-line shell command: `?format=cmd`.
 
-### 4. Drop-In `FLOP_INDEXER_URL` Meta-Aggregator (SDK `0.19.1` `?lease=1` & Broker Compatible)
-`GET https://flop-miner-doctor.vercel.app/api/session-offers?model=14b&maxEscrow=2.5&lease=1&limit=100&offset=0`
-100% drop-in compatible with official `flop` CLI, `@flop-labs/sdk@0.19.1` (`?lease=1` returns `X-Flop-Offer-Lease: leased`, `X-Flop-Offer-Lease-Ms: 30000` to prevent `#4624` `OfferNonceUsed` collisions), and `tools/broker/static-miner.mjs`:
+### 4. Drop-In `FLOP_INDEXER_URL` Meta-Aggregator (SDK `0.20.0` `?lease=1` & Broker Compatible)
+`GET https://flop-miner-doctor.vercel.app/api/session-offers?model=14b&maxEscrow=2.5&lease=1&limit=8&offset=0`
+100% drop-in compatible with official `flop` CLI `0.15.1`, `@flop-labs/sdk@0.20.0` (required for `runtime 1014062`; `?lease=1` returns `X-Flop-Offer-Lease: leased`, `X-Flop-Offer-Lease-Ms: 30000` to prevent `#4624` `OfferNonceUsed` collisions), and `tools/broker/static-miner.mjs`:
 ```bash
 export FLOP_INDEXER_URL=https://flop-miner-doctor.vercel.app
 ```
