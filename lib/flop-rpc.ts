@@ -1002,8 +1002,8 @@ export async function fetchUpgradeRunbook(): Promise<UpgradeRunbook> {
 
   let liveManifestFetched = false;
   let minerWorker: ReleaseComponentInfo = {
-    latest: '0.1.865',
-    image: 'ghcr.io/flop-labs/flop-core/miner-worker:v0.1.865',
+    latest: '0.1.929',
+    image: 'ghcr.io/flop-labs/flop-core/miner-worker:v0.1.929',
     minimum: '0.1.172',
   };
   let minerVllmToploc: ReleaseComponentInfo = {
@@ -1108,6 +1108,14 @@ export async function fetchUpgradeRunbook(): Promise<UpgradeRunbook> {
         detail:
           'If the model backend is already loaded in VRAM, the worker skips entry measurement ("GPU probe shadow entry skipped because backend may already be loaded"). Run the 60s CUDA probe on clean VRAM, confirm acceptGpuProbeCap on-chain, then restart vLLM.',
         ref: '#4198',
+      },
+      {
+        id: 'v01929_recovery_renewal_4762',
+        severity: 'IMPORTANT',
+        title: 'Drain stale channels before upgrading to miner-worker v0.1.929 (#4762)',
+        detail:
+          'Upgrading directly to miner-worker v0.1.929 while stale channels or signer fences remain can trigger hwCalibration.requestRecoveryRenewal and leave visibleOffers=0 for hours behind a 6h retry cooldown (#4762). Clear expired slots and fences first, and verify visibleOffers > 0 immediately after restart.',
+        ref: '#4762',
       },
       {
         id: 'timing_and_known_issues',
