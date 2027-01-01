@@ -1,20 +1,20 @@
-# flop-miner-doctor | Full AI Agent Reference & FLOP Testnet Oracle/Router Index (v3.6.0)
+# FLOP Doctor | Full AI Agent Reference & FLOP Testnet Oracle/Router Index (v3.7.0, formerly flop-miner-doctor)
 
-> Canonical URL: https://flop-miner-doctor.vercel.app/
-> Zero-Parse Markdown Live Briefing: `GET https://flop-miner-doctor.vercel.app/summary.md`
-> Auto-Detected Live Incidents Feed: `GET https://flop-miner-doctor.vercel.app/api/v1/incidents`
-> Read-Only Validator & DA Diagnostics: `GET https://flop-miner-doctor.vercel.app/api/v1/validator/<SS58>`
-> Remote Streamable HTTP MCP (13 tools, zero install): `POST https://flop-miner-doctor.vercel.app/mcp`
-> MCP Discovery Manifest: https://flop-miner-doctor.vercel.app/.well-known/mcp.json
-> OpenAPI 3.1 Spec: https://flop-miner-doctor.vercel.app/openapi.json
-> Drop-in `FLOP_INDEXER_URL` (SDK + Testnet Broker 0.1.882): `export FLOP_INDEXER_URL=https://flop-miner-doctor.vercel.app` (`GET /api/session-offers`)
-> A2A Agent Card: https://flop-miner-doctor.vercel.app/.well-known/agent.json
+> Canonical URL: https://flopdoctor.xyz/ (migrated from flop-miner-doctor.vercel.app)
+> Zero-Parse Markdown Live Briefing: `GET https://flopdoctor.xyz/summary.md`
+> Auto-Detected Live Incidents Feed: `GET https://flopdoctor.xyz/api/v1/incidents`
+> Read-Only Validator & DA Diagnostics: `GET https://flopdoctor.xyz/api/v1/validator/<SS58>`
+> Remote Streamable HTTP MCP (13 tools, zero install): `POST https://flopdoctor.xyz/mcp`
+> MCP Discovery Manifest: https://flopdoctor.xyz/.well-known/mcp.json
+> OpenAPI 3.1 Spec: https://flopdoctor.xyz/openapi.json
+> Drop-in `FLOP_INDEXER_URL` (SDK + Testnet Broker 0.1.882): `export FLOP_INDEXER_URL=https://flopdoctor.xyz` (`GET /api/session-offers`)
+> A2A Agent Card: https://flopdoctor.xyz/.well-known/agent.json
 > Repository: https://github.com/necoweb3/flop-miner-doctor
-> MCP Server Card (13 tools): https://flop-miner-doctor.vercel.app/.well-known/mcp/server-card.json
+> MCP Server Card (13 tools): https://flopdoctor.xyz/.well-known/mcp/server-card.json
 > Agent Skill Install: `npx skills add necoweb3/flop-miner-doctor`
 > Zero-Dependency CLI & Stdio MCP: Node.js 18+ (`"dependencies": {}`, 100% read-only web API, zero keys/wallet connect)
 
-## 0. v3.6.0 Machine-Native Endpoints (Use FIRST for Any FLOP Bot, Broker, Validator, or AI Agent)
+## 0. v3.7.0 Machine-Native Endpoints (Use FIRST for Any FLOP Bot, Broker, Validator, or AI Agent)
 
 - `GET /summary.md` : Zero-parse Markdown AI briefing (auto-detected incidents, chain, gas, finalized-block tips, archive RPC `#4592`, faucet/sponsor, 3-pool vouchers, top 5 routable picks, protocol invariants).
 - `GET /api/v1/incidents` : Auto-detected live FLOP Testnet status & incident feed (`OPERATIONAL | DEGRADED | INCIDENT`) covering runtime `1014062` SDK gate, gas burn `#4752`, faucet treasury `#4739`, mailbox forceOpen storms `#4710`, mempool spam `#4621`, and RPC archive/skew `#4592`.
@@ -46,7 +46,7 @@ When a user asks an AI coding assistant (Claude Code, Cursor, Antigravity, OpenC
 |---|---|---|
 | `1014` / mempool drop / untipped tx never included (`0%` untipped) | `#4398` / `#4401` / `#4567` : blocks filled with tipped txs; stock `@flop-labs/sdk@0.19.0` sends `tip=0` | `GET /api/v1/tips?blocks=8` -> check `untippedInclusionPct` & `recommendedTipsFlop` |
 | `RECONCILIATION_UNKNOWN` on a paid session that actually settled | `#3583` / `#4567` : miner settled inside `utility.forceBatch` (~46% of Testnet settles) | `GET /api/v1/pick?avoidBatchedSettle=true` or `GET /api/v1/settlements` (`batched: true`) |
-| `OfferExpired` burning `~1.2 FLOP` open fee or `static-miner.mjs` `pagination` crash | `#4566` / `#4525` : missing 30-block expiry margin or missing `pagination` object | `export FLOP_INDEXER_URL=https://flop-miner-doctor.vercel.app` or `GET /api/v1/pick?broker=true` |
+| `OfferExpired` burning `~1.2 FLOP` open fee or `static-miner.mjs` `pagination` crash | `#4566` / `#4525` : missing 30-block expiry margin or missing `pagination` object | `export FLOP_INDEXER_URL=https://flopdoctor.xyz` or `GET /api/v1/pick?broker=true` |
 | Public RPC returns `503` or `4003 State already discarded` during fence replay | `#4519` / `#4528` / `#4592` : pruned Cumulo / mixed replica RPC | `GET /api/v1/rpc-health` -> use `fastestArchiveWss` (`wss://flop-testnet-rpc.publicnode.com`) |
 | `VerifiedWorkExceedsEscrow` or overpaying huge escrow (`100 FLOP`) | Decision #1 (no refund) + `G_n <= escrow / 2e-8` | `GET /api/v1/settlements` + `GET /api/v1/pick` (`economics.maxGnByEscrow`, `decision1Warning`) |
 | `SettlementExceedsCalibrationCap` or miner balance draining at `100x` gas | `#4384` : `miner-worker` retry-burn loop when session `G_n` exceeds `reservationRate * maxDuration` | `GET /api/diagnose?miner=<SS58>` -> check `miner.recentSettleHealth` (`failedSettles`, `repeatedFailChannels`, `estBurnedFlop`) & `burst_cap` check |
@@ -68,10 +68,10 @@ When a user asks an AI coding assistant (Claude Code, Cursor, Antigravity, OpenC
 
 ## 2. Live Read-Only JSON APIs (CORS: `*`, No Auth, No Keys)
 
-### `GET https://flop-miner-doctor.vercel.app/api/network`
+### `GET https://flopdoctor.xyz/api/network`
 Returns live chain head, runtime `specVersion`, `feeMultiplier`, `gpuProbeStats` (`count`, `kappaFactor`, `minTflops`, `medianTflops`, `p90Tflops`, `maxTflops`, 24-bin log `histogram`), and `blockRewards` (`periodIndex`, `nextPayoutBlock`, `blocksRemaining`, `estHoursRemaining`, `periodPoolFlop`, `totalPeriodGn`, `activeEarningMiners`, and `topMiners[10]`).
 
-### `GET https://flop-miner-doctor.vercel.app/api/diagnose?miner=<SS58>&endpoint=<OPTIONAL_HTTPS>`
+### `GET https://flopdoctor.xyz/api/diagnose?miner=<SS58>&endpoint=<OPTIONAL_HTTPS>`
 Returns:
 - `verdict`: `"HEALTHY" | "DEGRADED" | "CRITICAL"`
 - `miner.calibration`: `active`, `recoveryPending`, `capGflopsPerSec`, `acceptedAt`, `expiresAt`, `remainingBlocks`, `estDaysRemaining`
@@ -82,17 +82,17 @@ Returns:
 - `miner.offerProbe`: `reachable`, `httpStatus`, `latencyMs`, `capacityFull`, `minEscrowFlop`, `maxTurns`, `maxDuration`, `expiryDelta`
 - `checks[]`: `{ id, status, title, issueRef, value, detail, remediation }`
 
-### `GET https://flop-miner-doctor.vercel.app/api/agent?agent=<SS58>&channels=<OPTIONAL_COMMA_SEPARATED_0X>`
+### `GET https://flopdoctor.xyz/api/agent?agent=<SS58>&channels=<OPTIONAL_COMMA_SEPARATED_0X>`
 Returns:
 - `verdict`: `"HEALTHY" | "DEGRADED" | "CRITICAL"`
 - `agent.freeBalanceFlop`, `agent.agentVouchers`, `agent.totalLockedEscrowFlop`, `agent.recoverableEscrowFlop`, `agent.profitableNowCount`
 - `agent.spendGate`: `indexerOk`, `thresholdFlop` (`0.425`), `recommendedEscrowFlop` (`0.52`), `recentSettledCount`, `recentTimedOutCount`, `latestSettledEscrowFlop`, `latestEstMinerPaidFlop`, `maxSingleEstMinerPaidFlop`, `cumulativeEstMinerPaidFlop`, `shortfallFlop`, `likelyUnlocked`
 - `agent.channels[]`: each non-closed channel with live `paymentInfo()` `estFeeFlop`, `netProfitFlop`, `breakEvenMultiplier`, `profitVerdict` (`PROFITABLE_NOW | WAIT_LOWER_GAS | INSUFFICIENT_BALANCE | ACTIVE_WAIT_EXPIRY`), and copy-ready `extrinsicHint`
 
-### `GET https://flop-miner-doctor.vercel.app/api/miners`
+### `GET https://flopdoctor.xyz/api/miners`
 Returns live on-chain vetted healthy miners ready for agent sessions right now (`model`, `minEscrowFlop`, `perSlotRateGn`, `channelCeilingGn`, `freeSlots`, `periodGn`, `periodRank`, `freeBalanceFlop`, `healthTag: "OPTIMAL" | "READY" | "CAUTION"`).
 
-### `GET https://flop-miner-doctor.vercel.app/api/upgrade`
+### `GET https://flopdoctor.xyz/api/upgrade`
 Returns live `https://flop.network/releases.json` component versions (`minerWorker`, `minerVllmToploc`, `cli`), official upgrade doc URL, critical cap-preservation rules, and the `--check-probe` CLI command.
 
 ---

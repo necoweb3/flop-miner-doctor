@@ -19,8 +19,11 @@ Allow: /
 User-agent: Google-Extended
 Allow: /
 
-Sitemap: https://flop-miner-doctor.vercel.app/sitemap.xml
-# AI Agent Tool & API Directory:
-# https://flop-miner-doctor.vercel.app/llms.txt
-# https://flop-miner-doctor.vercel.app/llms-full.txt
-# https://flop-miner-doctor.vercel.app/.well-known/mcp/server-card.json
+Sitemap: https://flopdoctor.xyz/sitemap.xml
+# FLOP Doctor AI Agent Tool & API Directory:
+# https://flopdoctor.xyz/summary.md
+# https://flopdoctor.xyz/llms.txt
+# https://flopdoctor.xyz/llms-full.txt
+# https://flopdoctor.xyz/.well-known/mcp.json
+# https://flopdoctor.xyz/.well-known/mcp/server-card.json
+# https://flopdoctor.xyz/.well-known/agent.json

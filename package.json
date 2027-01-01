@@ -1,12 +1,12 @@
 {
   "name": "flop-miner-doctor",
   "mcpName": "io.github.necoweb3/flop-miner-doctor",
-  "version": "3.6.0",
+  "version": "3.7.0",
   "private": false,
-  "description": "FLOP Network Testnet Oracle (runtime 1014062), Auto-Detected Incidents Feed, Validator & DA Diagnostics (#4717/#4743), Live Tip & Mempool Radar, Faucet Treasury Radar (#4739), #4752 Miner Fee-Burn Runway, /summary.md, SDK 0.20.0 ?lease=1 5-source FLOP_INDEXER_URL, 0-work /pick router, Remote HTTP + 13-tool stdio MCP server, and zero-dep CLI",
+  "description": "FLOP Doctor (formerly flop-miner-doctor): FLOP Network Testnet Oracle (runtime 1014062), Auto-Detected Incidents Feed, Validator & DA Diagnostics (#4717/#4743), Live Tip & Mempool Radar, Faucet Treasury Radar (#4739), #4752 Miner Fee-Burn Runway, /summary.md, SDK 0.20.0 ?lease=1 5-source FLOP_INDEXER_URL, 0-work /pick router, Remote HTTP + 13-tool stdio MCP server, and zero-dep CLI (https://flopdoctor.xyz)",
   "license": "MIT",
   "author": "necoweb3",
-  "homepage": "https://flop-miner-doctor.vercel.app",
+  "homepage": "https://flopdoctor.xyz",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/necoweb3/flop-miner-doctor.git"
@@ -49,6 +49,8 @@
     "smithery.yaml"
   ],
   "bin": {
+    "flop-doctor": "cli/flop-miner-doctor.mjs",
+    "flop-doctor-mcp": "mcp/server.mjs",
     "flop-miner-doctor": "cli/flop-miner-doctor.mjs",
     "flop-miner-doctor-mcp": "mcp/server.mjs"
   },

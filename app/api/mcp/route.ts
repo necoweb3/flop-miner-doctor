@@ -23,7 +23,7 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
 
 const PROTOCOL_VERSION = '2024-11-05';
-const API_BASE = 'https://flop-miner-doctor.vercel.app';
+const API_BASE = 'https://flopdoctor.xyz';
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -269,10 +269,12 @@ export async function GET() {
   return NextResponse.json(
     {
       name: 'flop-miner-doctor',
+      title: 'FLOP Doctor',
       version: SERVICE_VERSION,
       transport: 'streamable-http',
       protocolVersion: PROTOCOL_VERSION,
       endpoint: `${API_BASE}/mcp`,
+      website: API_BASE,
       readOnly: true,
       toolCount: MCP_TOOLS.length,
       tools: MCP_TOOLS.map((t) => t.name),

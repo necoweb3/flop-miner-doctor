@@ -2,6 +2,8 @@ import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
+const LEGACY_HOST = 'flop-miner-doctor.vercel.app';
+const CANONICAL_ORIGIN = 'https://flopdoctor.xyz';
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -17,8 +19,69 @@ const nextConfig = {
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
           { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' },
+          { key: 'X-Flop-Doctor-Domain', value: CANONICAL_ORIGIN },
           { key: 'X-Flop-Doctor-Repo', value: 'https://github.com/necoweb3/flop-miner-doctor' },
         ],
+      },
+      {
+        source: '/:path*',
+        has: [{ type: 'host', value: LEGACY_HOST }],
+        headers: [
+          { key: 'Link', value: `<${CANONICAL_ORIGIN}>; rel="canonical"` },
+          { key: 'X-Canonical-Domain', value: CANONICAL_ORIGIN },
+        ],
+      },
+    ];
+  },
+  async redirects() {
+    return [
+      {
+        source: '/',
+        has: [{ type: 'host', value: LEGACY_HOST }],
+        destination: `${CANONICAL_ORIGIN}/`,
+        permanent: true,
+      },
+      {
+        source: '/summary.md',
+        has: [{ type: 'host', value: LEGACY_HOST }],
+        destination: `${CANONICAL_ORIGIN}/summary.md`,
+        permanent: true,
+      },
+      {
+        source: '/llms.txt',
+        has: [{ type: 'host', value: LEGACY_HOST }],
+        destination: `${CANONICAL_ORIGIN}/llms.txt`,
+        permanent: true,
+      },
+      {
+        source: '/llms-full.txt',
+        has: [{ type: 'host', value: LEGACY_HOST }],
+        destination: `${CANONICAL_ORIGIN}/llms-full.txt`,
+        permanent: true,
+      },
+      {
+        source: '/openapi.json',
+        has: [{ type: 'host', value: LEGACY_HOST }],
+        destination: `${CANONICAL_ORIGIN}/openapi.json`,
+        permanent: true,
+      },
+      {
+        source: '/sitemap.xml',
+        has: [{ type: 'host', value: LEGACY_HOST }],
+        destination: `${CANONICAL_ORIGIN}/sitemap.xml`,
+        permanent: true,
+      },
+      {
+        source: '/robots.txt',
+        has: [{ type: 'host', value: LEGACY_HOST }],
+        destination: `${CANONICAL_ORIGIN}/robots.txt`,
+        permanent: true,
+      },
+      {
+        source: '/.well-known/:path*',
+        has: [{ type: 'host', value: LEGACY_HOST }],
+        destination: `${CANONICAL_ORIGIN}/.well-known/:path*`,
+        permanent: true,
       },
     ];
   },

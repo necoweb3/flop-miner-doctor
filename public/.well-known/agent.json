@@ -1,17 +1,18 @@
 {
-  "name": "flop-miner-doctor",
-  "version": "3.6.0",
-  "description": "Machine-native FLOP Network Testnet Oracle (runtime 1014062), Auto-Detected Incidents Feed (/api/v1/incidents), Validator & DA Diagnostics (/api/v1/validator/<SS58>, #4717/#4743), Live Block Tip & Mempool Radar (/api/v1/tips), Faucet Treasury Radar (#4739), Archive-State RPC Health (/api/v1/rpc-health, #4592), Markdown AI Briefing (/summary.md), 5-source SDK 0.20.0 ?lease=1 FLOP_INDEXER_URL meta-aggregator (Broker 0.1.882 ready), smart /api/v1/pick miner router, live realized settlements scanner, Remote HTTP + 13-tool stdio MCP server, and read-only miner fee-burn (#4752) & agent diagnostics.",
-  "url": "https://flop-miner-doctor.vercel.app",
+  "name": "FLOP Doctor",
+  "alternateName": "flop-miner-doctor",
+  "version": "3.7.0",
+  "description": "FLOP Doctor (flopdoctor.xyz, formerly flop-miner-doctor): Machine-native FLOP Network Testnet Oracle (runtime 1014062), Auto-Detected Incidents Feed (/api/v1/incidents), Validator & DA Diagnostics (/api/v1/validator/<SS58>, #4717/#4743), Live Block Tip & Mempool Radar (/api/v1/tips), Faucet Treasury Radar (#4739), Archive-State RPC Health (/api/v1/rpc-health, #4592), Markdown AI Briefing (/summary.md), 5-source SDK 0.20.0 ?lease=1 FLOP_INDEXER_URL meta-aggregator (Broker 0.1.882 ready), smart /api/v1/pick miner router, live realized settlements scanner, Remote HTTP + 13-tool stdio MCP server, and read-only miner fee-burn (#4752) & agent diagnostics.",
+  "url": "https://flopdoctor.xyz",
   "provider": {
     "organization": "necoweb3",
     "url": "https://github.com/necoweb3/flop-miner-doctor"
   },
-  "documentationUrl": "https://flop-miner-doctor.vercel.app/llms.txt",
-  "openapiUrl": "https://flop-miner-doctor.vercel.app/openapi.json",
-  "mcpEndpointUrl": "https://flop-miner-doctor.vercel.app/mcp",
-  "mcpManifestUrl": "https://flop-miner-doctor.vercel.app/.well-known/mcp.json",
-  "mcpServerCardUrl": "https://flop-miner-doctor.vercel.app/.well-known/mcp/server-card.json",
+  "documentationUrl": "https://flopdoctor.xyz/llms.txt",
+  "openapiUrl": "https://flopdoctor.xyz/openapi.json",
+  "mcpEndpointUrl": "https://flopdoctor.xyz/mcp",
+  "mcpManifestUrl": "https://flopdoctor.xyz/.well-known/mcp.json",
+  "mcpServerCardUrl": "https://flopdoctor.xyz/.well-known/mcp/server-card.json",
   "capabilities": {
     "streaming": false,
     "pushNotifications": false,
@@ -28,8 +29,8 @@
     },
     {
       "id": "flop_smart_miner_router",
-      "name": "Smart 4-Indexer FLOP Miner Picker & Broker FLOP_INDEXER_URL",
-      "description": "Aggregates 350+ live routable signed offers across hayesfloptribe, flopmesh, chaindeai, and gridnode with 30-block margin (#4566), Broker 0.1.882 pagination, zombie-slot skipping, and stock SDK #3583 filtering.",
+      "name": "Smart 5-Source FLOP Miner Picker & Broker FLOP_INDEXER_URL",
+      "description": "Aggregates live routable signed offers across hayesfloptribe, flopmesh, chaindeai, gridnode, and mailbox with 30-block margin (#4566), Broker 0.1.882 pagination, zombie-slot skipping, and stock SDK #3583 filtering.",
       "tags": ["flop", "indexer", "broker", "router", "pick", "offers", "miners"]
     },
     {

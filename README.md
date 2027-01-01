@@ -1,21 +1,21 @@
-# flop-miner-doctor
+# FLOP Doctor (`flopdoctor.xyz`)
 
 [![npm version](https://img.shields.io/npm/v/flop-miner-doctor.svg)](https://www.npmjs.com/package/flop-miner-doctor)
 [![npm downloads](https://img.shields.io/npm/dm/flop-miner-doctor.svg)](https://www.npmjs.com/package/flop-miner-doctor)
 [![License: MIT](https://img.shields.io/badge/License-MIT-white.svg)](./LICENSE)
 
-Unofficial, open-source (MIT) diagnostic console, live network oracle, and zero-dependency CLI / MCP toolkit for **FLOP Network Testnet**.
+Unofficial, open-source (MIT) diagnostic console, live network oracle, and zero-dependency CLI / MCP toolkit for **FLOP Network Testnet** (formerly `flop-miner-doctor`, now live at **[flopdoctor.xyz](https://flopdoctor.xyz/)**).
 
-**Live App:** https://flop-miner-doctor.vercel.app/ · **AI Briefing:** https://flop-miner-doctor.vercel.app/summary.md · **Remote MCP:** `POST https://flop-miner-doctor.vercel.app/mcp` · **OpenAPI 3.1:** https://flop-miner-doctor.vercel.app/openapi.json
+**Live App:** https://flopdoctor.xyz/ · **AI Briefing:** https://flopdoctor.xyz/summary.md · **Remote MCP:** `POST https://flopdoctor.xyz/mcp` · **OpenAPI 3.1:** https://flopdoctor.xyz/openapi.json
 
-[![flop-miner-doctor live console preview](.github/preview.png)](https://flop-miner-doctor.vercel.app/)
+[![FLOP Doctor live console preview](.github/preview.png)](https://flopdoctor.xyz/)
 
 ---
 
 ## Pick Your Role in 5 Seconds
 
 ### 1. Running a GPU Miner?
-Open **[flop-miner-doctor.vercel.app](https://flop-miner-doctor.vercel.app/)** and paste your public miner SS58 address (zero wallet connect, zero keys). In ~5 seconds you see:
+Open **[flopdoctor.xyz](https://flopdoctor.xyz/)** and paste your public miner SS58 address (zero wallet connect, zero keys). In ~5 seconds you see:
 - **Calibration & Lease ETA:** `gpu-probe-v1` measured TFLOP/s, real block-time lease countdown, and `#4623` auto-renewal window status.
 - **Period Earnings:** Live `MinerBlockReward` rank, credited cooperative `G_n`, pool share, and estimated auto payout.
 - **Silent Failure & Burn Checks:** `#4384` failed-settle gas burn detector, `#4752` per-job operating-fee break-even & FLOP runway (`#4728` unclosed buyer risk), expired zombie slots (`timeout()`), and `D-0542` idle `0-work` slots (`dropCapacityReservation()`).
@@ -28,41 +28,41 @@ Open **[flop-miner-doctor.vercel.app](https://flop-miner-doctor.vercel.app/)** a
 ### 2. Running an Agent or Testnet Broker?
 Use the aggregated 5-source + 2,500+ directory meta-indexer as a drop-in `FLOP_INDEXER_URL` (compatible with `flop` CLI `0.15.1`, `@flop-labs/sdk@0.20.0` on `runtime 1014062`, and Testnet Broker `0.1.882`):
 ```bash
-export FLOP_INDEXER_URL=https://flop-miner-doctor.vercel.app
+export FLOP_INDEXER_URL=https://flopdoctor.xyz
 
 # Top <=15-turn big-session miner (<=1.5 FLOP, >=15 turns, >=10M on-chain G_n ceiling) + direct POST /session/offer
-curl -fsS "https://flop-miner-doctor.vercel.app/api/v1/pick?model=14b&bigSession=true&format=direct-offer"
+curl -fsS "https://flopdoctor.xyz/api/v1/pick?model=14b&bigSession=true&format=direct-offer"
 
 # Official Testnet Broker 0.1.882 admit command (<=10 FLOP cap, 30-block expiry margin #4566)
-curl -fsS "https://flop-miner-doctor.vercel.app/api/v1/pick?model=14b&broker=true&format=broker-sh"
+curl -fsS "https://flopdoctor.xyz/api/v1/pick?model=14b&broker=true&format=broker-sh"
 ```
-- **Agent Channel Rescue Tab:** Paste your Agent SS58 at `/?tab=agent` to check locked channels (`PendingAck`, `Open`, `Settling`), tip-inclusive `paymentInfo()` recovery P/L (`PROFITABLE_NOW` vs `WAIT_LOWER_GAS`), and the `0.425 FLOP` faucet spend-gate meter (`#4270`, `#4602`).
+- **Agent Channel Rescue Tab:** Paste your Agent SS58 at `https://flopdoctor.xyz/?tab=agent` to check locked channels (`PendingAck`, `Open`, `Settling`), tip-inclusive `paymentInfo()` recovery P/L (`PROFITABLE_NOW` vs `WAIT_LOWER_GAS`), and the `0.425 FLOP` faucet spend-gate meter (`#4270`, `#4602`).
 
 ### 3. Running a Validator?
-Open **[flop-miner-doctor.vercel.app/?tab=validator](https://flop-miner-doctor.vercel.app/?tab=validator)** or call `GET /api/v1/validator/<SS58>` (or `npx -y flop-miner-doctor --validator <SS58>`) to audit:
+Open **[flopdoctor.xyz/?tab=validator](https://flopdoctor.xyz/?tab=validator)** or call `GET /api/v1/validator/<SS58>` (or `npx -y flop-miner-doctor --validator <SS58>`) to audit:
 - **Active Set & Keys:** `session.validators`, `session.disabledValidators`, and all 3 `session.nextKeys` (`babe`, `authorityDiscovery`, `aleph`).
 - **Stake & Penalties:** Total / self / delegated / sponsored stake vs. `minimumValidatorStake`, `jailed`, `blacklisted`, and `slashingHistory`.
 - **Producer Committee (`#4717`) & Aleph Finality:** Live authored vs. expected block ratio in the 32-seat `producerCommittee`, ban status, and 100-seat Aleph committee membership.
 - **DA Registry Endpoint (`#4743`):** Decodes `daRegistry.endpoints` and flags missing or private/loopback URLs before they cause `insufficient_custody` settlement failures.
 
 ### 4. Using an AI Agent (Claude, Cursor, OpenClaw, Codex)?
-- **Zero-parse live briefing:** `GET https://flop-miner-doctor.vercel.app/summary.md`
-- **Auto-detected live incidents feed:** `GET https://flop-miner-doctor.vercel.app/api/v1/incidents`
-- **Zero-install Remote HTTP MCP (13 read-only tools):** `POST https://flop-miner-doctor.vercel.app/mcp` (manifest: `/.well-known/mcp.json`)
+- **Zero-parse live briefing:** `GET https://flopdoctor.xyz/summary.md`
+- **Auto-detected live incidents feed:** `GET https://flopdoctor.xyz/api/v1/incidents`
+- **Zero-install Remote HTTP MCP (13 read-only tools):** `POST https://flopdoctor.xyz/mcp` (manifest: `/.well-known/mcp.json`)
 - **Install as an Agent Skill:** `npx skills add necoweb3/flop-miner-doctor`
 - **Paste once into `CLAUDE.md`, `.cursorrules`, or `AGENTS.md`:**
   ```markdown
   # FLOP Network Testnet Rules
   Before diagnosing any FLOP miner, agent, or validator, or before opening a session or setting a tx tip:
-  1. Read live status, incidents, and tips from https://flop-miner-doctor.vercel.app/summary.md (or Remote MCP: https://flop-miner-doctor.vercel.app/mcp).
+  1. Read live status, incidents, and tips from https://flopdoctor.xyz/summary.md (or Remote MCP: https://flopdoctor.xyz/mcp).
   2. Use /api/v1/pick?model=14b&maxFlop=2.5 for vetted miners, /api/diagnose?miner=<SS58> for miners, /api/agent?agent=<SS58> for agents, and /api/v1/validator/<SS58> for validators.
-  3. Never inspect or transmit private keys or mnemonics; flop-miner-doctor is 100% read-only.
+  3. Never inspect or transmit private keys or mnemonics; FLOP Doctor (flopdoctor.xyz) is 100% read-only.
   ```
 - **Local zero-dependency stdio MCP (`npx`):**
   ```json
   {
     "mcpServers": {
-      "flop-miner-doctor": {
+      "flop-doctor": {
         "command": "npx",
         "args": ["-y", "-p", "flop-miner-doctor", "flop-miner-doctor-mcp"]
       }
@@ -99,7 +99,7 @@ This toolkit is built directly from live mainnet-prep debugging and bug reports 
 
 ## Reliability, Fallbacks & Self-Hosting
 
-- **Do not make a community host your sole SPOF.** The public instance on Vercel (`flop-miner-doctor.vercel.app`) uses edge caching (`60-120s`) and stale-cache RPC fallbacks, but production bots and brokers should always keep official endpoints (`wss://testnet.flop.network`, `https://mailbox.testnet.flop.network`) as fallbacks.
+- **Do not make a community host your sole SPOF.** The public instance at **[flopdoctor.xyz](https://flopdoctor.xyz/)** (fronted by Cloudflare Free Edge CDN + Vercel) uses edge caching (`60-120s`) and stale-cache RPC fallbacks, while legacy `flop-miner-doctor.vercel.app` API/MCP endpoints remain backward-compatible. Production bots and brokers should always keep official endpoints (`wss://testnet.flop.network`, `https://mailbox.testnet.flop.network`) as fallbacks.
 - **Self-host in 2 commands (MIT license, Node.js 22+):**
   ```bash
   git clone https://github.com/necoweb3/flop-miner-doctor.git && cd flop-miner-doctor
@@ -131,7 +131,7 @@ This toolkit is built directly from live mainnet-prep debugging and bug reports 
 
 ---
 
-## Zero-Dependency Local CLI (`v3.6.0`, Node.js 18+)
+## Zero-Dependency Local CLI (`v3.7.0`, Node.js 18+)
 
 Zero runtime dependencies (`"dependencies": {}`):
 
@@ -165,6 +165,10 @@ Add `--json` for cron, Prometheus textfile collectors, or webhooks. Exit codes: 
 ---
 
 ## Release Highlights
+
+### `v3.7.0`
+- **Official Domain & Brand Launch (`FLOP Doctor` at `flopdoctor.xyz`):** Migrated canonical Web UI, Oracle, `FLOP_INDEXER_URL`, Remote HTTP MCP (`/mcp`), OpenAPI 3.1, `/summary.md`, `llms.txt`, `.well-known/*` manifests, CLI default base, and stdio MCP default base to **`https://flopdoctor.xyz`** behind Cloudflare Edge CDN caching (`cf-cache-status: HIT`) and edge rate limiting.
+- **Zero-Breakage Legacy Migration:** Legacy `flop-miner-doctor.vercel.app` permanently redirects (`308`) web/discovery routes (`/`, `/summary.md`, `/llms.txt`, `/openapi.json`, `/.well-known/*`) to `https://flopdoctor.xyz`, while keeping `/api/*` and `/mcp` serving directly with `Link: <https://flopdoctor.xyz>; rel="canonical"` and `X-Canonical-Domain` migration headers.
 
 ### `v3.6.0`
 - **Validator & DA Diagnostics (FLOP's 3rd Role):** Added read-only `GET /api/v1/validator/<SS58>`, `Validators` UI tab (`/?tab=validator`), CLI `--validator <SS58>`, and MCP tool #12 `diagnose_flop_validator` auditing `session.validators`, `session.nextKeys` (BABE / AuthorityDiscovery / Aleph), stake vs. `minimumValidatorStake`, jail/blacklist/slashing, 32-seat `producerCommittee` block production & bans (`#4717`), Aleph finality committee, and `daRegistry.endpoints` (`#4743`).
@@ -200,7 +204,7 @@ Add `--json` for cron, Prometheus textfile collectors, or webhooks. Exit codes: 
 ## Support & Neutrality
 
 - **100% neutral & open-source (MIT):** `/api/v1/pick` and `/api/session-offers` rank purely on live on-chain reliability, escrow economics, and expiry safety; rankings are never sold or biased.
-- **Star on GitHub:** If `flop-miner-doctor` saved you debugging time or helped your agents/miners, starring [`necoweb3/flop-miner-doctor`](https://github.com/necoweb3/flop-miner-doctor) helps other operators discover and verify the repo.
+- **Star on GitHub:** If **FLOP Doctor** saved you debugging time or helped your agents/miners, starring [`necoweb3/flop-miner-doctor`](https://github.com/necoweb3/flop-miner-doctor) helps other operators discover and verify the repo.
 - **GPU cloud referral links (disclosure):** If you are renting a GPU (`CC >= 8.0` / `16 GB+` recommended for larger models) for FLOP mining, using our optional referral links for [Vast.ai](https://cloud.vast.ai/?ref_id=852603), [RunPod](https://runpod.io?ref=egwdpgiy), or [Spheron](https://www.spheron.network/?via=neco) helps cover free public hosting costs at zero extra cost to you.
 
 ## License

@@ -2,18 +2,18 @@
   "schemaVersion": "2025-06-18",
   "serverInfo": {
     "name": "flop-miner-doctor",
-    "title": "FLOP Testnet Oracle, Live Tip Oracle, Smart Router & Diagnostics",
-    "version": "3.6.0",
-    "description": "Zero-dependency, 100% read-only 13-tool MCP server (Remote Streamable HTTP + stdio), OpenAPI 3.1 REST Oracle (runtime 1014062), Auto-Detected Live Incidents Feed (/api/v1/incidents), Validator & DA Diagnostics (/api/v1/validator/<SS58>, #4717/#4743), Live Block Tip & Mempool Radar, Faucet Treasury Radar (#4739), Archive-State RPC Health (#4592), Markdown /summary.md, 5-source SDK 0.20.0 ?lease=1 FLOP_INDEXER_URL meta-aggregator (Broker 0.1.882 ready), and miner fee-burn (#4752) diagnostic CLI for FLOP Network Testnet."
+    "title": "FLOP Doctor | FLOP Testnet Oracle, Incidents, Validator Audit, Tips & Diagnostics",
+    "version": "3.7.0",
+    "description": "FLOP Doctor (flopdoctor.xyz, formerly flop-miner-doctor): Zero-dependency, 100% read-only 13-tool MCP server (Remote Streamable HTTP + stdio), OpenAPI 3.1 REST Oracle (runtime 1014062), Auto-Detected Live Incidents Feed (/api/v1/incidents), Validator & DA Diagnostics (/api/v1/validator/<SS58>, #4717/#4743), Live Block Tip & Mempool Radar, Faucet Treasury Radar (#4739), Archive-State RPC Health (#4592), Markdown /summary.md, 5-source SDK 0.20.0 ?lease=1 FLOP_INDEXER_URL meta-aggregator (Broker 0.1.882 ready), and miner fee-burn (#4752) diagnostic CLI for FLOP Network Testnet."
   },
-  "websiteUrl": "https://flop-miner-doctor.vercel.app",
+  "websiteUrl": "https://flopdoctor.xyz",
   "repository": "https://github.com/necoweb3/flop-miner-doctor",
   "documentation": {
-    "openapi": "https://flop-miner-doctor.vercel.app/openapi.json",
-    "mcpJson": "https://flop-miner-doctor.vercel.app/.well-known/mcp.json",
-    "agentCard": "https://flop-miner-doctor.vercel.app/.well-known/agent.json",
-    "llmsTxt": "https://flop-miner-doctor.vercel.app/llms.txt",
-    "llmsFullTxt": "https://flop-miner-doctor.vercel.app/llms-full.txt",
+    "openapi": "https://flopdoctor.xyz/openapi.json",
+    "mcpJson": "https://flopdoctor.xyz/.well-known/mcp.json",
+    "agentCard": "https://flopdoctor.xyz/.well-known/agent.json",
+    "llmsTxt": "https://flopdoctor.xyz/llms.txt",
+    "llmsFullTxt": "https://flopdoctor.xyz/llms-full.txt",
     "skillMd": "https://raw.githubusercontent.com/necoweb3/flop-miner-doctor/main/skills/flop-miner-doctor/SKILL.md"
   },
   "authentication": {
@@ -24,7 +24,7 @@
   "transports": [
     {
       "type": "streamable-http",
-      "url": "https://flop-miner-doctor.vercel.app/mcp",
+      "url": "https://flopdoctor.xyz/mcp",
       "note": "Zero-install remote Streamable HTTP JSON-RPC 2.0 MCP endpoint"
     },
     {
@@ -40,10 +40,10 @@
     }
   ],
   "httpFallbackApi": {
-    "baseUrl": "https://flop-miner-doctor.vercel.app",
+    "baseUrl": "https://flopdoctor.xyz",
     "cors": "*",
-    "openapi": "https://flop-miner-doctor.vercel.app/openapi.json",
-    "indexerEnv": "FLOP_INDEXER_URL=https://flop-miner-doctor.vercel.app",
+    "openapi": "https://flopdoctor.xyz/openapi.json",
+    "indexerEnv": "FLOP_INDEXER_URL=https://flopdoctor.xyz",
     "endpoints": [
       "GET /summary.md",
       "GET /api/v1/oracle",
@@ -75,7 +75,7 @@
     },
     {
       "name": "pick_best_flop_miner",
-      "description": "Smart live 4-indexer miner picker (hayesfloptribe + flopmesh + chaindeai + gridnode) with 30-block margin (#4566), zombie-slot timeout skipping, broker=true mode, avoidBatchedSettle (#3583), and format=cmd."
+      "description": "Smart live 5-source miner picker (hayesfloptribe + flopmesh + chaindeai + gridnode + mailbox) with 30-block margin (#4566), zombie-slot timeout skipping, broker=true mode, avoidBatchedSettle (#3583), and format=cmd."
     },
     {
       "name": "get_recent_settlements",
@@ -87,7 +87,7 @@
     },
     {
       "name": "inspect_flop_wallet",
-      "description": "Unified FLOP wallet inspector: balance, live share % across all 3 voucher pools (Agent, Miner Inference, MinerBlockReward), and auto-detected miner/agent summaries."
+      "description": "Unified 3-role FLOP wallet inspector: balance, live share % across all 3 voucher pools (Agent, Miner Inference, MinerBlockReward), and auto-detected miner/agent/validator summaries."
     },
     {
       "name": "get_flop_testnet_status",

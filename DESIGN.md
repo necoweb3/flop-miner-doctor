@@ -1,7 +1,7 @@
-# DESIGN.md — `flop-miner-doctor`
+# DESIGN.md: FLOP Doctor (`flopdoctor.xyz`)
 
 ## 1. Product Philosophy & Aesthetic Direction
-`flop-miner-doctor` is a precision engineering diagnostic instrument for FLOP Network Testnet miner operators. It pairs a zero-dependency local host CLI with a live on-chain + endpoint web diagnostic console.
+**FLOP Doctor** (formerly `flop-miner-doctor`) is a precision engineering diagnostic instrument for FLOP Network Testnet miner, agent, and validator operators. It pairs a zero-dependency local host CLI with a live on-chain + endpoint web diagnostic console.
 
 - **Visual DNA:** Directly anchored in FLOP Network's native visual language (`flop.network` `#0A1128` deep navy-obsidian & `#00B4D8` surgical cyan + `testnet.flopscan.io` `Inter` UI typography & `Space Mono` telemetry).
 - **Design Benchmark:** Swiss-minimal engineering instrument panel (Linear / Vercel / Stripe developer console precision). Every pixel conveys live telemetry or actionable remediation.

@@ -11,6 +11,6 @@ COPY LICENSE /app/LICENSE
 USER node
 
 ENV NODE_ENV=production
-ENV FLOP_DOCTOR_API_BASE=https://flop-miner-doctor.vercel.app
+ENV FLOP_DOCTOR_API_BASE=https://flopdoctor.xyz
 
 ENTRYPOINT ["node", "/app/mcp/server.mjs"]

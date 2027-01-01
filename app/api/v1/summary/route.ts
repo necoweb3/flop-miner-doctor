@@ -33,10 +33,10 @@ export async function GET() {
     const incidents = await fetchNetworkIncidents().catch(() => null);
 
     const lines: string[] = [
-      `# FLOP Network Testnet Live Briefing (flop-miner-doctor v${SERVICE_VERSION})`,
+      `# FLOP Network Testnet Live Briefing (FLOP Doctor v${SERVICE_VERSION})`,
       '',
-      `> Generated: ${oracle.checkedAt} | 100% Read-Only | Remote MCP (13 tools): https://flop-miner-doctor.vercel.app/mcp`,
-      `> Drop-in Indexer: \`export FLOP_INDEXER_URL=https://flop-miner-doctor.vercel.app\``,
+      `> Generated: ${oracle.checkedAt} | 100% Read-Only | Web: https://flopdoctor.xyz | Remote MCP (13 tools): https://flopdoctor.xyz/mcp`,
+      `> Drop-in Indexer: \`export FLOP_INDEXER_URL=https://flopdoctor.xyz\``,
       '',
     ];
 
@@ -155,17 +155,17 @@ export async function GET() {
       `- **Upgrade Helper 0.2.8, v0.1.929 & Drained-Entry Renewal (#4592 / #4601 / #4607 / #4623 / #4716 / #4762):** Helper 0.2.8 pins worker v0.1.891 (latest \`releases.json\` v0.1.929); \`gpu-probe\` requires NVIDIA driver \`>= 580\` (CUDA 13.0 fails on 550.x). While \`upgrade-worker.sh\` bash preflight checks \`CC >= 8.0\` & \`>= 16,000 MiB\`, the official \`gpu-probe\` container itself uses only ~2.1 GiB VRAM and works on \`CC 7.5+\` / \`6 GB+\` GPUs via manual \`gpu-prover\` + drained entry (stop vLLM, remove \`/data/gpu-probe-entry-released\`, set \`GPU_PROBE_SHADOW_ENTRY_WAIT_MS=1500000\`, restart worker until \`acceptedAt\` updates, then restore \`300000\` + vLLM). Clear stale channels/fences before upgrading to \`v0.1.929\` (#4762). At live ~${(oracle.chain.avgBlockTimeMs / 1000).toFixed(2)}s/blk a 604,800-block lease lasts ~${((604800 * (oracle.chain.avgBlockTimeMs / 1000)) / 86400).toFixed(1)} days (auto-renewal opens in the final 86,400 blocks).`,
       '',
       '## Machine-Native Endpoints',
-      '- JSON Oracle: `GET https://flop-miner-doctor.vercel.app/api/v1/oracle`',
-      '- Live Incidents Feed: `GET https://flop-miner-doctor.vercel.app/api/v1/incidents`',
-      '- Validator Diagnostics: `GET https://flop-miner-doctor.vercel.app/api/v1/validator/<SS58>`',
-      '- Live Tip Oracle: `GET https://flop-miner-doctor.vercel.app/api/v1/tips?blocks=8`',
-      '- Smart Miner Picker: `GET https://flop-miner-doctor.vercel.app/api/v1/pick?model=14b&maxFlop=2.5`',
-      '- Broker Indexer: `GET https://flop-miner-doctor.vercel.app/api/session-offers`',
-      '- Realized Settlements: `GET https://flop-miner-doctor.vercel.app/api/v1/settlements?blocks=10`',
-      '- Multi-RPC & Archive Health: `GET https://flop-miner-doctor.vercel.app/api/v1/rpc-health`',
-      '- Unified 3-Role Wallet: `GET https://flop-miner-doctor.vercel.app/api/v1/wallet/<SS58>`',
-      '- Remote HTTP MCP (13 tools): `POST https://flop-miner-doctor.vercel.app/mcp`',
-      '- OpenAPI 3.1 Spec: `GET https://flop-miner-doctor.vercel.app/openapi.json`'
+      '- JSON Oracle: `GET https://flopdoctor.xyz/api/v1/oracle`',
+      '- Live Incidents Feed: `GET https://flopdoctor.xyz/api/v1/incidents`',
+      '- Validator Diagnostics: `GET https://flopdoctor.xyz/api/v1/validator/<SS58>`',
+      '- Live Tip Oracle: `GET https://flopdoctor.xyz/api/v1/tips?blocks=8`',
+      '- Smart Miner Picker: `GET https://flopdoctor.xyz/api/v1/pick?model=14b&maxFlop=2.5`',
+      '- Broker Indexer: `GET https://flopdoctor.xyz/api/session-offers`',
+      '- Realized Settlements: `GET https://flopdoctor.xyz/api/v1/settlements?blocks=10`',
+      '- Multi-RPC & Archive Health: `GET https://flopdoctor.xyz/api/v1/rpc-health`',
+      '- Unified 3-Role Wallet: `GET https://flopdoctor.xyz/api/v1/wallet/<SS58>`',
+      '- Remote HTTP MCP (13 tools): `POST https://flopdoctor.xyz/mcp`',
+      '- OpenAPI 3.1 Spec: `GET https://flopdoctor.xyz/openapi.json`'
     );
 
     return new NextResponse(lines.join('\n') + '\n', {

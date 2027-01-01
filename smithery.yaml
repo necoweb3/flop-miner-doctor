@@ -5,8 +5,8 @@ startCommand:
     properties:
       apiBase:
         type: string
-        default: "https://flop-miner-doctor.vercel.app"
-        description: "Optional custom flop-miner-doctor API base URL"
+        default: "https://flopdoctor.xyz"
+        description: "Optional custom FLOP Doctor API base URL"
   commandFunction: |-
     (config) => ({
       command: "node",

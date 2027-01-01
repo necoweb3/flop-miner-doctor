@@ -343,8 +343,8 @@ export function DiagnosticConsole() {
               <span className="brand-badge">
                 <LogoMark />
               </span>
-              <span className="brand-name">flop-miner-doctor</span>
-              <span className="brand-tag mono">v3.6</span>
+              <span className="brand-name">FLOP Doctor</span>
+              <span className="brand-tag mono">v3.7</span>
             </a>
 
             <div className="header-meta">
@@ -614,7 +614,11 @@ export function DiagnosticConsole() {
 
         <footer className="footer">
           <div className="footer-left">
-            <span className="mono">flop-miner-doctor v3.6.0</span>
+            <span className="mono">FLOP Doctor v3.7.0</span>
+            <span className="sep">·</span>
+            <a href="https://flopdoctor.xyz" className="mono">
+              flopdoctor.xyz
+            </a>
             <span className="sep">·</span>
             <span>Independent MIT tool · 100% neutral routing</span>
             <span className="sep">·</span>

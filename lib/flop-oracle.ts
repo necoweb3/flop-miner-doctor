@@ -23,7 +23,7 @@ import {
   type NetworkBlockRewardsSummary,
 } from './flop-rpc';
 
-export const SERVICE_VERSION = '3.6.0';
+export const SERVICE_VERSION = '3.7.0';
 export const FLOP_TESTNET_GENESIS =
   '0x918abd58fb16306b30ef3886514cfaebffecb4de43e82b6f8ec4795c43cfd800';
 export const EPOCH_PRICE_PER_GFLOP_FLOP = 2e-8;
@@ -1013,7 +1013,7 @@ async function scanLiveTipOracleWithApi(
     totalOpens > 0 ? Number(((forceOpenCount / totalOpens) * 100).toFixed(1)) : 0;
   const forceOpenStormWarning =
     forceOpenCount >= 3 && forceOpenSharePct >= 15
-      ? `forceOpen storm detected (${forceOpenCount}/${totalOpens} = ${forceOpenSharePct}% of channel opens). Official mailbox.testnet.flop.network may be returning HTTP 503 Reader capacity exhausted on ?lease=1 (#4710), causing @flop-labs/sdk@0.19.1 to fall back to forceOpen. Set FLOP_INDEXER_URL=https://flop-miner-doctor.vercel.app for healthy 5-source ?lease=1 offers.`
+      ? `forceOpen storm detected (${forceOpenCount}/${totalOpens} = ${forceOpenSharePct}% of channel opens). Official mailbox.testnet.flop.network may be returning HTTP 503 Reader capacity exhausted on ?lease=1 (#4710), causing @flop-labs/sdk@0.19.1 to fall back to forceOpen. Set FLOP_INDEXER_URL=https://flopdoctor.xyz for healthy 5-source ?lease=1 offers.`
       : null;
 
   const mempool = await withTimeout(fetchMempoolRadar(api), 3_500, mempoolRadarCache?.data ?? null);
@@ -1466,13 +1466,13 @@ export async function fetchNetworkOracle(): Promise<NetworkOracleReport> {
 
     const data: NetworkOracleReport = {
       service: {
-        name: 'flop-miner-doctor',
+        name: 'FLOP Doctor',
         version: SERVICE_VERSION,
         mode: 'read-only-oracle-and-router',
-        docs: 'https://flop-miner-doctor.vercel.app/llms.txt',
-        openapi: 'https://flop-miner-doctor.vercel.app/openapi.json',
-        indexerUrl: 'https://flop-miner-doctor.vercel.app',
-        mcpHttpUrl: 'https://flop-miner-doctor.vercel.app/mcp',
+        docs: 'https://flopdoctor.xyz/llms.txt',
+        openapi: 'https://flopdoctor.xyz/openapi.json',
+        indexerUrl: 'https://flopdoctor.xyz',
+        mcpHttpUrl: 'https://flopdoctor.xyz/mcp',
       },
       checkedAt: new Date().toISOString(),
       chain: {
@@ -2065,8 +2065,8 @@ export async function pickBestMiners(params: {
 
       const modelDisplay = r.model_slug || r.offer.modelHash.slice(0, 14);
       const bareOrigin = r.endpoint!.replace(/\/+$/, '');
-      const cliCommand = `FLOP_INDEXER_URL=https://flop-miner-doctor.vercel.app flop session run --miner ${r.offer.miner} --model "${modelDisplay}" --max-flop ${escrow.toFixed(2)}`;
-      const brokerAdmitCommand = `FLOP_INDEXER_URL=https://flop-miner-doctor.vercel.app GATEWAY_BROKER_MAX_OPENING_ESCROW_FLOP=${Math.min(10, Math.max(escrow, 1)).toFixed(2)} GATEWAY_BROKER_MAX_EXPOSURE_FLOP=${Math.min(100, Math.max(escrow * 5, 10)).toFixed(2)} node static-miner.mjs admit "${modelDisplay}" ${r.offer.miner} ${bareOrigin}`;
+      const cliCommand = `FLOP_INDEXER_URL=https://flopdoctor.xyz flop session run --miner ${r.offer.miner} --model "${modelDisplay}" --max-flop ${escrow.toFixed(2)}`;
+      const brokerAdmitCommand = `FLOP_INDEXER_URL=https://flopdoctor.xyz GATEWAY_BROKER_MAX_OPENING_ESCROW_FLOP=${Math.min(10, Math.max(escrow, 1)).toFixed(2)} GATEWAY_BROKER_MAX_EXPOSURE_FLOP=${Math.min(100, Math.max(escrow * 5, 10)).toFixed(2)} node static-miner.mjs admit "${modelDisplay}" ${r.offer.miner} ${bareOrigin}`;
       const directOfferCurl = `curl -sS -X POST "${bareOrigin}/session/offer" -H "content-type: application/json" -d "{}"`;
 
       return {
@@ -2153,7 +2153,7 @@ export async function pickBestMiners(params: {
       limit,
     },
     sdkEnv: {
-      FLOP_INDEXER_URL: 'https://flop-miner-doctor.vercel.app',
+      FLOP_INDEXER_URL: 'https://flopdoctor.xyz',
     },
     protocolReminders: {
       decision1: 'Unused escrow is NEVER refunded on cooperative settle (85% miner, 14% validator, 1% audit). Never over-escrow.',
@@ -2628,9 +2628,9 @@ export async function fetchUnifiedWallet(
       agentSummary,
       validatorSummary,
       links: {
-        minerDoctorUrl: `https://flop-miner-doctor.vercel.app/?miner=${address}`,
-        agentRescueUrl: `https://flop-miner-doctor.vercel.app/?tab=agent&agent=${address}`,
-        validatorDoctorUrl: `https://flop-miner-doctor.vercel.app/?tab=validator&validator=${address}`,
+        minerDoctorUrl: `https://flopdoctor.xyz/?miner=${address}`,
+        agentRescueUrl: `https://flopdoctor.xyz/?tab=agent&agent=${address}`,
+        validatorDoctorUrl: `https://flopdoctor.xyz/?tab=validator&validator=${address}`,
       },
     };
     if (walletCache.size >= 200) {
@@ -2776,7 +2776,7 @@ export async function fetchNetworkIncidents(): Promise<NetworkIncidentsReport> {
         status: 'STORM',
         summary: `${forcePct}% of recent channel opens fell back to forceOpen (official mailbox may be returning HTTP 503 on ?lease=1, #4710).`,
         impact: 'forceOpen sessions suffer much higher timeout/fund-lock rates than profiled signed offers.',
-        action: 'Set FLOP_INDEXER_URL=https://flop-miner-doctor.vercel.app for 5-source ?lease=1 offers or request POST <miner>/session/offer directly.',
+        action: 'Set FLOP_INDEXER_URL=https://flopdoctor.xyz for 5-source ?lease=1 offers or request POST <miner>/session/offer directly.',
         issueRef: '#4710',
       });
     } else if (forceCount >= 3 && forcePct >= 15) {
@@ -2788,7 +2788,7 @@ export async function fetchNetworkIncidents(): Promise<NetworkIncidentsReport> {
         status: 'DEGRADED',
         summary: `${forcePct}% of recent opens used forceOpen rather than profiled signed offers (#4710).`,
         impact: 'Higher risk of unmatched sessions and locked escrow.',
-        action: 'Point FLOP_INDEXER_URL to https://flop-miner-doctor.vercel.app for multi-source leased offers.',
+        action: 'Point FLOP_INDEXER_URL to https://flopdoctor.xyz for multi-source leased offers.',
         issueRef: '#4710',
       });
     } else {

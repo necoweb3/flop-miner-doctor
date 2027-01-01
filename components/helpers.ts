@@ -101,7 +101,7 @@ export function buildMinerAiPrompt(r: MinerDiagnosticReport): string {
   const rb = r.upgradeRunbook;
   return [
     `Help me audit and safely fix my FLOP Network Testnet miner (${r.miner.address}).`,
-    `Live snapshot from flop-miner-doctor (block #${r.network.headBlock}, runtime ${r.network.specVersion}, gas ${r.network.feeMultiplier}x, verdict=${r.verdict}):`,
+    `Live snapshot from FLOP Doctor (https://flopdoctor.xyz · block #${r.network.headBlock}, runtime ${r.network.specVersion}, gas ${r.network.feeMultiplier}x, verdict=${r.verdict}):`,
     `- Calibration: ${
       r.miner.gpuProbe?.probed
         ? `gpu-probe-v${r.miner.gpuProbe.protocolVersion} (${r.miner.gpuProbe.measuredTflops} TFLOP/s, cap ${r.miner.gpuProbe.effectiveCapGnPerSec} G_n/s)`
@@ -137,7 +137,7 @@ export function buildAgentAiPrompt(a: AgentDiagnosticReport): string {
     .map((c) => `- [${c.status}] ${c.title}: ${c.value} (${c.remediation || c.detail})`);
   return [
     `Help me inspect and safely rescue my FLOP Network Testnet agent wallet (${a.agent.address}) without losing FLOP to recovery gas.`,
-    `Live snapshot from flop-miner-doctor (block #${a.network.headBlock}, runtime ${a.network.specVersion}, gas ${a.network.feeMultiplier}x, verdict=${a.verdict}):`,
+    `Live snapshot from FLOP Doctor (https://flopdoctor.xyz · block #${a.network.headBlock}, runtime ${a.network.specVersion}, gas ${a.network.feeMultiplier}x, verdict=${a.verdict}):`,
     `- Free Balance: ${a.agent.freeBalanceFlop} FLOP | Agent Vouchers: ${a.agent.agentVouchers}`,
     `- Open Gas Now: ~${a.network.estOpenFeeFlop} FLOP | Timeout Gas Now: ~${a.network.estTimeoutFeeFlop} FLOP`,
     `- Locked Escrow: ${a.agent.totalLockedEscrowFlop} FLOP (recoverable now: ${a.agent.recoverableEscrowFlop} FLOP, profitable now: ${a.agent.profitableNowCount})`,
@@ -177,7 +177,7 @@ export function buildValidatorAiPrompt(v: ValidatorDiagnosticReport): string {
     );
   return [
     `Help me audit and safely troubleshoot my FLOP Network Testnet validator (${v.validator.address}).`,
-    `Live on-chain snapshot from flop-miner-doctor (block #${v.network.headBlock}, finalized #${v.network.finalizedBlock}, session #${v.network.currentSession}, runtime ${v.network.specVersion}, verdict=${v.verdict}):`,
+    `Live on-chain snapshot from FLOP Doctor (https://flopdoctor.xyz · block #${v.network.headBlock}, finalized #${v.network.finalizedBlock}, session #${v.network.currentSession}, runtime ${v.network.specVersion}, verdict=${v.verdict}):`,
     `- Active Set: registered=${v.validator.registered}, inActiveValidators=${v.validator.inActiveValidators}, inSessionSet=${v.validator.inSessionSet}, disabled=${v.validator.sessionDisabled}`,
     `- Session Keys (BABE/AuthDisc/Aleph): ${v.validator.hasNextKeys ? 'ALL 3 SET' : 'MISSING'}`,
     `- Stake: ${v.validator.stake.totalFlop.toLocaleString('en-US')} FLOP total (self ${v.validator.stake.selfFlop.toLocaleString('en-US')}, sponsored ${v.validator.stake.sponsoredFlop.toLocaleString('en-US')}; min floor ${v.network.minimumValidatorStakeFlop.toLocaleString('en-US')} FLOP) | jailed=${v.validator.penalties.jailed}, blacklisted=${v.validator.penalties.blacklisted}, slashes=${v.validator.penalties.slashingEventCount}`,

@@ -1,7 +1,7 @@
 import { ImageResponse } from 'next/og';
 
 export const alt =
-  'flop-miner-doctor — FLOP Testnet Diagnostics, #4384 Burn Detector, Agent Rescue & GPU Probe';
+  'FLOP Doctor (flopdoctor.xyz) - FLOP Testnet Oracle, Incidents, Validator Audit, Agent Rescue & Miner Diagnostics';
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 
@@ -97,7 +97,7 @@ export default function OpenGraphImage() {
                   letterSpacing: '-0.03em',
                 }}
               >
-                flop-miner-doctor
+                FLOP Doctor
               </span>
               <span
                 style={{
@@ -109,7 +109,7 @@ export default function OpenGraphImage() {
                   backgroundColor: '#14141a',
                 }}
               >
-                v2.7
+                v3.7
               </span>
             </div>
           </div>
@@ -238,7 +238,7 @@ export default function OpenGraphImage() {
           }}
         >
           <span style={{ color: '#d4d4d8', fontWeight: 500 }}>
-            flop-miner-doctor.vercel.app
+            flopdoctor.xyz
           </span>
           <span>github.com/necoweb3/flop-miner-doctor · MIT Open Source</span>
         </div>

@@ -11,14 +11,14 @@ const CORS_HEADERS = {
 const OPENAPI_SPEC = {
   openapi: '3.1.0',
   info: {
-    title: 'flop-miner-doctor FLOP Testnet Oracle, Incidents, Validator, Live Tip & Mempool Oracle, Smart Router & Diagnostics API',
-    version: '3.6.0',
+    title: 'FLOP Doctor | FLOP Testnet Oracle, Incidents, Validator, Live Tip & Mempool Oracle, Smart Router & Diagnostics API',
+    version: '3.7.0',
     description:
       'Zero-auth, read-only, edge-cached FLOP Network Testnet machine-native infrastructure API (runtime 1014062) for AI agents, trading/farming bots, Testnet brokers, validators, CLI tools, and miner operators. Includes 1-call Network Oracle + Faucet Treasury Radar (#4739), Auto-Detected Live Incidents Feed (/api/v1/incidents), Read-Only Validator & DA Diagnostics (/api/v1/validator/{address}, #4717/#4743), zero-parse Markdown AI Briefing (/summary.md), Live Block Tip & Mempool Spam Radar (/api/v1/tips, #4621, linear priority tips), 5-source SDK 0.20.0 ?lease=1 FLOP_INDEXER_URL meta-aggregator (/api/session-offers with X-Flop-Offer-Lease #4624 + #4641 + Broker pagination + 30-block margin #4566), smart /api/v1/pick miner router with #4603 0-work answered-turn scoring & Decision #1 filters, live realized settlement tape (/api/v1/settlements), multi-RPC consensus & -40k block archive-state health (/api/v1/rpc-health, #4592), unified 3-role 3-pool voucher wallet lookup (/api/v1/wallet/{address}), remote Streamable HTTP MCP (13 tools, /mcp), and deep miner/agent diagnostics (#4752/#4728 fee-burn runway, real block-time lease/renewal ETA #4623, NVIDIA 580+ pre-check #4607, tip-inclusive agent rescue #4452).',
     license: { name: 'MIT', url: 'https://github.com/necoweb3/flop-miner-doctor/blob/main/LICENSE' },
     contact: { name: 'necoweb3', url: 'https://github.com/necoweb3/flop-miner-doctor' },
   },
-  servers: [{ url: 'https://flop-miner-doctor.vercel.app', description: 'Production Vercel Edge-Cached API' }],
+  servers: [{ url: 'https://flopdoctor.xyz', description: 'Production Cloudflare + Vercel Edge-Cached API' }],
   paths: {
     '/summary.md': {
       get: {

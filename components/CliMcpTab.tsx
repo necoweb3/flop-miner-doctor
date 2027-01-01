@@ -17,57 +17,57 @@ const SNIPPETS: Record<SnippetKey, { label: string; desc: string; code: string }
     desc: 'Paste these 3 lines into CLAUDE.md, .cursorrules, AGENTS.md, or OpenClaw so your AI checks live FLOP Testnet status automatically.',
     code: `# FLOP Network Testnet Rules (paste into CLAUDE.md, .cursorrules, or AGENTS.md)
 Before diagnosing any FLOP miner, agent, or validator, or before opening a session or choosing a tx tip:
-1. Read live Testnet status, incidents, and tips from https://flop-miner-doctor.vercel.app/summary.md (or connect Remote MCP: https://flop-miner-doctor.vercel.app/mcp).
+1. Read live Testnet status, incidents, and tips from https://flopdoctor.xyz/summary.md (or connect Remote MCP: https://flopdoctor.xyz/mcp).
 2. Query /api/v1/pick?model=14b&maxFlop=2.5 for vetted miners, /api/diagnose?miner=<SS58> for miners, /api/agent?agent=<SS58> for agents, and /api/v1/validator/<SS58> for validators.
-3. Never read or transmit private keys or mnemonics; flop-miner-doctor is 100% read-only.`,
+3. Never read or transmit private keys or mnemonics; FLOP Doctor (flopdoctor.xyz) is 100% read-only.`,
   },
   oracle: {
     label: 'Oracle & Incidents',
     desc: '1-call FLOP Network Oracle, Auto-Detected Incidents Feed, Validator Diagnostics, Live Tips, AI Briefing (/summary.md), and /pick router.',
     code: `# 1-call edge-cached Network Oracle (gas, live tips, mempool radar, faucet, 3-pool vouchers, archive RPC)
-curl -sS "https://flop-miner-doctor.vercel.app/api/v1/oracle" | jq .
+curl -sS "https://flopdoctor.xyz/api/v1/oracle" | jq .
 
 # Auto-detected live FLOP Testnet status & incidents feed (runtime, gas, faucet, mailbox, mempool, RPC)
-curl -sS "https://flop-miner-doctor.vercel.app/api/v1/incidents" | jq .
+curl -sS "https://flopdoctor.xyz/api/v1/incidents" | jq .
 
 # Read-only Validator & DA endpoint diagnostics (session set, keys, stake, producerCommittee #4717, DA #4743)
-curl -sS "https://flop-miner-doctor.vercel.app/api/v1/validator/5EeNSmuxwBppHkj3pibhkKNeDPuNem8GfpD16ZaBLVQM9FvN" | jq .
+curl -sS "https://flopdoctor.xyz/api/v1/validator/5EeNSmuxwBppHkj3pibhkKNeDPuNem8GfpD16ZaBLVQM9FvN" | jq .
 
 # Zero-parse AI Markdown Briefing (incidents, chain, live tips, mempool radar, archive RPC, top 5 picks)
-curl -sS "https://flop-miner-doctor.vercel.app/summary.md"
+curl -sS "https://flopdoctor.xyz/summary.md"
 
 # Big-Session <=15-turn router (<=1.5 FLOP, >=15 turns, >=10M effective G_n) + exclusive POST /session/offer
-curl -fsS "https://flop-miner-doctor.vercel.app/api/v1/pick?model=14b&bigSession=true&format=direct-offer"`,
+curl -fsS "https://flopdoctor.xyz/api/v1/pick?model=14b&bigSession=true&format=direct-offer"`,
   },
   indexer: {
     label: 'Broker & Indexer',
     desc: 'Drop-in FLOP_INDEXER_URL meta-aggregator (5 sources + 2,500+ directory, SDK 0.20.0 ?lease=1 anti-collision #4641, Broker 0.1.882 pagination).',
     code: `# Drop-in FLOP_INDEXER_URL for official flop CLI 0.15.1, @flop-labs/sdk@0.20.0 (runtime 1014062), and Broker 0.1.882
-export FLOP_INDEXER_URL=https://flop-miner-doctor.vercel.app
+export FLOP_INDEXER_URL=https://flopdoctor.xyz
 
 # SDK 0.20.0 ?lease=1 anti-collision pool (30s X-Flop-Offer-Lease + tied-escrow rotation #4641)
-curl -sS "https://flop-miner-doctor.vercel.app/api/session-offers?model=14b&maxEscrow=1.5&lease=1&limit=8" | jq '{pagination, meta}'
+curl -sS "https://flopdoctor.xyz/api/session-offers?model=14b&maxEscrow=1.5&lease=1&limit=8" | jq '{pagination, meta}'
 
 # Official Testnet Broker 0.1.882: 1-line static-miner.mjs admit command (<=10 FLOP, 30-block margin #4566)
-curl -fsS "https://flop-miner-doctor.vercel.app/api/v1/pick?model=14b&broker=true&format=broker-sh"
+curl -fsS "https://flopdoctor.xyz/api/v1/pick?model=14b&broker=true&format=broker-sh"
 
 # Stock @flop-labs/sdk@0.19.0 safety: skip utility.forceBatch settlers (#3583)
-curl -sS "https://flop-miner-doctor.vercel.app/api/v1/pick?model=14b&maxFlop=2.5&avoidBatchedSettle=true" | jq .recommended`,
+curl -sS "https://flopdoctor.xyz/api/v1/pick?model=14b&maxFlop=2.5&avoidBatchedSettle=true" | jq .recommended`,
   },
   mcp: {
     label: '13-Tool MCP & Skill',
     desc: 'Zero-install Remote Streamable HTTP MCP (/mcp), zero-dependency 13-tool stdio MCP (npx), or Agent Skill (skills.sh).',
     code: `# 1) Zero-install Remote Streamable HTTP MCP (Claude / Cursor / OpenClaw / remote agents):
-# Endpoint: https://flop-miner-doctor.vercel.app/mcp
-# Manifest: https://flop-miner-doctor.vercel.app/.well-known/mcp.json
-curl -sS -X POST "https://flop-miner-doctor.vercel.app/mcp" \\
+# Endpoint: https://flopdoctor.xyz/mcp
+# Manifest: https://flopdoctor.xyz/.well-known/mcp.json
+curl -sS -X POST "https://flopdoctor.xyz/mcp" \\
   -H "Content-Type: application/json" \\
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | jq '.result.tools[].name'
 
 # 2) Or add the local zero-dependency stdio MCP server via npx (~1.5s boot):
 {
   "mcpServers": {
-    "flop-miner-doctor": {
+    "flop-doctor": {
       "command": "npx",
       "args": ["-y", "-p", "flop-miner-doctor", "flop-miner-doctor-mcp"]
     }
@@ -78,9 +78,9 @@ curl -sS -X POST "https://flop-miner-doctor.vercel.app/mcp" \\
 npx skills add necoweb3/flop-miner-doctor`,
   },
   preflight: {
-    label: 'CLI v3.6 & Probe',
+    label: 'CLI v3.7 & Probe',
     desc: 'Zero-dependency Node.js 18+ CLI for incidents, validator audit, live tips, mempool radar, oracle, summary, picker, and GPU probe pre-flight.',
-    code: `# Instant CLI v3.6 query modes via npx (zero external dependencies)
+    code: `# Instant CLI v3.7 query modes via npx (zero external dependencies)
 npx -y flop-miner-doctor --summary
 npx -y flop-miner-doctor --incidents
 npx -y flop-miner-doctor --validator 5EeNSmuxwBppHkj3pibhkKNeDPuNem8GfpD16ZaBLVQM9FvN
