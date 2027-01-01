@@ -589,6 +589,32 @@ let flopscanStatsCache: { fetchedAt: number; data: FlopscanStatsSnapshot } | nul
 let voucherSuppliesCache: { fetchedAt: number; data: VoucherSuppliesSnapshot } | null = null;
 let oracleCache: { fetchedAt: number; data: NetworkOracleReport } | null = null;
 let incidentsCache: { fetchedAt: number; data: NetworkIncidentsReport } | null = null;
+let mailboxHealthCache: { fetchedAt: number; ok: boolean; status: number | null; error: string | null } | null = null;
+
+async function probeOfficialMailboxHealth(): Promise<{ ok: boolean; status: number | null; error: string | null }> {
+  if (mailboxHealthCache && Date.now() - mailboxHealthCache.fetchedAt < 45_000) {
+    return mailboxHealthCache;
+  }
+  try {
+    const r = await fetch('https://mailbox.testnet.flop.network/api/session-offers?limit=1', {
+      signal: AbortSignal.timeout(2_500),
+      headers: { accept: 'application/json' },
+    });
+    const txt = r.ok ? '' : (await r.text().catch(() => '')).slice(0, 120);
+    const res = { fetchedAt: Date.now(), ok: r.ok, status: r.status, error: r.ok ? null : txt || `HTTP ${r.status}` };
+    mailboxHealthCache = res;
+    return res;
+  } catch (err) {
+    const res = {
+      fetchedAt: Date.now(),
+      ok: false,
+      status: null,
+      error: err instanceof Error ? err.message : 'timeout',
+    };
+    mailboxHealthCache = res;
+    return res;
+  }
+}
 let tipOracleCache: { fetchedAt: number; blocks: number; data: LiveTipOracleReport } | null = null;
 let mempoolRadarCache: { fetchedAt: number; data: MempoolRadarSnapshot } | null = null;
 let modelCatalogCache: { fetchedAt: number; map: Map<string, ModelCatalogEntry> } | null = null;
@@ -2672,10 +2698,11 @@ export async function fetchNetworkIncidents(): Promise<NetworkIncidentsReport> {
       return incidentsCache.data;
     }
 
-    const [oracle, tips, rpc] = await Promise.all([
+    const [oracle, tips, rpc, mailboxProbe] = await Promise.all([
       fetchNetworkOracle(),
       fetchLiveTipOracle(8).catch(() => null),
       fetchRpcHealth().catch(() => null),
+      probeOfficialMailboxHealth(),
     ]);
 
     const incidents: NetworkIncidentItem[] = [];
@@ -2735,7 +2762,7 @@ export async function fetchNetworkIncidents(): Promise<NetworkIncidentsReport> {
       });
     }
 
-    // 3. Faucet treasury & queue health (#4739)
+    // 3. Faucet service connectivity, treasury & queue health (#4779 / #4739)
     const faucet = oracle.faucet;
     if (faucet) {
       const bal = faucet.walletBalanceFlop ?? null;
@@ -2744,7 +2771,26 @@ export async function fetchNetworkIncidents(): Promise<NetworkIncidentsReport> {
         faucet.agentQueueCapacity > 0
           ? Math.round((faucet.agentQueueWaiting / faucet.agentQueueCapacity) * 100)
           : 0;
-      if (bal !== null && bal < 15_000_000) {
+      const faucetStatusLow = String(faucet.status || '').toLowerCase();
+      const faucetDisconnected =
+        faucet.indexerReady === false ||
+        faucetStatusLow === 'unknown' ||
+        faucetStatusLow === 'disconnected' ||
+        faucetStatusLow === 'down' ||
+        faucetStatusLow === 'unavailable';
+      if (faucetDisconnected) {
+        incidents.push({
+          id: 'faucet_treasury',
+          severity: 'CRITICAL',
+          category: 'faucet',
+          title: `Testnet Faucet Disconnected (status=${faucet.status}, indexerReady=${String(faucet.indexerReady ?? false)})`,
+          status: 'DISCONNECTED',
+          summary: `faucet.flop.network reports status="${faucet.status}" and indexerReady=${String(faucet.indexerReady ?? false)} (signer/indexer disconnected; payouts stalled despite ${balM ? `${balM}M FLOP` : 'funded'} treasury, #4779).`,
+          impact: 'Agent faucet grants/refills and automatic miner sponsorships are temporarily unable to pay out until FLOP Labs reconnects the faucet service.',
+          action: 'Pause aggressive claim retries and monitor /api/v1/incidents for faucet recovery (#4779).',
+          issueRef: '#4779',
+        });
+      } else if (bal !== null && bal < 15_000_000) {
         incidents.push({
           id: 'faucet_treasury',
           severity: 'CRITICAL',
@@ -2785,10 +2831,25 @@ export async function fetchNetworkIncidents(): Promise<NetworkIncidentsReport> {
       }
     }
 
-    // 4. Mailbox / forceOpen storm health (#4710)
+    // 4. Official Mailbox live probe & forceOpen storm health (#4778 / #4710)
     const forcePct = tips?.openRouteTelemetry?.forceOpenSharePct ?? oracle.liveTips?.forceOpenSharePct ?? 0;
     const forceCount = tips?.openRouteTelemetry?.forceOpenCount ?? 0;
-    if (forceCount >= 3 && forcePct >= 25) {
+    if (!mailboxProbe.ok) {
+      const isReaderExhausted = /reader capacity exhausted/i.test(mailboxProbe.error || '');
+      incidents.push({
+        id: 'mailbox_open_route',
+        severity: 'CRITICAL',
+        category: 'mailbox',
+        title: isReaderExhausted
+          ? 'Official Mailbox HTTP 503: Reader Capacity Exhausted'
+          : `Official Mailbox Unreachable (${mailboxProbe.status ? `HTTP ${mailboxProbe.status}` : 'Timeout'})`,
+        status: 'OUTAGE',
+        summary: `mailbox.testnet.flop.network/api/session-offers returned ${mailboxProbe.status ? `HTTP ${mailboxProbe.status}` : 'timeout'}${mailboxProbe.error ? ` (${mailboxProbe.error})` : ''} (#4778 / #4710). forceOpen share is ${forcePct}%.`,
+        impact: 'Miners cannot publish/verify new standing offers on official mailbox (visibleOffers=0), and stock agents fail offer reads or fall back to forceOpen.',
+        action: 'Agents: set FLOP_INDEXER_URL=https://flopdoctor.xyz for live multi-source offers or request POST <miner>/session/offer directly. Miners: do not restart/reset state; wait for mailbox recovery (#4778).',
+        issueRef: '#4778',
+      });
+    } else if (forceCount >= 3 && forcePct >= 25) {
       incidents.push({
         id: 'mailbox_open_route',
         severity: 'CRITICAL',

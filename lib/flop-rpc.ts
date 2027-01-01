@@ -171,6 +171,8 @@ export interface TopPeriodMiner {
 
 export interface FaucetStatusSummary {
   status: string;
+  indexerReady?: boolean;
+  funded?: boolean | null;
   agentQueueWaiting: number;
   agentQueueCapacity: number;
   agentQueueAccepting: boolean;
@@ -239,6 +241,13 @@ export interface RecentSettleHealth {
   totalSettles: number;
   succeededSettles: number;
   failedSettles: number;
+  batchedSettles?: number;
+  dropCapacityCount?: number;
+  slotChurnPct?: number | null;
+  totalSettledGn?: number;
+  avgGnPerSettle?: number | null;
+  realizedGnPerHour?: number | null;
+  spanHours?: number | null;
   repeatedFailChannels: number;
   estBurnedFlop: number;
   suspect4384Loop: boolean;
@@ -745,6 +754,13 @@ function analyzeRecentSettles(
       totalSettles: 0,
       succeededSettles: 0,
       failedSettles: 0,
+      batchedSettles: 0,
+      dropCapacityCount: 0,
+      slotChurnPct: null,
+      totalSettledGn: 0,
+      avgGnPerSettle: null,
+      realizedGnPerHour: null,
+      spanHours: null,
       repeatedFailChannels: 0,
       estBurnedFlop: 0,
       suspect4384Loop: false,
@@ -753,24 +769,77 @@ function analyzeRecentSettles(
   let totalSettles = 0;
   let succeededSettles = 0;
   let failedSettles = 0;
+  let batchedSettles = 0;
+  let dropCapacityCount = 0;
+  let totalSettledGn = 0;
+  let minTs = Infinity;
+  let maxTs = 0;
   const failedByChannel = new Map<string, number>();
 
-  for (const tx of txRes.txs) {
-    if (tx?.section !== 'computeChannel') continue;
-    const method = String(tx?.method || '');
-    if (!/^settle/i.test(method)) continue;
+  const recordCall = (
+    section: string,
+    method: string,
+    args: any,
+    txSuccess: boolean,
+    isBatched: boolean
+  ) => {
+    if (section !== 'computeChannel') return;
+    if (method === 'dropCapacityReservation') {
+      dropCapacityCount += 1;
+      return;
+    }
+    if (!/^(settle|forceSettle)/i.test(method)) return;
     totalSettles += 1;
-    if (tx?.success === false) {
+    if (isBatched) batchedSettles += 1;
+    if (txSuccess === false) {
       failedSettles += 1;
       const chId =
-        Array.isArray(tx?.params) && typeof tx.params[0] === 'string'
-          ? tx.params[0].toLowerCase()
-          : '';
+        typeof args?.channel_id === 'string'
+          ? args.channel_id.toLowerCase()
+          : typeof args?.channelId === 'string'
+            ? args.channelId.toLowerCase()
+            : Array.isArray(args) && typeof args[0] === 'string'
+              ? args[0].toLowerCase()
+              : '';
       if (chId) {
         failedByChannel.set(chId, (failedByChannel.get(chId) ?? 0) + 1);
       }
     } else {
       succeededSettles += 1;
+      const rawGn = args?.aggregate_gn ?? args?.aggregateGn ?? (Array.isArray(args) ? args[2] : null);
+      if (rawGn != null) {
+        const gn = Number(String(rawGn).replace(/,/g, ''));
+        if (Number.isFinite(gn) && gn > 0) totalSettledGn += gn;
+      }
+    }
+  };
+
+  for (const tx of txRes.txs) {
+    const ts = Number(tx?.timestamp ?? 0);
+    if (Number.isFinite(ts) && ts > 0) {
+      if (ts < minTs) minTs = ts;
+      if (ts > maxTs) maxTs = ts;
+    }
+    const txSuccess = tx?.success !== false;
+    const sec = String(tx?.section || '');
+    const met = String(tx?.method || '');
+    if (sec === 'utility' && (met === 'forceBatch' || met === 'batch' || met === 'batchAll')) {
+      const calls = Array.isArray(tx?.params?.calls)
+        ? tx.params.calls
+        : Array.isArray(tx?.params?.[0])
+          ? tx.params[0]
+          : [];
+      for (const c of calls) {
+        recordCall(
+          String(c?.section || c?.pallet || ''),
+          String(c?.method || c?.call || ''),
+          c?.args ?? c?.params,
+          txSuccess,
+          true
+        );
+      }
+    } else {
+      recordCall(sec, met, tx?.params, txSuccess, false);
     }
   }
 
@@ -781,6 +850,21 @@ function analyzeRecentSettles(
 
   const estBurnedFlop = Number((failedSettles * feeMultiplier * 0.024).toFixed(2));
   const suspect4384Loop = repeatedFailChannels > 0 || failedSettles >= 3;
+  const spanHours =
+    maxTs > minTs && maxTs - minTs >= 60_000
+      ? Number(((maxTs - minTs) / 3_600_000).toFixed(2))
+      : null;
+  const avgGnPerSettle =
+    succeededSettles > 0 && totalSettledGn > 0
+      ? Math.round(totalSettledGn / succeededSettles)
+      : null;
+  const realizedGnPerHour =
+    spanHours !== null && spanHours >= 0.05 && totalSettledGn > 0
+      ? Math.round(totalSettledGn / spanHours)
+      : null;
+  const churnDenom = dropCapacityCount + succeededSettles;
+  const slotChurnPct =
+    churnDenom >= 4 ? Number(((dropCapacityCount / churnDenom) * 100).toFixed(1)) : null;
 
   return {
     indexerOk: true,
@@ -788,6 +872,13 @@ function analyzeRecentSettles(
     totalSettles,
     succeededSettles,
     failedSettles,
+    batchedSettles,
+    dropCapacityCount,
+    slotChurnPct,
+    totalSettledGn,
+    avgGnPerSettle,
+    realizedGnPerHour,
+    spanHours,
     repeatedFailChannels,
     estBurnedFlop,
     suspect4384Loop,
@@ -844,6 +935,11 @@ export async function fetchFaucetStatus(): Promise<FaucetStatusSummary | null> {
       const j = (await res.json()) as Record<string, any>;
       const data: FaucetStatusSummary = {
         status: String(j?.faucet?.status ?? 'unknown'),
+        indexerReady:
+          typeof j?.claimService?.indexerReady === 'boolean'
+            ? j.claimService.indexerReady
+            : undefined,
+        funded: typeof j?.faucet?.funded === 'boolean' ? j.faucet.funded : null,
         agentQueueWaiting: Number(j?.faucet?.agent?.queue?.waiting ?? 0),
         agentQueueCapacity: Number(j?.faucet?.agent?.queue?.capacity ?? 0),
         agentQueueAccepting: Boolean(j?.faucet?.agent?.queue?.accepting ?? false),
@@ -1858,7 +1954,7 @@ export async function diagnoseMiner(
     const [conn, upgradeRunbook, minerTxRes] = await Promise.all([
       connectApi(13_000),
       fetchUpgradeRunbook(),
-      fetchFlopscanTxs(address, 40),
+      fetchFlopscanTxs(address, 80),
     ]);
     const api = conn.api;
 
@@ -2323,13 +2419,43 @@ export async function diagnoseMiner(
             'Monitor for repeated reverts on the same channelId (#4384); ensure reservationRate * maxDuration comfortably exceeds multi-turn G_n.',
         });
       } else {
+        const gnHrTxt =
+          recentSettleHealth.realizedGnPerHour && recentSettleHealth.realizedGnPerHour > 0
+            ? ` · ${(recentSettleHealth.realizedGnPerHour / 1e6).toFixed(1)}M G_n/hr`
+            : '';
+        const dropTxt =
+          (recentSettleHealth.dropCapacityCount ?? 0) > 0
+            ? ` · ${recentSettleHealth.dropCapacityCount} drops`
+            : '';
+        const avgGnTxt =
+          recentSettleHealth.avgGnPerSettle && recentSettleHealth.avgGnPerSettle > 0
+            ? ` (avg ${(recentSettleHealth.avgGnPerSettle / 1e6).toFixed(1)}M G_n/settle${recentSettleHealth.spanHours ? ` over ${recentSettleHealth.spanHours}h` : ''})`
+            : '';
         checks.push({
           id: 'settle_burn',
           status: 'PASS',
-          title: 'Recent Settle Burn Detector',
+          title: 'Recent Settle Health & Realized G_n/hr',
           issueRef: '#4384',
-          value: `0 failed / ${recentSettleHealth.totalSettles} recent settles`,
-          detail: `Scanned last ${recentSettleHealth.scannedTxs} FLOPScan txs: zero reverted computeChannel.settle* extrinsics detected (no #4384 fee-burn loop).`,
+          value: `0 failed / ${recentSettleHealth.totalSettles} settles${gnHrTxt}${dropTxt}`,
+          detail: `Scanned last ${recentSettleHealth.scannedTxs} FLOPScan txs (incl. ${recentSettleHealth.batchedSettles ?? 0} utility.forceBatch settles): zero reverted settles detected${avgGnTxt}.`,
+        });
+      }
+
+      if (
+        (recentSettleHealth.dropCapacityCount ?? 0) >= 5 &&
+        (recentSettleHealth.slotChurnPct ?? 0) >= 50
+      ) {
+        const drops = recentSettleHealth.dropCapacityCount ?? 0;
+        const pct = recentSettleHealth.slotChurnPct ?? 0;
+        checks.push({
+          id: 'slot_churn',
+          status: 'WARN',
+          title: 'High Slot Churn (0-Work / order_too_long Drops)',
+          issueRef: '#3710',
+          value: `${drops} drops vs ${recentSettleHealth.succeededSettles} settles (${pct}% churn)`,
+          detail: `${pct}% of recent slot turnover ended in computeChannel.dropCapacityReservation instead of a paid settle${recentSettleHealth.spanHours ? ` over ${recentSettleHealth.spanHours}h` : ''}, burning ~${(drops * feeMultiplier * 0.013).toFixed(1)} FLOP in drop gas and throttling G_n/hr.`,
+          remediation:
+            'Check worker logs for order_too_long (raise max accepted window up to 14,400 blocks for whale orders), publication_unavailable (#3710 stale .da-publication* backlog), or misaligned door vs. signed-offer minEscrow & seat count.',
         });
       }
     }
