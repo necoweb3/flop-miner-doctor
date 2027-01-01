@@ -22,6 +22,12 @@ import {
   type FaucetStatusSummary,
   type NetworkBlockRewardsSummary,
 } from './flop-rpc';
+import {
+  buildSafeMinerCommands,
+  sanitizeModelLabel,
+  sanitizePublicMinerEndpoint,
+  sanitizeSs58Miner,
+} from './feed-sanitize';
 
 export const SERVICE_VERSION = '3.7.0';
 export const FLOP_TESTNET_GENESIS =
@@ -1633,15 +1639,16 @@ export async function fetchAggregatedSessionOffers(): Promise<AggregatedOffersRe
       for (const row of src.rows) {
         const off = row?.offer;
         const sig = typeof row?.minerSignature === 'string' ? row.minerSignature : '';
-        if (!off || typeof off.miner !== 'string' || !sig) continue;
-        const miner = off.miner.trim();
+        const miner = sanitizeSs58Miner(off?.miner);
+        if (!off || !miner || !sig) continue;
         const dir = dirMap.get(miner);
-        const endpointRaw =
+        const endpointCandidate =
           (typeof row.endpoint === 'string' && row.endpoint.trim()) ||
           (typeof row.venue === 'string' && row.venue.trim()) ||
           (typeof dir?.endpoint === 'string' && dir.endpoint.trim()) ||
           null;
-        const routable = Boolean(endpointRaw && /^https?:\/\//i.test(endpointRaw) && row.routable !== false);
+        const endpointRaw = sanitizePublicMinerEndpoint(endpointCandidate);
+        const routable = Boolean(endpointRaw && row.routable !== false);
         const minEscrowFlop = Number(formatPlancksFlop(String(off.minEscrow ?? '0')).toFixed(4));
         if (!Number.isFinite(minEscrowFlop) || minEscrowFlop <= 0) continue;
         const maxTurns = Number(off.maxTurns ?? 1);
@@ -1653,12 +1660,13 @@ export async function fetchAggregatedSessionOffers(): Promise<AggregatedOffersRe
 
         const mHash = String(off.modelHash ?? '').toLowerCase();
         const cat = catalog.get(mHash);
-        const modelSlug =
+        const rawModelLabel =
           cat?.modelName ||
           (typeof row.model_slug === 'string' && row.model_slug) ||
           (typeof row.model === 'string' && row.model) ||
           (typeof dir?.model === 'string' && dir.model) ||
           null;
+        const modelSlug = rawModelLabel ? sanitizeModelLabel(rawModelLabel, mHash) : null;
 
         const freeSlotsRaw =
           row.capacity_free_slots != null
@@ -2069,18 +2077,22 @@ export async function pickBestMiners(params: {
       const tier: PickedMinerCandidate['tier'] =
         escrow > 10 ? 'OVERPRICED' : score >= 75 ? 'TOP_PICK' : 'GOOD';
 
-      const modelDisplay = r.model_slug || r.offer.modelHash.slice(0, 14);
-      const bareOrigin = r.endpoint!.replace(/\/+$/, '');
-      const cliCommand = `FLOP_INDEXER_URL=https://flopdoctor.xyz flop session run --miner ${r.offer.miner} --model "${modelDisplay}" --max-flop ${escrow.toFixed(2)}`;
-      const brokerAdmitCommand = `FLOP_INDEXER_URL=https://flopdoctor.xyz GATEWAY_BROKER_MAX_OPENING_ESCROW_FLOP=${Math.min(10, Math.max(escrow, 1)).toFixed(2)} GATEWAY_BROKER_MAX_EXPOSURE_FLOP=${Math.min(100, Math.max(escrow * 5, 10)).toFixed(2)} node static-miner.mjs admit "${modelDisplay}" ${r.offer.miner} ${bareOrigin}`;
-      const directOfferCurl = `curl -sS -X POST "${bareOrigin}/session/offer" -H "content-type: application/json" -d "{}"`;
+      const safeCmds = buildSafeMinerCommands({
+        miner: r.offer.miner,
+        model: r.model_slug,
+        modelHash: r.offer.modelHash,
+        endpoint: r.endpoint,
+        escrowFlop: escrow,
+        indexerUrl: 'https://flopdoctor.xyz',
+      });
+      if (!safeCmds) return null;
 
       return {
         rank: 0,
-        miner: r.offer.miner,
-        model: modelDisplay,
+        miner: safeCmds.miner,
+        model: safeCmds.model,
         modelHash: r.offer.modelHash,
-        endpoint: bareOrigin,
+        endpoint: safeCmds.endpoint,
         source: r.source,
         minEscrowFlop: escrow,
         maxTurns: r.maxTurns,
@@ -2111,14 +2123,15 @@ export async function pickBestMiners(params: {
         reliability,
         score,
         tier,
-        cliCommand,
-        brokerAdmitCommand,
-        directOfferCurl,
+        cliCommand: safeCmds.cliCommand,
+        brokerAdmitCommand: safeCmds.brokerAdmitCommand,
+        directOfferCurl: safeCmds.directOfferCurl,
         signedOffer: r.offer,
         minerSignature: r.minerSignature,
       };
     })
-    .filter((item) => {
+    .filter((item): item is PickedMinerCandidate => {
+      if (!item) return false;
       if (skipTimeouts && item.reliability.status === 'TIMEOUT_RISK') {
         skippedTimeoutProneCount += 1;
         return false;
