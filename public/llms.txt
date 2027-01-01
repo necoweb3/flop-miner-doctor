@@ -1,10 +1,12 @@
-# flop-miner-doctor (v3.5.3)
+# flop-miner-doctor (v3.6.0)
 
-> Machine-native FLOP Network Testnet **Oracle (runtime 1014062)**, **Zero-Parse Markdown Briefing (`/summary.md`)**, **Live Block Tip & Mempool Spam Radar (`/api/v1/tips`, `#4621`, `#4401` linear priority tips)**, **Faucet Treasury Radar (`#4739`)**, **Miner Operating-Fee Break-Even & Runway (`#4752`, `#4728`)**, **Archive-State RPC Health (`/api/v1/rpc-health`, `#4592`)**, 5-source **`FLOP_INDEXER_URL`** meta-aggregator with **SDK `0.20.0` `?lease=1` (`X-Flop-Offer-Lease`, `#4624`, `#4641`)** + Broker `0.1.882` pagination + 30-block `#4566` margin, smart **`/api/v1/pick`** router with **`#4603` 0-work answered-turn scoring**, live **Realized Settlements** feed, **Remote Streamable HTTP (`/mcp`) + 11-tool stdio MCP server**, and zero-dependency Node.js 18+ CLI.
+> Machine-native FLOP Network Testnet **Oracle (runtime 1014062)**, **Auto-Detected Live Incidents Feed (`/api/v1/incidents`)**, **Validator & DA Diagnostics (`/api/v1/validator/<SS58>`, `#4717`, `#4743`)**, **Zero-Parse Markdown Briefing (`/summary.md`)**, **Live Block Tip & Mempool Spam Radar (`/api/v1/tips`, `#4621`, `#4401` linear priority tips)**, **Faucet Treasury Radar (`#4739`)**, **Miner Operating-Fee Break-Even & Runway (`#4752`, `#4728`)**, **Archive-State RPC Health (`/api/v1/rpc-health`, `#4592`)**, 5-source **`FLOP_INDEXER_URL`** meta-aggregator with **SDK `0.20.0` `?lease=1` (`X-Flop-Offer-Lease`, `#4624`, `#4641`)** + Broker `0.1.882` pagination + 30-block `#4566` margin, smart **`/api/v1/pick`** router with **`#4603` 0-work answered-turn scoring**, live **Realized Settlements** feed, **Remote Streamable HTTP (`/mcp`) + 13-tool stdio MCP server**, and zero-dependency Node.js 18+ CLI.
 
 ## Machine-Native Discovery URLs
 - Zero-Parse Markdown Live Briefing: `GET https://flop-miner-doctor.vercel.app/summary.md`
-- Remote Streamable HTTP MCP (zero install, 11 tools): `POST https://flop-miner-doctor.vercel.app/mcp`
+- Auto-Detected Live Incidents Feed: `GET https://flop-miner-doctor.vercel.app/api/v1/incidents`
+- Validator & DA Diagnostics: `GET https://flop-miner-doctor.vercel.app/api/v1/validator/<SS58>`
+- Remote Streamable HTTP MCP (zero install, 13 tools): `POST https://flop-miner-doctor.vercel.app/mcp`
 - MCP Discovery Manifest: https://flop-miner-doctor.vercel.app/.well-known/mcp.json
 - MCP Server Card: https://flop-miner-doctor.vercel.app/.well-known/mcp/server-card.json
 - OpenAPI 3.1 Spec: https://flop-miner-doctor.vercel.app/openapi.json
@@ -12,9 +14,9 @@
 - A2A Agent Card: https://flop-miner-doctor.vercel.app/.well-known/agent.json
 - Full AI Troubleshooting Index: https://flop-miner-doctor.vercel.app/llms-full.txt
 - Agent Skill (`npx skills add necoweb3/flop-miner-doctor`): https://raw.githubusercontent.com/necoweb3/flop-miner-doctor/main/skills/flop-miner-doctor/SKILL.md
-- Source, CLI & 11-Tool MCP Server: https://github.com/necoweb3/flop-miner-doctor
+- Source, CLI & 13-Tool MCP Server: https://github.com/necoweb3/flop-miner-doctor
 
-## Core Machine-Native v3.5 JSON & Markdown APIs (Zero Auth, CORS `*`, Edge-Cached)
+## Core Machine-Native v3.6 JSON & Markdown APIs (Zero Auth, CORS `*`, Edge-Cached)
 
 ### 0. Zero-Parse AI Markdown Briefing
 `GET https://flop-miner-doctor.vercel.app/summary.md`
@@ -48,18 +50,22 @@ Returns `{ data, pagination: { total, limit, offset, hasMore }, updatedAt, meta 
 `GET https://flop-miner-doctor.vercel.app/api/v1/settlements?blocks=10`
 Scans the last `3-14` finalized blocks directly via RPC (`system.events()`) to decode all `computeChannel.Settled` events (including multi-settle `utility.forceBatch` extrinsics): exact `escrowFlop`, `refundedFlop`, `batched`, `aggregateGn`, minted `agentVouchers`, `realizedVouchersPerFlop`, `overpaidBurn` whale flags, efficiency grades (`S/A/B/C/BURN`), and per-miner realized efficiency rollups.
 
-### 6. Multi-RPC & Archive-State Health (`#4592`) + Unified Wallet Inspector
+### 6. Multi-RPC & Archive-State Health (`#4592`), Validator Audit & Unified 3-Role Wallet
+- `GET https://flop-miner-doctor.vercel.app/api/v1/incidents` (auto-detected live status & incidents: runtime `1014062` SDK gate, gas burn `#4752`, faucet treasury `#4739`, mailbox forceOpen `#4710`, mempool `#4621`, RPC `#4592`)
+- `GET https://flop-miner-doctor.vercel.app/api/v1/validator/<SS58>` (active session set, BABE/AuthDisc/Aleph keys, stake vs. floor, jail/slashing, `producerCommittee` block production `#4717`, Aleph committee, and `daRegistry.endpoints` `#4743`)
 - `GET https://flop-miner-doctor.vercel.app/api/v1/rpc-health` (`fastestHttp`, `fastestWss`, `fastestArchiveWss`, 3x historical state probe at `head - 40,000` to detect pruned/intermittent replicas causing `4003 State already discarded` `#4592`)
-- `GET https://flop-miner-doctor.vercel.app/api/v1/wallet/<SS58>?fast=0` (FLOP balance, live share % across all 3 voucher pools, auto-detected miner/agent summaries)
+- `GET https://flop-miner-doctor.vercel.app/api/v1/wallet/<SS58>?fast=0` (FLOP balance, live share % across all 3 voucher pools, auto-detected Miner + Agent + Validator roles & summaries)
 
 ### 7. Deep Miner & Agent Diagnostics (v2.x Compatible)
 - `GET /api/diagnose?miner=<SS58>&endpoint=<OPTIONAL_HTTPS>`
 - `GET /api/agent?agent=<SS58>&channels=<OPTIONAL_0X_IDS>`
 - `GET /api/miners` | `GET /api/network` | `GET /api/upgrade`
 
-## Zero-Dependency CLI & 11-Tool MCP Server (Node.js 18+)
+## Zero-Dependency CLI & 13-Tool MCP Server (Node.js 18+)
 ```bash
 npx -y flop-miner-doctor --summary
+npx -y flop-miner-doctor --incidents
+npx -y flop-miner-doctor --validator <VALIDATOR_SS58>
 npx -y flop-miner-doctor --oracle
 npx -y flop-miner-doctor --tips --blocks 8
 npx -y flop-miner-doctor --pick --model 14b --max-flop 2.5
@@ -68,7 +74,7 @@ npx -y flop-miner-doctor --settlements
 npx -y flop-miner-doctor --rpc-health
 npx -y flop-miner-doctor --wallet <SS58>
 
-# 11-tool stdio MCP server (or connect remotely to https://flop-miner-doctor.vercel.app/mcp)
+# 13-tool stdio MCP server (or connect remotely to https://flop-miner-doctor.vercel.app/mcp)
 npx -y -p flop-miner-doctor flop-miner-doctor-mcp
 ```
 

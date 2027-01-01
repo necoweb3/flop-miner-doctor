@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   SERVICE_VERSION,
   fetchLiveTipOracle,
+  fetchNetworkIncidents,
   fetchNetworkOracle,
   fetchRecentSettlements,
   fetchRpcHealth,
@@ -11,6 +12,7 @@ import {
 import {
   diagnoseAgent,
   diagnoseMiner,
+  diagnoseValidator,
   fetchHealthyMiners,
   fetchNetworkSummary,
   fetchUpgradeRunbook,
@@ -160,6 +162,25 @@ const MCP_TOOLS = [
       'Fetch live official FLOP Testnet miner image versions from https://flop.network/releases.json and Runtime 1.14.58 gpu-probe-v1 cap-preservation rules.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
+  {
+    name: 'diagnose_flop_validator',
+    description:
+      'Run live read-only on-chain diagnostics for a FLOP Network Testnet validator SS58 address: active session set & disabled status, BABE/AuthorityDiscovery/Aleph session keys, total/self/delegated/sponsored stake vs. minimumValidatorStake floor, jail/blacklist/slashing history, 32-seat producerCommittee block production & ban state (#4717), Aleph finality committee, and daRegistry public DA endpoint (#4743).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        validator: { type: 'string', description: 'FLOP Testnet validator SS58 address (starts with 5...).' },
+      },
+      required: ['validator'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'get_flop_incidents',
+    description:
+      'Fetch auto-detected live FLOP Network Testnet status and active incidents derived directly from chain, tip, mempool, faucet, and RPC telemetry (runtime 1014062 SDK gate, high gas burn #4752, faucet treasury drain #4739, mailbox forceOpen storms #4710, mempool spam #4621, and RPC archive/skew health #4592).',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
 ];
 
 async function executeTool(name: string, args: Record<string, any> = {}) {
@@ -224,6 +245,17 @@ async function executeTool(name: string, args: Record<string, any> = {}) {
     }
     case 'get_flop_upgrade_runbook':
       return fetchUpgradeRunbook();
+    case 'diagnose_flop_validator': {
+      const validator = typeof args.validator === 'string' ? args.validator.trim() : '';
+      if (!validator) throw new Error('Parameter "validator" (SS58 address) is required.');
+      const report = await diagnoseValidator(validator);
+      return {
+        shareableUrl: `${API_BASE}/?tab=validator&validator=${encodeURIComponent(validator)}`,
+        ...report,
+      };
+    }
+    case 'get_flop_incidents':
+      return fetchNetworkIncidents();
     default:
       throw new Error(`Unknown tool: ${name}`);
   }

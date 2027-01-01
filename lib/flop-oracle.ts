@@ -23,7 +23,7 @@ import {
   type NetworkBlockRewardsSummary,
 } from './flop-rpc';
 
-export const SERVICE_VERSION = '3.5.3';
+export const SERVICE_VERSION = '3.6.0';
 export const FLOP_TESTNET_GENESIS =
   '0x918abd58fb16306b30ef3886514cfaebffecb4de43e82b6f8ec4795c43cfd800';
 export const EPOCH_PRICE_PER_GFLOP_FLOP = 2e-8;
@@ -508,6 +508,7 @@ export interface UnifiedWalletReport {
   roles: {
     isMiner: boolean;
     isProbedMiner: boolean;
+    isValidator: boolean;
     hasAgentVouchers: boolean;
     hasMinerVouchers: boolean;
     hasBlockRewardVouchers: boolean;
@@ -532,10 +533,44 @@ export interface UnifiedWalletReport {
     spendGateUnlocked: boolean | null;
     spendGateShortfallFlop: number | null;
   } | null;
+  validatorSummary: {
+    registered: boolean;
+    inSessionSet: boolean;
+    totalStakeFlop: number;
+    hasDaEndpoint: boolean;
+  } | null;
   links: {
     minerDoctorUrl: string;
     agentRescueUrl: string;
+    validatorDoctorUrl: string;
   };
+}
+
+export interface NetworkIncidentItem {
+  id: string;
+  severity: 'CRITICAL' | 'WARNING' | 'ADVISORY' | 'OK';
+  category: 'runtime' | 'gas' | 'faucet' | 'mailbox' | 'mempool' | 'rpc';
+  title: string;
+  status: string;
+  summary: string;
+  impact: string;
+  action: string;
+  issueRef: string | null;
+}
+
+export interface NetworkIncidentsReport {
+  checkedAt: string;
+  overallStatus: 'OPERATIONAL' | 'DEGRADED' | 'INCIDENT';
+  headline: string;
+  counts: { critical: number; warning: number; advisory: number; ok: number };
+  chain: {
+    headBlock: number;
+    finalizedHead: number | null;
+    specVersion: number;
+    feeMultiplier: number;
+    avgBlockTimeMs: number;
+  };
+  incidents: NetworkIncidentItem[];
 }
 
 // ── Lightweight in-memory server caches ──────────────────────────────────────
@@ -544,6 +579,7 @@ let rpcHealthCache: { fetchedAt: number; data: RpcHealthReport } | null = null;
 let flopscanStatsCache: { fetchedAt: number; data: FlopscanStatsSnapshot } | null = null;
 let voucherSuppliesCache: { fetchedAt: number; data: VoucherSuppliesSnapshot } | null = null;
 let oracleCache: { fetchedAt: number; data: NetworkOracleReport } | null = null;
+let incidentsCache: { fetchedAt: number; data: NetworkIncidentsReport } | null = null;
 let tipOracleCache: { fetchedAt: number; blocks: number; data: LiveTipOracleReport } | null = null;
 let mempoolRadarCache: { fetchedAt: number; data: MempoolRadarSnapshot } | null = null;
 let modelCatalogCache: { fetchedAt: number; map: Map<string, ModelCatalogEntry> } | null = null;
@@ -2421,7 +2457,20 @@ export async function fetchUnifiedWallet(
     const conn = await connectApi(10_000);
     const api = conn.api;
 
-    const [hdr, fmRaw, accRaw, aBalOpt, mBalOpt, brBalOpt, supplies, capOpt, probeOpt] = await Promise.all([
+    const [
+      hdr,
+      fmRaw,
+      accRaw,
+      aBalOpt,
+      mBalOpt,
+      brBalOpt,
+      supplies,
+      capOpt,
+      probeOpt,
+      valRecOpt,
+      sessValsRaw,
+      daEpOpt,
+    ] = await Promise.all([
       api.rpc.chain.getHeader(),
       api.query.transactionPayment.nextFeeMultiplier(),
       api.query.system.account(address),
@@ -2432,6 +2481,15 @@ export async function fetchUnifiedWallet(
       api.query.hwCalibration.benchmarkBurstCaps(address),
       api.query?.hwCalibration?.gpuProbeRecords
         ? api.query.hwCalibration.gpuProbeRecords(address).catch(() => null)
+        : Promise.resolve(null),
+      api.query?.validators?.validators
+        ? api.query.validators.validators(address).catch(() => null)
+        : Promise.resolve(null),
+      api.query?.session?.validators
+        ? api.query.session.validators().catch(() => null)
+        : Promise.resolve(null),
+      api.query?.daRegistry?.endpoints
+        ? api.query.daRegistry.endpoints(address).catch(() => null)
         : Promise.resolve(null),
     ]);
 
@@ -2461,6 +2519,32 @@ export async function fetchUnifiedWallet(
 
     const isMiner = Boolean((capOpt as any)?.isSome || mBal > 0 || brBal > 0);
     const isProbedMiner = Boolean(probeOpt && (probeOpt as any)?.isSome);
+    const valJson = (valRecOpt as any)?.isSome
+      ? ((valRecOpt as any).unwrap().toJSON() as Record<string, any>)
+      : valRecOpt && typeof (valRecOpt as any).toJSON === 'function' && (valRecOpt as any).toJSON() && typeof (valRecOpt as any).toJSON() === 'object'
+        ? ((valRecOpt as any).toJSON() as Record<string, any>)
+        : null;
+    const sessValList = Array.isArray((sessValsRaw as any)?.toJSON?.())
+      ? ((sessValsRaw as any).toJSON() as string[])
+      : [];
+    const inSessionSet = sessValList.includes(address);
+    const isValidator = Boolean(valJson || inSessionSet);
+    const daEpJson = (daEpOpt as any)?.isSome ? (daEpOpt as any).unwrap().toJSON() : (daEpOpt as any)?.toJSON?.() ?? null;
+    const hasDaEndpoint = typeof daEpJson === 'string' && daEpJson.length > 4;
+    let totalStakeFlop = 0;
+    if (valJson?.totalStake != null) {
+      try {
+        totalStakeFlop = Number(formatPlancksFlop(BigInt(String(valJson.totalStake))).toFixed(4));
+      } catch {}
+    }
+    const validatorSummary: UnifiedWalletReport['validatorSummary'] = isValidator
+      ? {
+          registered: Boolean(valJson),
+          inSessionSet,
+          totalStakeFlop,
+          hasDaEndpoint,
+        }
+      : null;
 
     let minerSummary: UnifiedWalletReport['minerSummary'] = null;
     let agentSummary: UnifiedWalletReport['agentSummary'] = null;
@@ -2468,7 +2552,7 @@ export async function fetchUnifiedWallet(
     if (includeDetails) {
       const [mDiag, aDiag] = await Promise.all([
         isMiner ? withTimeout(diagnoseMiner(address), 18_000, null) : Promise.resolve(null),
-        !isMiner || aBal > 0 ? withTimeout(diagnoseAgent(address), 18_000, null) : Promise.resolve(null),
+        (!isMiner && !isValidator) || aBal > 0 ? withTimeout(diagnoseAgent(address), 18_000, null) : Promise.resolve(null),
       ]);
 
       if (mDiag) {
@@ -2535,15 +2619,18 @@ export async function fetchUnifiedWallet(
       roles: {
         isMiner,
         isProbedMiner,
+        isValidator,
         hasAgentVouchers: aBal > 0,
         hasMinerVouchers: mBal > 0,
         hasBlockRewardVouchers: brBal > 0,
       },
       minerSummary,
       agentSummary,
+      validatorSummary,
       links: {
         minerDoctorUrl: `https://flop-miner-doctor.vercel.app/?miner=${address}`,
         agentRescueUrl: `https://flop-miner-doctor.vercel.app/?tab=agent&agent=${address}`,
+        validatorDoctorUrl: `https://flop-miner-doctor.vercel.app/?tab=validator&validator=${address}`,
       },
     };
     if (walletCache.size >= 200) {
@@ -2551,6 +2638,303 @@ export async function fetchUnifiedWallet(
       if (firstKey !== undefined) walletCache.delete(firstKey);
     }
     walletCache.set(wKey, { fetchedAt: Date.now(), data: report });
+    return report;
+  });
+}
+
+export async function fetchNetworkIncidents(): Promise<NetworkIncidentsReport> {
+  if (incidentsCache && Date.now() - incidentsCache.fetchedAt < 45_000) {
+    return incidentsCache.data;
+  }
+  return singleflight('networkIncidents', async () => {
+    if (incidentsCache && Date.now() - incidentsCache.fetchedAt < 45_000) {
+      return incidentsCache.data;
+    }
+
+    const [oracle, tips, rpc] = await Promise.all([
+      fetchNetworkOracle(),
+      fetchLiveTipOracle(8).catch(() => null),
+      fetchRpcHealth().catch(() => null),
+    ]);
+
+    const incidents: NetworkIncidentItem[] = [];
+
+    // 1. Runtime & SDK compatibility gate
+    if (oracle.chain.specVersion >= 1_014_062) {
+      incidents.push({
+        id: 'runtime_1014062_sdk',
+        severity: 'ADVISORY',
+        category: 'runtime',
+        title: `Runtime ${oracle.chain.specVersion} Active (SDK 0.20.0 Required)`,
+        status: 'ACTIVE_UPGRADE_GATE',
+        summary: `Chain is running specVersion ${oracle.chain.specVersion}. Linear priority-tip auctions are live (#4401 fixed), and older @flop-labs/sdk <= 0.19.x / CLI <= 0.15.0 throw RUNTIME_INCOMPATIBLE.`,
+        impact: 'Unupgraded agents fail to claim faucet or open channels; higher priority tips now directly speed up block inclusion.',
+        action: 'Upgrade agents to @flop-labs/sdk@0.20.0 and @flop-labs/cli@0.15.1. Check /api/v1/tips before signing.',
+        issueRef: '#4401',
+      });
+    }
+
+    // 2. Gas fee regime & operating burn (#4752 / #4707)
+    const feeMul = oracle.gas.feeMultiplier;
+    if (feeMul >= 90) {
+      incidents.push({
+        id: 'gas_fee_regime',
+        severity: 'WARNING',
+        category: 'gas',
+        title: `Sustained High Gas Multiplier (${feeMul}x)`,
+        status: 'CONGESTED',
+        summary: `nextFeeMultiplier is ${feeMul}x (open ~${oracle.gas.estOpenFeeFlop} FLOP, timeout ~${oracle.gas.estTimeoutFeeFlop} FLOP, settle ~${oracle.gas.estSettleFeeFlop} FLOP).`,
+        impact: 'Miners burn ~1.17 FLOP/turn on registerSessionEvidence (#4752); agents with low free FLOP risk refund deadlocks (#4707).',
+        action: 'Miners: audit feeEconomics runway via /api/diagnose. Agents: keep >= escrow + openFee + timeoutFee + 2*tip + 0.10 FLOP free.',
+        issueRef: '#4752',
+      });
+    } else if (feeMul >= 25) {
+      incidents.push({
+        id: 'gas_fee_regime',
+        severity: 'ADVISORY',
+        category: 'gas',
+        title: `Elevated Gas Multiplier (${feeMul}x)`,
+        status: 'ELEVATED',
+        summary: `nextFeeMultiplier is ${feeMul}x (open ~${oracle.gas.estOpenFeeFlop} FLOP, timeout ~${oracle.gas.estTimeoutFeeFlop} FLOP, recommended open tip +${oracle.gas.recommendedTipFlop} FLOP).`,
+        impact: 'Untipped transactions may land slowly or expire; multi-turn miner gas costs remain significant.',
+        action: `Attach live winning tips from /api/v1/tips (currently +${oracle.gas.recommendedTipFlop} FLOP for opens) and monitor fee runway.`,
+        issueRef: '#4752',
+      });
+    } else {
+      incidents.push({
+        id: 'gas_fee_regime',
+        severity: 'OK',
+        category: 'gas',
+        title: `Normal Gas Multiplier (${feeMul}x)`,
+        status: 'NORMAL',
+        summary: `Transaction fees are low (${feeMul}x, open ~${oracle.gas.estOpenFeeFlop} FLOP, timeout ~${oracle.gas.estTimeoutFeeFlop} FLOP).`,
+        impact: 'Faucet rescue timeouts and standard channel opens are cheap.',
+        action: 'Good window to reclaim any older expired agent channels.',
+        issueRef: null,
+      });
+    }
+
+    // 3. Faucet treasury & queue health (#4739)
+    const faucet = oracle.faucet;
+    if (faucet) {
+      const bal = faucet.walletBalanceFlop ?? null;
+      const balM = bal !== null ? (bal / 1e6).toFixed(2) : null;
+      const queuePct =
+        faucet.agentQueueCapacity > 0
+          ? Math.round((faucet.agentQueueWaiting / faucet.agentQueueCapacity) * 100)
+          : 0;
+      if (bal !== null && bal < 15_000_000) {
+        incidents.push({
+          id: 'faucet_treasury',
+          severity: 'CRITICAL',
+          category: 'faucet',
+          title: `Faucet Treasury Critically Low (${balM}M FLOP)`,
+          status: 'DRAINING_CRITICAL',
+          summary: `Faucet wallet holds ${balM}M FLOP (queue ${faucet.agentQueueWaiting}/${faucet.agentQueueCapacity}, accepting=${faucet.agentQueueAccepting}).`,
+          impact: 'Faucet claims can stall once treasury drains until FLOP Labs tops up the treasury wallet (#4739).',
+          action: 'Claim needed operating FLOP promptly and avoid burning balance on unvetted or expired sessions.',
+          issueRef: '#4739',
+        });
+      } else if ((bal !== null && bal < 35_000_000) || !faucet.agentQueueAccepting || queuePct >= 90) {
+        incidents.push({
+          id: 'faucet_treasury',
+          severity: 'WARNING',
+          category: 'faucet',
+          title: !faucet.agentQueueAccepting || queuePct >= 90
+            ? `Faucet Queue Saturated (${faucet.agentQueueWaiting}/${faucet.agentQueueCapacity})`
+            : `Faucet Treasury Below 35M FLOP (${balM}M FLOP)`,
+          status: !faucet.agentQueueAccepting ? 'QUEUE_PAUSED' : 'DEGRADED',
+          summary: `Faucet status=${faucet.status}, queue=${faucet.agentQueueWaiting}/${faucet.agentQueueCapacity} (${queuePct}%)${balM ? `, treasury=${balM}M FLOP` : ''}.`,
+          impact: 'Agent grant and refill requests may hit capacity-full retries.',
+          action: 'Retry with SDK 0.20.0 backoff and verify >= 0.425 FLOP post-grant minerPaid spend gate.',
+          issueRef: '#4739',
+        });
+      } else {
+        incidents.push({
+          id: 'faucet_treasury',
+          severity: 'OK',
+          category: 'faucet',
+          title: `Faucet Funded & Accepting${balM ? ` (${balM}M FLOP)` : ''}`,
+          status: 'OPERATIONAL',
+          summary: `Queue ${faucet.agentQueueWaiting}/${faucet.agentQueueCapacity} (${queuePct}%), refill ${faucet.agentRefillFlop} FLOP, sponsor free positions ${faucet.minerSponsorFreePositions}.`,
+          impact: 'Normal agent claiming and miner sponsorship capacity available.',
+          action: 'Ensure a fresh >= 0.52 FLOP channel is opened after your last grant to clear the 0.425 FLOP spend gate.',
+          issueRef: null,
+        });
+      }
+    }
+
+    // 4. Mailbox / forceOpen storm health (#4710)
+    const forcePct = tips?.openRouteTelemetry?.forceOpenSharePct ?? oracle.liveTips?.forceOpenSharePct ?? 0;
+    const forceCount = tips?.openRouteTelemetry?.forceOpenCount ?? 0;
+    if (forceCount >= 3 && forcePct >= 25) {
+      incidents.push({
+        id: 'mailbox_open_route',
+        severity: 'CRITICAL',
+        category: 'mailbox',
+        title: `Mailbox forceOpen Storm (${forcePct}% of Opens)`,
+        status: 'STORM',
+        summary: `${forcePct}% of recent channel opens fell back to forceOpen (official mailbox may be returning HTTP 503 on ?lease=1, #4710).`,
+        impact: 'forceOpen sessions suffer much higher timeout/fund-lock rates than profiled signed offers.',
+        action: 'Set FLOP_INDEXER_URL=https://flop-miner-doctor.vercel.app for 5-source ?lease=1 offers or request POST <miner>/session/offer directly.',
+        issueRef: '#4710',
+      });
+    } else if (forceCount >= 3 && forcePct >= 15) {
+      incidents.push({
+        id: 'mailbox_open_route',
+        severity: 'WARNING',
+        category: 'mailbox',
+        title: `Elevated forceOpen Fallbacks (${forcePct}% of Opens)`,
+        status: 'DEGRADED',
+        summary: `${forcePct}% of recent opens used forceOpen rather than profiled signed offers (#4710).`,
+        impact: 'Higher risk of unmatched sessions and locked escrow.',
+        action: 'Point FLOP_INDEXER_URL to https://flop-miner-doctor.vercel.app for multi-source leased offers.',
+        issueRef: '#4710',
+      });
+    } else {
+      incidents.push({
+        id: 'mailbox_open_route',
+        severity: 'OK',
+        category: 'mailbox',
+        title: `Profiled Channel Opens Healthy (${forcePct}% forceOpen)`,
+        status: 'OPERATIONAL',
+        summary: `Most channel opens are landing via profiled signed offers rather than forceOpen fallbacks.`,
+        impact: 'Normal session-open routing across indexers.',
+        action: 'Continue using ?lease=1 offers with >30-block expiry margin (#4566 / #4641).',
+        issueRef: null,
+      });
+    }
+
+    // 5. Mempool spam / congestion radar (#4621)
+    const mempool = tips?.mempool ?? oracle.mempool ?? null;
+    if (mempool) {
+      if (mempool.status === 'SPAM_FLOOD') {
+        incidents.push({
+          id: 'mempool_health',
+          severity: 'CRITICAL',
+          category: 'mempool',
+          title: `Mempool Spam Flood (${mempool.pendingCount.toLocaleString('en-US')} Pending)`,
+          status: 'SPAM_FLOOD',
+          summary: `${mempool.pendingCount.toLocaleString('en-US')} pending extrinsics (${mempool.transferSharePct}% balances transfers, ${mempool.zeroNonceSharePct}% nonce-0, #4621).`,
+          impact: 'Low-tip and untipped transactions are displaced or dropped; faucet disbursements slow down.',
+          action: 'Use short mortal era (12-16 blks opens, 32 blks timeouts) and pay at least the /api/v1/tips floor.',
+          issueRef: '#4621',
+        });
+      } else if (mempool.status === 'CONGESTED') {
+        incidents.push({
+          id: 'mempool_health',
+          severity: 'WARNING',
+          category: 'mempool',
+          title: `Mempool Congested (${mempool.pendingCount.toLocaleString('en-US')} Pending)`,
+          status: 'CONGESTED',
+          summary: `${mempool.pendingCount.toLocaleString('en-US')} pending txs (${mempool.openChannelSharePct}% opens, ${mempool.timeoutSharePct}% timeouts, ${mempool.transferSharePct}% transfers).`,
+          impact: 'Inclusion takes longer without a competitive priority tip.',
+          action: 'Use /api/v1/tips recommended call tips and verify on-chain until death+2.',
+          issueRef: '#4621',
+        });
+      } else if (mempool.status === 'ELEVATED') {
+        incidents.push({
+          id: 'mempool_health',
+          severity: 'ADVISORY',
+          category: 'mempool',
+          title: `Mempool Activity Elevated (${mempool.pendingCount.toLocaleString('en-US')} Pending)`,
+          status: 'ELEVATED',
+          summary: `${mempool.pendingCount.toLocaleString('en-US')} pending extrinsics in queue (${mempool.transferSharePct}% transfers, ${mempool.openChannelSharePct}% opens).`,
+          impact: 'Mild queueing under burst traffic.',
+          action: 'Check /api/v1/tips for live inclusion floor.',
+          issueRef: null,
+        });
+      } else {
+        incidents.push({
+          id: 'mempool_health',
+          severity: 'OK',
+          category: 'mempool',
+          title: `Mempool Clear (${mempool.pendingCount.toLocaleString('en-US')} Pending)`,
+          status: 'NORMAL',
+          summary: `Pending queue is light (${mempool.pendingCount.toLocaleString('en-US')} txs via ${mempool.rpcUsed}).`,
+          impact: 'Normal transaction propagation and block inclusion.',
+          action: 'Standard signing parameters apply.',
+          issueRef: null,
+        });
+      }
+    }
+
+    // 6. Multi-RPC consensus & archive state (#4592)
+    if (rpc) {
+      if (rpc.consensusStatus === 'DEGRADED' || !rpc.fastestArchiveWss) {
+        incidents.push({
+          id: 'rpc_archive_consensus',
+          severity: 'WARNING',
+          category: 'rpc',
+          title: `RPC Consensus / Archive Health Degraded (${rpc.consensusStatus})`,
+          status: 'DEGRADED',
+          summary: `Consensus=${rpc.consensusStatus}, maxHeadSkew=${rpc.maxHeadSkewBlocks} blks, archiveWss=${rpc.fastestArchiveWss ?? 'none'} (#4592).`,
+          impact: 'Historical state reads or RPC failovers may hit 4003 State already discarded or timeouts.',
+          action: `Prefer fastest healthy endpoint (${rpc.fastestWss}) and check /api/v1/rpc-health before long historical queries.`,
+          issueRef: '#4592',
+        });
+      } else if (rpc.consensusStatus === 'DIVERGED') {
+        incidents.push({
+          id: 'rpc_archive_consensus',
+          severity: 'WARNING',
+          category: 'rpc',
+          title: `RPC Head Skew Detected (${rpc.maxHeadSkewBlocks} Blocks)`,
+          status: 'DIVERGED',
+          summary: `Public RPC heads diverge by ${rpc.maxHeadSkewBlocks} blocks; fastest=${rpc.fastestWss}, archive=${rpc.fastestArchiveWss}.`,
+          impact: 'Signing against a lagging RPC can trigger BadProof / Stale nonce or premature mortal-era expiry.',
+          action: `Pin RPC to ${rpc.fastestWss} (or ${rpc.fastestArchiveWss} for archive reads).`,
+          issueRef: '#4519',
+        });
+      } else {
+        incidents.push({
+          id: 'rpc_archive_consensus',
+          severity: 'OK',
+          category: 'rpc',
+          title: `Multi-RPC Synced & Archive Verified`,
+          status: 'SYNCED',
+          summary: `Public RPCs synced within ${rpc.maxHeadSkewBlocks} blk(s); fastest=${rpc.fastestWss}, archive(-40k)=${rpc.fastestArchiveWss}.`,
+          impact: 'Healthy real-time and historical state access.',
+          action: `Use ${rpc.fastestWss} for live txs and ${rpc.fastestArchiveWss} for historical queries.`,
+          issueRef: null,
+        });
+      }
+    }
+
+    const counts = {
+      critical: incidents.filter((i) => i.severity === 'CRITICAL').length,
+      warning: incidents.filter((i) => i.severity === 'WARNING').length,
+      advisory: incidents.filter((i) => i.severity === 'ADVISORY').length,
+      ok: incidents.filter((i) => i.severity === 'OK').length,
+    };
+    const overallStatus: NetworkIncidentsReport['overallStatus'] =
+      counts.critical > 0 ? 'INCIDENT' : counts.warning > 0 ? 'DEGRADED' : 'OPERATIONAL';
+
+    const urgentItems = incidents.filter((i) => i.severity === 'CRITICAL' || i.severity === 'WARNING');
+    const headline =
+      urgentItems.length > 0
+        ? urgentItems.map((i) => i.title).join(' | ')
+        : counts.advisory > 0
+          ? incidents
+              .filter((i) => i.severity === 'ADVISORY')
+              .map((i) => i.title)
+              .join(' | ')
+          : 'All monitored FLOP Testnet subsystems operational';
+
+    const report: NetworkIncidentsReport = {
+      checkedAt: new Date().toISOString(),
+      overallStatus,
+      headline,
+      counts,
+      chain: {
+        headBlock: oracle.chain.head,
+        finalizedHead: oracle.chain.finalizedHead,
+        specVersion: oracle.chain.specVersion,
+        feeMultiplier: oracle.gas.feeMultiplier,
+        avgBlockTimeMs: oracle.chain.avgBlockTimeMs,
+      },
+      incidents,
+    };
+    incidentsCache = { fetchedAt: Date.now(), data: report };
     return report;
   });
 }

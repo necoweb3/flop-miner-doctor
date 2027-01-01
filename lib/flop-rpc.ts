@@ -422,6 +422,86 @@ export interface MinerDiagnosticReport {
   checks: DiagnosticCheck[];
 }
 
+export interface ValidatorDiagnosticReport {
+  checkedAt: string;
+  verdict: 'HEALTHY' | 'DEGRADED' | 'CRITICAL';
+  summary: { pass: number; warn: number; fail: number };
+  network: {
+    headBlock: number;
+    finalizedBlock: number;
+    finalityLagBlocks: number;
+    specVersion: number;
+    feeMultiplier: number;
+    currentSession: number;
+    currentEpoch: number | null;
+    activeSessionValidatorCount: number;
+    activeValidatorRegistryCount: number;
+    minimumValidatorStakeFlop: number;
+    producerSeats: number;
+    sessionBlocks: number;
+    minProductionPct: number;
+    banSessions: number;
+    alephCommitteeSize: number;
+    daTotalBlobs: number;
+    daReplicationFactor: number;
+    daCustodyEnrollment: boolean;
+  };
+  validator: {
+    address: string;
+    freeBalanceFlop: number;
+    reservedBalanceFlop: number;
+    registered: boolean;
+    inActiveValidators: boolean;
+    inSessionSet: boolean;
+    sessionDisabled: boolean;
+    hasNextKeys: boolean;
+    sessionKeys: {
+      babe: string | null;
+      authorityDiscovery: string | null;
+      aleph: string | null;
+    } | null;
+    stake: {
+      totalFlop: number;
+      selfFlop: number;
+      delegatedFlop: number;
+      sponsoredFlop: number;
+      delegatorCount: number;
+      commission: number;
+      epochJoined: number | null;
+      performanceScore: number | null;
+      meetsMinimumStake: boolean;
+    };
+    penalties: {
+      jailed: boolean;
+      jailedRaw: unknown | null;
+      blacklisted: boolean;
+      slashingEventCount: number;
+      lastVerifiedWorkBlock: number | null;
+    };
+    producer: {
+      inCurrentCommittee: boolean;
+      inNextCommittee: boolean;
+      authoredBlocks: number;
+      expectedBlocks: number;
+      productionPct: number | null;
+      historyFailures: number;
+      historyLength: number;
+      bannedUntilSession: number | null;
+      isBanned: boolean;
+    };
+    aleph: {
+      inCurrentCommittee: boolean;
+    };
+    da: {
+      endpointRawHex: string | null;
+      endpointUrl: string | null;
+      endpointValidPublic: boolean;
+      endpointIssue: string | null;
+    };
+  };
+  checks: DiagnosticCheck[];
+}
+
 export function validateSs58(address: string): string {
   const trimmed = address.trim();
   if (!trimmed || trimmed.length < 40 || trimmed.length > 60) {
@@ -731,7 +811,9 @@ const NETWORK_SUMMARY_TTL_MS = 90_000;
 
 const minerDiagCache = new Map<string, { fetchedAt: number; data: MinerDiagnosticReport }>();
 const agentDiagCache = new Map<string, { fetchedAt: number; data: AgentDiagnosticReport }>();
+const validatorDiagCache = new Map<string, { fetchedAt: number; data: ValidatorDiagnosticReport }>();
 const DIAG_CACHE_TTL_MS = 25_000;
+const VALIDATOR_CACHE_TTL_MS = 45_000;
 
 function setBoundedCache<T>(map: Map<string, { fetchedAt: number; data: T }>, key: string, data: T, maxSize = 200) {
   if (map.size >= maxSize) {
@@ -2704,5 +2786,537 @@ export async function fetchHealthyMiners(): Promise<HealthyMinersResponse> {
       if (healthyMinersCache) return healthyMinersCache.data;
       throw err;
     }
+  });
+}
+
+function parsePlancksFlopSafe(raw: unknown): number {
+  if (raw === null || raw === undefined) return 0;
+  try {
+    const s = typeof raw === 'number' ? String(Math.trunc(raw)) : String(raw).trim();
+    if (!s || s === '0' || s === '0x0') return 0;
+    return Number(formatPlancksFlop(BigInt(s)).toFixed(4));
+  } catch {
+    return 0;
+  }
+}
+
+function decodeHexUtf8(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (!trimmed.startsWith('0x')) return trimmed;
+  try {
+    const hex = trimmed.slice(2);
+    if (hex.length === 0 || hex.length % 2 !== 0) return null;
+    const bytes = new Uint8Array(hex.length / 2);
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+    }
+    const decoded = new TextDecoder('utf-8', { fatal: false }).decode(bytes).replace(/\0+$/, '').trim();
+    return decoded || null;
+  } catch {
+    return null;
+  }
+}
+
+function inspectDaEndpointString(urlStr: string | null): { validPublic: boolean; issue: string | null } {
+  if (!urlStr) {
+    return { validPublic: false, issue: 'No DA endpoint registered in daRegistry.endpoints.' };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(urlStr);
+  } catch {
+    return { validPublic: false, issue: `Malformed DA endpoint URL: "${urlStr}".` };
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return { validPublic: false, issue: `Unsupported DA endpoint scheme (${parsed.protocol}); expected http:// or https://.` };
+  }
+  const host = parsed.hostname.toLowerCase();
+  const isPrivateIpv4 =
+    /^127\./.test(host) ||
+    /^10\./.test(host) ||
+    /^192\.168\./.test(host) ||
+    /^169\.254\./.test(host) ||
+    /^0\./.test(host) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(host);
+  if (host === 'localhost' || host === '::1' || host.endsWith('.local') || isPrivateIpv4) {
+    return {
+      validPublic: false,
+      issue: `DA endpoint points to private/loopback host (${host}), unreachable by miners & peers (#4743).`,
+    };
+  }
+  return { validPublic: true, issue: null };
+}
+
+export async function diagnoseValidator(rawAddress: string): Promise<ValidatorDiagnosticReport> {
+  const address = validateSs58(rawAddress);
+  const cached = validatorDiagCache.get(address);
+  if (cached && Date.now() - cached.fetchedAt < VALIDATOR_CACHE_TTL_MS) {
+    return cached.data;
+  }
+
+  return singleflight(`validator:${address}`, async () => {
+    const cachedAgain = validatorDiagCache.get(address);
+    if (cachedAgain && Date.now() - cachedAgain.fetchedAt < VALIDATOR_CACHE_TTL_MS) {
+      return cachedAgain.data;
+    }
+
+    const conn = await connectApi(10_000);
+    const api = conn.api;
+
+    const safeQ = async (fn: (() => Promise<any>) | undefined | null) => {
+      if (!fn) return null;
+      try {
+        return await fn();
+      } catch {
+        return null;
+      }
+    };
+
+    const [
+      hdr,
+      finHash,
+      fmRaw,
+      accRaw,
+      sessIdxRaw,
+      sessValsRaw,
+      sessDisabledRaw,
+      nextKeysRaw,
+      minStakeRaw,
+      curEpochRaw,
+      activeValsRaw,
+      valRecRaw,
+      sponsoredRaw,
+      jailedRaw,
+      blacklistRaw,
+      slashingRaw,
+      lastWorkRaw,
+      pcCommitteeRaw,
+      pcSeatsRaw,
+      pcMinPermillRaw,
+      pcBanSessionsRaw,
+      pcAuthoredRaw,
+      pcSessionBlocksRaw,
+      pcHistoryRaw,
+      pcBannedUntilRaw,
+      alephCommitteeRaw,
+      daEndpointRaw,
+      daTotalBlobsRaw,
+      daReplicationRaw,
+      daCustodyEnrollRaw,
+    ] = await withRpcTimeout(
+      Promise.all([
+        api.rpc.chain.getHeader(),
+        api.rpc.chain.getFinalizedHead(),
+        api.query.transactionPayment.nextFeeMultiplier(),
+        api.query.system.account(address),
+        safeQ(() => api.query.session?.currentIndex?.()),
+        safeQ(() => api.query.session?.validators?.()),
+        safeQ(() => api.query.session?.disabledValidators?.()),
+        safeQ(() => api.query.session?.nextKeys?.(address)),
+        safeQ(() => api.query.validators?.minimumValidatorStake?.()),
+        safeQ(() => api.query.validators?.currentEpoch?.()),
+        safeQ(() => api.query.validators?.activeValidators?.()),
+        safeQ(() => api.query.validators?.validators?.(address)),
+        safeQ(() => api.query.validators?.sponsoredStakeByValidator?.(address)),
+        safeQ(() => api.query.validators?.jailed?.(address)),
+        safeQ(() => api.query.validators?.blacklist?.(address)),
+        safeQ(() => api.query.validators?.slashingHistory?.(address)),
+        safeQ(() => api.query.validators?.lastVerifiedWork?.(address)),
+        safeQ(() => api.query.producerCommittee?.producerCommittee?.()),
+        safeQ(() => api.query.producerCommittee?.producerSeats?.()),
+        safeQ(() => api.query.producerCommittee?.minProductionPermill?.()),
+        safeQ(() => api.query.producerCommittee?.banSessions?.()),
+        safeQ(() => api.query.producerCommittee?.authoredBlocks?.(address)),
+        safeQ(() => api.query.producerCommittee?.sessionBlocks?.()),
+        safeQ(() => api.query.producerCommittee?.productionHistory?.(address)),
+        safeQ(() => api.query.producerCommittee?.bannedUntil?.(address)),
+        safeQ(() => api.query.aleph?.currentCommittee?.()),
+        safeQ(() => api.query.daRegistry?.endpoints?.(address)),
+        safeQ(() => api.query.daRegistry?.totalBlobs?.()),
+        safeQ(() => api.query.daRegistry?.replicationFactorValue?.()),
+        safeQ(() => api.query.daRegistry?.custodyEnrollment?.()),
+      ]),
+      14_000,
+      'diagnoseValidator RPC batch'
+    );
+
+    const finHdr = await withRpcTimeout(api.rpc.chain.getHeader(finHash), 4_000, 'validator finalized header');
+    const headBlock = hdr.number.toNumber();
+    const finalizedBlock = finHdr.number.toNumber();
+    const finalityLagBlocks = Math.max(0, headBlock - finalizedBlock);
+    const specVersion = api.runtimeVersion.specVersion.toNumber();
+    const feeMultiplier = Number((Number(BigInt(fmRaw.toString())) / 1e18).toFixed(2));
+
+    const accJson = accRaw.toJSON() as { data?: { free?: string | number; reserved?: string | number } };
+    const freeBalanceFlop = parsePlancksFlopSafe(accJson?.data?.free);
+    const reservedBalanceFlop = parsePlancksFlopSafe(accJson?.data?.reserved);
+
+    const currentSession = Number(sessIdxRaw?.toJSON?.() ?? 0);
+    const currentEpoch = curEpochRaw ? Number(curEpochRaw.toJSON?.() ?? 0) : null;
+    const sessionValidators = Array.isArray(sessValsRaw?.toJSON?.()) ? (sessValsRaw.toJSON() as string[]) : [];
+    const sessionIdx = sessionValidators.indexOf(address);
+    const inSessionSet = sessionIdx >= 0;
+    const disabledIndices = Array.isArray(sessDisabledRaw?.toJSON?.())
+      ? (sessDisabledRaw.toJSON() as number[])
+      : [];
+    const sessionDisabled = inSessionSet && disabledIndices.includes(sessionIdx);
+
+    const nextKeysJson = (nextKeysRaw as any)?.isSome
+      ? ((nextKeysRaw as any).unwrap().toJSON() as Record<string, string>)
+      : nextKeysRaw && typeof nextKeysRaw.toJSON === 'function' && nextKeysRaw.toJSON() && typeof nextKeysRaw.toJSON() === 'object'
+        ? (nextKeysRaw.toJSON() as Record<string, string>)
+        : null;
+    const sessionKeys = nextKeysJson
+      ? {
+          babe: typeof nextKeysJson.babe === 'string' ? nextKeysJson.babe : null,
+          authorityDiscovery:
+            typeof nextKeysJson.authorityDiscovery === 'string' ? nextKeysJson.authorityDiscovery : null,
+          aleph: typeof nextKeysJson.aleph === 'string' ? nextKeysJson.aleph : null,
+        }
+      : null;
+    const hasNextKeys = Boolean(sessionKeys?.babe && sessionKeys?.authorityDiscovery && sessionKeys?.aleph);
+
+    const activeValidators = Array.isArray(activeValsRaw?.toJSON?.()) ? (activeValsRaw.toJSON() as string[]) : [];
+    const inActiveValidators = activeValidators.includes(address);
+    const minimumValidatorStakeFlop = parsePlancksFlopSafe(minStakeRaw?.toJSON?.());
+
+    const valRecJson = (valRecRaw as any)?.isSome
+      ? ((valRecRaw as any).unwrap().toJSON() as Record<string, any>)
+      : valRecRaw && typeof valRecRaw.toJSON === 'function' && valRecRaw.toJSON() && typeof valRecRaw.toJSON() === 'object'
+        ? (valRecRaw.toJSON() as Record<string, any>)
+        : null;
+    const registered = Boolean(valRecJson);
+
+    const totalStakeFlop = parsePlancksFlopSafe(valRecJson?.totalStake);
+    const selfStakeFlop = parsePlancksFlopSafe(valRecJson?.selfStake);
+    const delegatedStakeFlop = parsePlancksFlopSafe(valRecJson?.delegatedStake);
+    const sponsoredStakeFlop = parsePlancksFlopSafe(sponsoredRaw?.toJSON?.());
+    const delegatorCount = Array.isArray(valRecJson?.delegators) ? valRecJson.delegators.length : 0;
+    const commission = Number(valRecJson?.commission ?? 0);
+    const epochJoined = valRecJson?.epochJoined != null ? Number(valRecJson.epochJoined) : null;
+    const performanceScore = valRecJson?.performanceScore != null ? Number(valRecJson.performanceScore) : null;
+    const meetsMinimumStake =
+      minimumValidatorStakeFlop > 0 ? totalStakeFlop >= minimumValidatorStakeFlop : totalStakeFlop > 0;
+
+    const jailedJson = jailedRaw?.toJSON?.() ?? null;
+    const jailed = jailedJson !== null && jailedJson !== false;
+    const blacklistJson = blacklistRaw?.toJSON?.() ?? null;
+    const blacklisted = Boolean(valRecJson?.blacklisted) || (blacklistJson !== null && blacklistJson !== false);
+    const slashingList = Array.isArray(slashingRaw?.toJSON?.()) ? (slashingRaw.toJSON() as unknown[]) : [];
+    const slashingEventCount = slashingList.length;
+    const lastWorkJson = lastWorkRaw?.toJSON?.();
+    const lastVerifiedWorkBlock =
+      typeof lastWorkJson === 'number'
+        ? lastWorkJson
+        : typeof lastWorkJson === 'string' && /^\d+$/.test(lastWorkJson)
+          ? Number(lastWorkJson)
+          : null;
+
+    const pcCommitteeJson = (pcCommitteeRaw?.toJSON?.() ?? {}) as {
+      current?: Array<[string, string]>;
+      next?: Array<[string, string]>;
+    };
+    const pcCurrentList = Array.isArray(pcCommitteeJson.current) ? pcCommitteeJson.current : [];
+    const pcNextList = Array.isArray(pcCommitteeJson.next) ? pcCommitteeJson.next : [];
+    const inCurrentProducer = pcCurrentList.some((entry) => Array.isArray(entry) && entry[0] === address);
+    const inNextProducer = pcNextList.some((entry) => Array.isArray(entry) && entry[0] === address);
+    const producerSeats = Number(pcSeatsRaw?.toJSON?.() ?? pcCurrentList.length ?? 32) || 32;
+    const minProductionPermill = Number(pcMinPermillRaw?.toJSON?.() ?? 500_000);
+    const minProductionPct = Number((minProductionPermill / 10_000).toFixed(1));
+    const banSessions = Number(pcBanSessionsRaw?.toJSON?.() ?? 2);
+    const authoredBlocks = Number(pcAuthoredRaw?.toJSON?.() ?? 0);
+    const sessionBlocks = Number(pcSessionBlocksRaw?.toJSON?.() ?? 0);
+    const expectedBlocks = Number((sessionBlocks / Math.max(1, producerSeats)).toFixed(1));
+    const productionPct =
+      inCurrentProducer && expectedBlocks > 0
+        ? Number(((authoredBlocks / expectedBlocks) * 100).toFixed(1))
+        : null;
+    const pcHistoryJson = (pcHistoryRaw?.toJSON?.() ?? {}) as { failures?: number; len?: number };
+    const historyFailures = Number(pcHistoryJson?.failures ?? 0);
+    const historyLength = Number(pcHistoryJson?.len ?? 0);
+    const bannedUntilJson = pcBannedUntilRaw?.toJSON?.();
+    const bannedUntilSession = typeof bannedUntilJson === 'number' ? bannedUntilJson : null;
+    const isProducerBanned = bannedUntilSession !== null && bannedUntilSession >= currentSession;
+
+    const alephList = Array.isArray(alephCommitteeRaw?.toJSON?.()) ? (alephCommitteeRaw.toJSON() as string[]) : [];
+    const inAlephCommittee = alephList.includes(address);
+
+    const daEpJson = (daEndpointRaw as any)?.isSome
+      ? (daEndpointRaw as any).unwrap().toJSON()
+      : daEndpointRaw?.toJSON?.() ?? null;
+    const endpointRawHex = typeof daEpJson === 'string' ? daEpJson : null;
+    const endpointUrl = decodeHexUtf8(endpointRawHex);
+    const daCheck = inspectDaEndpointString(endpointUrl);
+    const daTotalBlobs = Number(daTotalBlobsRaw?.toJSON?.() ?? 0);
+    const daReplicationFactor = Number(daReplicationRaw?.toJSON?.() ?? 6);
+    const daCustodyEnrollment = Boolean(daCustodyEnrollRaw?.toJSON?.() ?? false);
+
+    const checks: DiagnosticCheck[] = [];
+
+    // 1. Validator Registry & Session Participation
+    if (!registered && !inSessionSet) {
+      checks.push({
+        id: 'validator_registration',
+        status: 'FAIL',
+        title: 'Validator Registration & Active Session Set',
+        value: 'NOT REGISTERED',
+        detail: `Account ${address} is not present in validators.validators or session.validators (session #${currentSession}, ${sessionValidators.length} active validators).`,
+        remediation: 'Verify you passed the Validator stash/controller SS58 address (not a miner or agent account).',
+      });
+    } else if (sessionDisabled) {
+      checks.push({
+        id: 'validator_registration',
+        status: 'FAIL',
+        title: 'Validator Registration & Active Session Set',
+        value: `DISABLED in Session #${currentSession}`,
+        detail: `Validator is listed in session.disabledValidators for session #${currentSession}.`,
+        remediation: 'Inspect node logs, equivocation/offline alerts, and ensure your validator node is synced and online.',
+      });
+    } else if (inSessionSet && inActiveValidators) {
+      checks.push({
+        id: 'validator_registration',
+        status: 'PASS',
+        title: 'Validator Registration & Active Session Set',
+        value: `ACTIVE · Session #${currentSession} (${sessionValidators.length} validators)`,
+        detail: `Seated in session.validators (index #${sessionIdx}) and validators.activeValidators (${activeValidators.length} total).`,
+      });
+    } else {
+      checks.push({
+        id: 'validator_registration',
+        status: 'WARN',
+        title: 'Validator Registration & Active Session Set',
+        value: inActiveValidators ? 'ACTIVE REGISTRY (awaiting next session)' : 'REGISTERED (not in active set)',
+        detail: `Registered in validators.validators (inActiveValidators=${inActiveValidators}, inSessionSet=${inSessionSet} at session #${currentSession}).`,
+        remediation: 'Verify session keys are set and stake meets minimumValidatorStake before the next epoch rotation.',
+      });
+    }
+
+    // 2. Session Keys (BABE / AuthorityDiscovery / Aleph)
+    if (hasNextKeys) {
+      checks.push({
+        id: 'session_keys',
+        status: 'PASS',
+        title: 'On-Chain Session Keys (BABE · AuthDisc · Aleph)',
+        value: 'ALL 3 KEYS SET',
+        detail: `babe=${sessionKeys!.babe!.slice(0, 12)}..., authorityDiscovery=${sessionKeys!.authorityDiscovery!.slice(0, 12)}..., aleph=${sessionKeys!.aleph!.slice(0, 12)}...`,
+      });
+    } else {
+      checks.push({
+        id: 'session_keys',
+        status: registered || inSessionSet ? 'FAIL' : 'WARN',
+        title: 'On-Chain Session Keys (BABE · AuthDisc · Aleph)',
+        value: 'MISSING SESSION KEYS',
+        detail: 'session.nextKeys is missing one or more required keys (babe, authorityDiscovery, aleph). Without valid keys the node cannot author blocks or vote in Aleph finality.',
+        remediation: 'Run author_rotateKeys on the validator node and submit session.setKeys on-chain.',
+      });
+    }
+
+    // 3. Validator Stake, Jail & Slashing State
+    if (jailed || blacklisted) {
+      checks.push({
+        id: 'validator_stake_penalties',
+        status: 'FAIL',
+        title: 'Validator Stake, Jail & Slashing Status',
+        value: `${jailed ? 'JAILED' : ''}${jailed && blacklisted ? ' · ' : ''}${blacklisted ? 'BLACKLISTED' : ''}`,
+        detail: `totalStake=${totalStakeFlop.toLocaleString('en-US')} FLOP (floor ${minimumValidatorStakeFlop.toLocaleString('en-US')} FLOP), slashes=${slashingEventCount}.`,
+        remediation: 'Resolve underlying node liveness/DA failures before requesting unjail or re-entry.',
+      });
+    } else if (!meetsMinimumStake && registered) {
+      checks.push({
+        id: 'validator_stake_penalties',
+        status: 'FAIL',
+        title: 'Validator Stake, Jail & Slashing Status',
+        value: `${totalStakeFlop.toLocaleString('en-US')} / ${minimumValidatorStakeFlop.toLocaleString('en-US')} FLOP min`,
+        detail: `Total validator stake (${totalStakeFlop.toLocaleString('en-US')} FLOP: self ${selfStakeFlop.toLocaleString('en-US')}, delegated ${delegatedStakeFlop.toLocaleString('en-US')}, sponsored ${sponsoredStakeFlop.toLocaleString('en-US')}) is below minimumValidatorStake.`,
+        remediation: 'Top up self-stake or delegation above minimumValidatorStake so the validator remains eligible.',
+      });
+    } else if (slashingEventCount > 0) {
+      checks.push({
+        id: 'validator_stake_penalties',
+        status: 'WARN',
+        title: 'Validator Stake, Jail & Slashing Status',
+        value: `${totalStakeFlop.toLocaleString('en-US')} FLOP · ${slashingEventCount} past slash(es)`,
+        detail: `Active stake meets floor (${minimumValidatorStakeFlop.toLocaleString('en-US')} FLOP), with ${slashingEventCount} recorded slashing event(s). Not currently jailed or blacklisted.`,
+      });
+    } else {
+      checks.push({
+        id: 'validator_stake_penalties',
+        status: registered ? 'PASS' : 'WARN',
+        title: 'Validator Stake, Jail & Slashing Status',
+        value: registered
+          ? `${totalStakeFlop.toLocaleString('en-US')} FLOP · Clean (0 slashes)`
+          : `0 FLOP staked (floor ${minimumValidatorStakeFlop.toLocaleString('en-US')} FLOP)`,
+        detail: `self=${selfStakeFlop.toLocaleString('en-US')} FLOP, delegated=${delegatedStakeFlop.toLocaleString('en-US')} FLOP, sponsored=${sponsoredStakeFlop.toLocaleString('en-US')} FLOP | floor=${minimumValidatorStakeFlop.toLocaleString('en-US')} FLOP | jailed=false | blacklisted=false.`,
+      });
+    }
+
+    // 4. Producer Committee & Block Production Health (#4717 / #2826)
+    if (isProducerBanned) {
+      checks.push({
+        id: 'producer_committee',
+        status: 'FAIL',
+        title: 'Producer Committee & Block Production',
+        issueRef: '#4717',
+        value: `BANNED until Session #${bannedUntilSession}`,
+        detail: `Validator is currently banned from the ${producerSeats}-seat producerCommittee until session #${bannedUntilSession} (history failures=${historyFailures}/${historyLength}, ban length=${banSessions} sessions).`,
+        remediation: 'Check BABE keystore match against session.nextKeys, system clock NTP drift, and P2P peer count before ban expires.',
+      });
+    } else if (inCurrentProducer) {
+      const severeUnderProd = sessionBlocks >= 160 && authoredBlocks === 0;
+      const belowMinProd =
+        sessionBlocks >= 160 && productionPct !== null && productionPct < minProductionPct;
+      checks.push({
+        id: 'producer_committee',
+        status: severeUnderProd ? 'FAIL' : belowMinProd ? 'WARN' : 'PASS',
+        title: 'Producer Committee & Block Production',
+        issueRef: '#4717',
+        value: `${authoredBlocks} blks authored (~${expectedBlocks} exp · ${productionPct ?? 0}%)`,
+        detail: `Seated in current ${producerSeats}-seat producerCommittee (sessionBlocks=${sessionBlocks}, min required=${minProductionPct}%, past failures=${historyFailures}/${historyLength}${inNextProducer ? ', also seated in next session' : ''}).`,
+        remediation:
+          severeUnderProd || belowMinProd
+            ? `Block production is below the ${minProductionPct}% threshold and risks a ${banSessions}-session producer ban (#4717). Verify BABE keystore, NTP clock sync, and peer connectivity immediately.`
+            : undefined,
+      });
+    } else if (inNextProducer) {
+      checks.push({
+        id: 'producer_committee',
+        status: historyFailures > 0 ? 'WARN' : 'PASS',
+        title: 'Producer Committee & Block Production',
+        issueRef: '#4717',
+        value: `QUEUED for Session #${currentSession + 1} (${producerSeats} seats)`,
+        detail: `Not in current session's ${producerSeats}-seat rotation, but selected for next session #${currentSession + 1} (history failures=${historyFailures}/${historyLength}).`,
+      });
+    } else {
+      checks.push({
+        id: 'producer_committee',
+        status: historyFailures > 0 ? 'WARN' : 'PASS',
+        title: 'Producer Committee & Block Production',
+        issueRef: '#4717',
+        value: `Standby (not in current ${producerSeats}-seat rotation)`,
+        detail: `Not selected in current or next ${producerSeats}-seat BABE producer committee (expected across ${sessionValidators.length} validators; history failures=${historyFailures}/${historyLength}).`,
+      });
+    }
+
+    // 5. Aleph Finality Committee & Network Finality Lag
+    checks.push({
+      id: 'aleph_finality',
+      status: finalityLagBlocks > 20 ? 'WARN' : 'PASS',
+      title: 'Aleph Finality Committee & Chain Finality',
+      value: `${inAlephCommittee ? 'SEATED' : 'Standby'} (${alephList.length} seats) · lag ${finalityLagBlocks} blks`,
+      detail: `Aleph finality committee has ${alephList.length} active seats; chain head #${headBlock.toLocaleString('en-US')}, finalized #${finalizedBlock.toLocaleString('en-US')} (lag=${finalityLagBlocks} blocks).`,
+      remediation:
+        finalityLagBlocks > 20
+          ? 'Network finality lag is elevated (>20 blocks); verify Aleph P2P ports and validator connectivity.'
+          : undefined,
+    });
+
+    // 6. DA Registry Endpoint & Custody Readiness (#4743)
+    if (daCheck.validPublic) {
+      checks.push({
+        id: 'da_endpoint',
+        status: 'PASS',
+        title: 'DA Registry Endpoint & Custody Health',
+        issueRef: '#4743',
+        value: endpointUrl!,
+        detail: `Public DA endpoint registered in daRegistry.endpoints. Global DA registry: ${daTotalBlobs.toLocaleString('en-US')} blobs, replicationFactor=${daReplicationFactor}, custodyEnrollment=${daCustodyEnrollment}.`,
+      });
+    } else {
+      checks.push({
+        id: 'da_endpoint',
+        status: registered || inSessionSet ? 'FAIL' : 'WARN',
+        title: 'DA Registry Endpoint & Custody Health',
+        issueRef: '#4743',
+        value: endpointUrl ? `INVALID (${endpointUrl})` : 'MISSING DA ENDPOINT',
+        detail: `${daCheck.issue} Missing or unreachable validator DA endpoints cause insufficient_custody settlement failures for miners (#4743).`,
+        remediation: 'Publish a reachable public HTTP/HTTPS DA endpoint via daRegistry.registerEndpoint (e.g. http://<public-ip>:7001) and verify port reachability.',
+      });
+    }
+
+    const fail = checks.filter((c) => c.status === 'FAIL').length;
+    const warn = checks.filter((c) => c.status === 'WARN').length;
+    const pass = checks.filter((c) => c.status === 'PASS').length;
+    const verdict: ValidatorDiagnosticReport['verdict'] =
+      fail > 0 ? 'CRITICAL' : warn > 0 ? 'DEGRADED' : 'HEALTHY';
+
+    const report: ValidatorDiagnosticReport = {
+      checkedAt: new Date().toISOString(),
+      verdict,
+      summary: { pass, warn, fail },
+      network: {
+        headBlock,
+        finalizedBlock,
+        finalityLagBlocks,
+        specVersion,
+        feeMultiplier,
+        currentSession,
+        currentEpoch,
+        activeSessionValidatorCount: sessionValidators.length,
+        activeValidatorRegistryCount: activeValidators.length,
+        minimumValidatorStakeFlop,
+        producerSeats,
+        sessionBlocks,
+        minProductionPct,
+        banSessions,
+        alephCommitteeSize: alephList.length,
+        daTotalBlobs,
+        daReplicationFactor,
+        daCustodyEnrollment,
+      },
+      validator: {
+        address,
+        freeBalanceFlop,
+        reservedBalanceFlop,
+        registered,
+        inActiveValidators,
+        inSessionSet,
+        sessionDisabled,
+        hasNextKeys,
+        sessionKeys,
+        stake: {
+          totalFlop: totalStakeFlop,
+          selfFlop: selfStakeFlop,
+          delegatedFlop: delegatedStakeFlop,
+          sponsoredFlop: sponsoredStakeFlop,
+          delegatorCount,
+          commission,
+          epochJoined,
+          performanceScore,
+          meetsMinimumStake,
+        },
+        penalties: {
+          jailed,
+          jailedRaw: jailedJson,
+          blacklisted,
+          slashingEventCount,
+          lastVerifiedWorkBlock,
+        },
+        producer: {
+          inCurrentCommittee: inCurrentProducer,
+          inNextCommittee: inNextProducer,
+          authoredBlocks,
+          expectedBlocks,
+          productionPct,
+          historyFailures,
+          historyLength,
+          bannedUntilSession,
+          isBanned: isProducerBanned,
+        },
+        aleph: {
+          inCurrentCommittee: inAlephCommittee,
+        },
+        da: {
+          endpointRawHex,
+          endpointUrl,
+          endpointValidPublic: daCheck.validPublic,
+          endpointIssue: daCheck.issue,
+        },
+      },
+      checks,
+    };
+
+    setBoundedCache(validatorDiagCache, address, report, 150);
+    return report;
   });
 }

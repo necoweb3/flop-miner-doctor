@@ -3,8 +3,8 @@
   "serverInfo": {
     "name": "flop-miner-doctor",
     "title": "FLOP Testnet Oracle, Live Tip Oracle, Smart Router & Diagnostics",
-    "version": "3.5.3",
-    "description": "Zero-dependency, 100% read-only 11-tool MCP server (Remote Streamable HTTP + stdio), OpenAPI 3.1 REST Oracle (runtime 1014062), Live Block Tip & Mempool Radar, Faucet Treasury Radar (#4739), Archive-State RPC Probe (#4592), Markdown /summary.md briefing, 5-source SDK 0.20.0 ?lease=1 FLOP_INDEXER_URL meta-aggregator (Broker 0.1.882 compatible), and miner fee-burn (#4752) diagnostic CLI for FLOP Network Testnet."
+    "version": "3.6.0",
+    "description": "Zero-dependency, 100% read-only 13-tool MCP server (Remote Streamable HTTP + stdio), OpenAPI 3.1 REST Oracle (runtime 1014062), Auto-Detected Live Incidents Feed (/api/v1/incidents), Validator & DA Diagnostics (/api/v1/validator/<SS58>, #4717/#4743), Live Block Tip & Mempool Radar, Faucet Treasury Radar (#4739), Archive-State RPC Probe (#4592), Markdown /summary.md briefing, 5-source SDK 0.20.0 ?lease=1 FLOP_INDEXER_URL meta-aggregator (Broker 0.1.882 compatible), and miner fee-burn (#4752) diagnostic CLI for FLOP Network Testnet."
   },
   "websiteUrl": "https://flop-miner-doctor.vercel.app",
   "repository": "https://github.com/necoweb3/flop-miner-doctor",
@@ -44,6 +44,8 @@
     "diagnose_flop_miner",
     "diagnose_flop_agent",
     "get_healthy_flop_miners",
-    "get_flop_upgrade_runbook"
+    "get_flop_upgrade_runbook",
+    "diagnose_flop_validator",
+    "get_flop_incidents"
   ]
 }

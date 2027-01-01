@@ -2,15 +2,21 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ArrowUpRight, ShieldCheck } from 'lucide-react';
-import type { AgentDiagnosticReport, MinerDiagnosticReport } from '@/lib/flop-rpc';
+import { ArrowUpRight, ChevronDown, ChevronUp, ShieldCheck } from 'lucide-react';
+import type {
+  AgentDiagnosticReport,
+  MinerDiagnosticReport,
+  ValidatorDiagnosticReport,
+} from '@/lib/flop-rpc';
+import type { NetworkIncidentsReport } from '@/lib/flop-oracle';
 import { LogoMark } from './LogoMark';
 import { MinerTab } from './MinerTab';
 import { AgentTab } from './AgentTab';
+import { ValidatorTab } from './ValidatorTab';
 import { ProbeTab } from './ProbeTab';
 import { CliMcpTab } from './CliMcpTab';
 import { useWatchlist } from './useWatchlist';
-import { REPO_URL, type ActiveTab, type NetworkSummary } from './helpers';
+import { FLOP_ISSUES_URL, REPO_URL, type ActiveTab, type NetworkSummary } from './helpers';
 
 export function DiagnosticConsole() {
   const router = useRouter();
@@ -19,30 +25,39 @@ export function DiagnosticConsole() {
 
   const initialTabParam = searchParams.get('tab');
   const sharedAddr = searchParams.get('address') ?? '';
-  const initialMiner = searchParams.get('miner') ?? (initialTabParam !== 'agent' ? sharedAddr : '');
+  const initialMiner =
+    searchParams.get('miner') ?? (initialTabParam !== 'agent' && initialTabParam !== 'validator' ? sharedAddr : '');
   const initialEndpoint = searchParams.get('endpoint') ?? '';
   const initialAgent = searchParams.get('agent') ?? (initialTabParam === 'agent' ? sharedAddr : '');
   const initialChannels = searchParams.get('channels') ?? '';
+  const initialValidator =
+    searchParams.get('validator') ?? (initialTabParam === 'validator' ? sharedAddr : '');
 
   const resolvedInitialTab: ActiveTab =
     initialTabParam === 'agent' || (!initialTabParam && initialAgent)
       ? 'agent'
-      : initialTabParam === 'probe'
-        ? 'probe'
-        : initialTabParam === 'cli'
-          ? 'cli'
-          : 'miner';
+      : initialTabParam === 'validator' || (!initialTabParam && initialValidator)
+        ? 'validator'
+        : initialTabParam === 'probe'
+          ? 'probe'
+          : initialTabParam === 'cli'
+            ? 'cli'
+            : 'miner';
 
   const [activeTab, setActiveTab] = useState<ActiveTab>(resolvedInitialTab);
   const [minerInput, setMinerInput] = useState(initialMiner);
   const [endpointInput, setEndpointInput] = useState(initialEndpoint);
   const [agentInput, setAgentInput] = useState(initialAgent);
   const [channelsInput, setChannelsInput] = useState(initialChannels);
+  const [validatorInput, setValidatorInput] = useState(initialValidator);
   const [tflopsInput, setTflopsInput] = useState('165');
 
   const [network, setNetwork] = useState<NetworkSummary | null>(null);
+  const [incidents, setIncidents] = useState<NetworkIncidentsReport | null>(null);
+  const [incidentsOpen, setIncidentsOpen] = useState(false);
   const [report, setReport] = useState<MinerDiagnosticReport | null>(null);
   const [agentReport, setAgentReport] = useState<AgentDiagnosticReport | null>(null);
+  const [validatorReport, setValidatorReport] = useState<ValidatorDiagnosticReport | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -67,6 +82,12 @@ export function DiagnosticConsole() {
         if (active && d && typeof d.headBlock === 'number') setNetwork(d);
       })
       .catch(() => {});
+    fetch('/api/v1/incidents')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (active && d && Array.isArray(d.incidents)) setIncidents(d);
+      })
+      .catch(() => {});
     return () => {
       active = false;
     };
@@ -84,13 +105,15 @@ export function DiagnosticConsole() {
       } else if (tab === 'agent' && agentInput.trim()) {
         qs.set('agent', agentInput.trim());
         if (channelsInput.trim()) qs.set('channels', channelsInput.trim());
+      } else if (tab === 'validator' && validatorInput.trim()) {
+        qs.set('validator', validatorInput.trim());
       }
       router.replace(`/?${qs.toString()}`, { scroll: false });
       if (typeof window !== 'undefined' && window.scrollY > 80) {
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
     },
-    [router, minerInput, endpointInput, agentInput, channelsInput]
+    [router, minerInput, endpointInput, agentInput, channelsInput, validatorInput]
   );
 
   const runScan = useCallback(
@@ -260,9 +283,40 @@ export function DiagnosticConsole() {
     [router, watchlist]
   );
 
+  const runValidatorScan = useCallback(
+    async (addr: string, pushUrl = true) => {
+      const cleanAddr = addr.trim();
+      if (!cleanAddr) {
+        setError('Enter a FLOP Testnet validator SS58 address.');
+        return;
+      }
+      setValidatorInput(cleanAddr);
+      setLoading(true);
+      setError(null);
+      try {
+        if (pushUrl) {
+          const urlQs = new URLSearchParams({ tab: 'validator', validator: cleanAddr });
+          router.replace(`/?${urlQs.toString()}`, { scroll: false });
+        }
+        const res = await fetch(`/api/v1/validator/${encodeURIComponent(cleanAddr)}`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data?.error || `Validator scan failed (HTTP ${res.status}).`);
+        setValidatorReport(data as ValidatorDiagnosticReport);
+      } catch (err: unknown) {
+        setValidatorReport(null);
+        setError(err instanceof Error ? err.message : 'Unable to complete validator diagnostics.');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [router]
+  );
+
   useEffect(() => {
     if (resolvedInitialTab === 'agent' && initialAgent.trim()) {
       runAgentScan(initialAgent, initialChannels, false);
+    } else if (resolvedInitialTab === 'validator' && initialValidator.trim()) {
+      runValidatorScan(initialValidator, false);
     } else if (resolvedInitialTab === 'miner' && initialMiner.trim()) {
       runScan(initialMiner, initialEndpoint, false);
     }
@@ -290,7 +344,7 @@ export function DiagnosticConsole() {
                 <LogoMark />
               </span>
               <span className="brand-name">flop-miner-doctor</span>
-              <span className="brand-tag mono">v3.5</span>
+              <span className="brand-tag mono">v3.6</span>
             </a>
 
             <div className="header-meta">
@@ -336,6 +390,7 @@ export function DiagnosticConsole() {
                 [
                   ['miner', 'Miner Diagnostics'],
                   ['agent', 'Agent Rescue'],
+                  ['validator', 'Validators'],
                   ['probe', 'GPU Probe'],
                   ['cli', 'API & MCP'],
                 ] as const
@@ -362,6 +417,87 @@ export function DiagnosticConsole() {
       </header>
 
       <main className="workspace">
+        {incidents && (
+          <section className="incident-strip" aria-label="Live FLOP Testnet status">
+            <div className="incident-strip-head">
+              <div className="incident-strip-left">
+                <span
+                  className={`tag mono ${
+                    incidents.overallStatus === 'INCIDENT'
+                      ? 'tag-fail'
+                      : incidents.overallStatus === 'DEGRADED'
+                        ? 'tag-warn'
+                        : 'tag-ok'
+                  }`}
+                >
+                  <span
+                    className={`status-dot ${
+                      incidents.overallStatus === 'INCIDENT'
+                        ? 'status-dot-fail'
+                        : incidents.overallStatus === 'DEGRADED'
+                          ? 'status-dot-warn'
+                          : ''
+                    }`}
+                  />
+                  {incidents.overallStatus}
+                </span>
+                <span className="incident-strip-headline">{incidents.headline}</span>
+              </div>
+              <div className="incident-strip-actions mono">
+                <a href="/api/v1/incidents" target="_blank" rel="noreferrer" className="incident-strip-link">
+                  /v1/incidents
+                </a>
+                <button
+                  type="button"
+                  className="btn btn-xs"
+                  onClick={() => setIncidentsOpen((v) => !v)}
+                  aria-expanded={incidentsOpen}
+                >
+                  <span>{incidentsOpen ? 'Hide' : `Status (${incidents.incidents.length})`}</span>
+                  {incidentsOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                </button>
+              </div>
+            </div>
+            {incidentsOpen && (
+              <div className="incident-strip-list">
+                {incidents.incidents.map((item) => {
+                  const issueNum = item.issueRef?.replace(/^#/, '');
+                  const badgeCls =
+                    item.severity === 'CRITICAL'
+                      ? 'tag-fail'
+                      : item.severity === 'WARNING' || item.severity === 'ADVISORY'
+                        ? 'tag-warn'
+                        : 'tag-ok';
+                  return (
+                    <div key={item.id} className="incident-item">
+                      <span className={`tag mono ${badgeCls}`} style={{ flexShrink: 0 }}>
+                        {item.severity}
+                      </span>
+                      <div className="incident-item-body">
+                        <div className="incident-item-title">
+                          <span>{item.title}</span>
+                          {issueNum && (
+                            <a
+                              href={`${FLOP_ISSUES_URL}${issueNum}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="row-ref mono"
+                            >
+                              {item.issueRef}
+                            </a>
+                          )}
+                        </div>
+                        <div className="incident-item-desc">{item.summary}</div>
+                        <div className="incident-item-act mono">{item.action}</div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
+
         {activeTab === 'miner' && (
           <MinerTab
             minerInput={minerInput}
@@ -441,6 +577,20 @@ export function DiagnosticConsole() {
           />
         )}
 
+        {activeTab === 'validator' && (
+          <ValidatorTab
+            validatorInput={validatorInput}
+            onValidatorChange={setValidatorInput}
+            onSubmit={() => runValidatorScan(validatorInput, true)}
+            onQuickScan={(addr) => runValidatorScan(addr, true)}
+            loading={loading}
+            error={error}
+            report={validatorReport}
+            copiedId={copiedId}
+            onCopy={copyText}
+          />
+        )}
+
         {activeTab === 'probe' && (
           <ProbeTab
             tflopsInput={tflopsInput}
@@ -464,7 +614,7 @@ export function DiagnosticConsole() {
 
         <footer className="footer">
           <div className="footer-left">
-            <span className="mono">flop-miner-doctor v3.5.3</span>
+            <span className="mono">flop-miner-doctor v3.6.0</span>
             <span className="sep">·</span>
             <span>Independent MIT tool · 100% neutral routing</span>
             <span className="sep">·</span>
@@ -475,6 +625,9 @@ export function DiagnosticConsole() {
           <div className="footer-links mono">
             <a href="/summary.md" target="_blank" rel="noreferrer">
               /summary.md
+            </a>
+            <a href="/api/v1/incidents" target="_blank" rel="noreferrer">
+              /v1/incidents
             </a>
             <a href="/api/v1/tips" target="_blank" rel="noreferrer">
               /v1/tips

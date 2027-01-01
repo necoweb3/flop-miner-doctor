@@ -1,7 +1,7 @@
 {
   "name": "flop-miner-doctor",
-  "version": "3.5.3",
-  "description": "Machine-native FLOP Network Testnet Oracle (runtime 1014062), Live Block Tip & Mempool Radar (/api/v1/tips), Faucet Treasury Radar (#4739), Archive-State RPC Health (/api/v1/rpc-health, #4592), Markdown AI Briefing (/summary.md), 5-source SDK 0.20.0 ?lease=1 FLOP_INDEXER_URL meta-aggregator (Broker 0.1.882 ready), smart /api/v1/pick miner router, live realized settlements scanner, Remote HTTP + 11-tool stdio MCP server, and read-only miner fee-burn (#4752) & agent diagnostics.",
+  "version": "3.6.0",
+  "description": "Machine-native FLOP Network Testnet Oracle (runtime 1014062), Auto-Detected Incidents Feed (/api/v1/incidents), Validator & DA Diagnostics (/api/v1/validator/<SS58>, #4717/#4743), Live Block Tip & Mempool Radar (/api/v1/tips), Faucet Treasury Radar (#4739), Archive-State RPC Health (/api/v1/rpc-health, #4592), Markdown AI Briefing (/summary.md), 5-source SDK 0.20.0 ?lease=1 FLOP_INDEXER_URL meta-aggregator (Broker 0.1.882 ready), smart /api/v1/pick miner router, live realized settlements scanner, Remote HTTP + 13-tool stdio MCP server, and read-only miner fee-burn (#4752) & agent diagnostics.",
   "url": "https://flop-miner-doctor.vercel.app",
   "provider": {
     "organization": "necoweb3",
@@ -40,9 +40,9 @@
     },
     {
       "id": "flop_miner_and_agent_diagnostics",
-      "name": "Miner Doctor, Agent Channel Rescue & Unified Wallet Audit",
-      "description": "Diagnoses #4384 settle-burn loops, gpu-probe-v1 caps, zombie slots, 0.425 FLOP spend-gate shortfalls, profitable timeout() rescues, and 3-pool voucher share.",
-      "tags": ["flop", "miner", "agent", "rescue", "diagnostics"]
+      "name": "Miner Doctor, Agent Channel Rescue, Validator & DA Audit & 3-Role Wallet",
+      "description": "Diagnoses #4384 settle-burn loops, #4752 operating runway, gpu-probe-v1 caps, zombie slots, 0.425 FLOP spend-gate shortfalls, profitable timeout() rescues, validator producerCommittee (#4717) & DA endpoints (#4743), auto-detected incidents, and 3-pool voucher share.",
+      "tags": ["flop", "miner", "agent", "validator", "incidents", "rescue", "diagnostics"]
     }
   ]
 }

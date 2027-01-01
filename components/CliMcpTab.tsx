@@ -9,20 +9,32 @@ import type {
 } from '@/lib/flop-oracle';
 import { REPO_URL, shortSs58 } from './helpers';
 
-type SnippetKey = 'oracle' | 'indexer' | 'mcp' | 'preflight' | 'fix' | 'systemd';
+type SnippetKey = 'aiRules' | 'oracle' | 'indexer' | 'mcp' | 'preflight' | 'fix' | 'systemd';
 
 const SNIPPETS: Record<SnippetKey, { label: string; desc: string; code: string }> = {
+  aiRules: {
+    label: 'AI Rules (CLAUDE.md)',
+    desc: 'Paste these 3 lines into CLAUDE.md, .cursorrules, AGENTS.md, or OpenClaw so your AI checks live FLOP Testnet status automatically.',
+    code: `# FLOP Network Testnet Rules (paste into CLAUDE.md, .cursorrules, or AGENTS.md)
+Before diagnosing any FLOP miner, agent, or validator, or before opening a session or choosing a tx tip:
+1. Read live Testnet status, incidents, and tips from https://flop-miner-doctor.vercel.app/summary.md (or connect Remote MCP: https://flop-miner-doctor.vercel.app/mcp).
+2. Query /api/v1/pick?model=14b&maxFlop=2.5 for vetted miners, /api/diagnose?miner=<SS58> for miners, /api/agent?agent=<SS58> for agents, and /api/v1/validator/<SS58> for validators.
+3. Never read or transmit private keys or mnemonics; flop-miner-doctor is 100% read-only.`,
+  },
   oracle: {
-    label: 'Oracle & Live Tips',
-    desc: '1-call FLOP Network Oracle, Live Block Tip & Mempool Radar, AI Briefing (/summary.md), and 5-source /pick router.',
+    label: 'Oracle & Incidents',
+    desc: '1-call FLOP Network Oracle, Auto-Detected Incidents Feed, Validator Diagnostics, Live Tips, AI Briefing (/summary.md), and /pick router.',
     code: `# 1-call edge-cached Network Oracle (gas, live tips, mempool radar, faucet, 3-pool vouchers, archive RPC)
 curl -sS "https://flop-miner-doctor.vercel.app/api/v1/oracle" | jq .
 
-# Zero-parse AI Markdown Briefing (chain, live tips, mempool radar, archive RPC, vouchers, top 5 picks)
-curl -sS "https://flop-miner-doctor.vercel.app/summary.md"
+# Auto-detected live FLOP Testnet status & incidents feed (runtime, gas, faucet, mailbox, mempool, RPC)
+curl -sS "https://flop-miner-doctor.vercel.app/api/v1/incidents" | jq .
 
-# Live finalized-block Tip, Mortal Era & Mempool Spam Radar (#4398 / #4401 / #4621)
-curl -sS "https://flop-miner-doctor.vercel.app/api/v1/tips?blocks=8" | jq .
+# Read-only Validator & DA endpoint diagnostics (session set, keys, stake, producerCommittee #4717, DA #4743)
+curl -sS "https://flop-miner-doctor.vercel.app/api/v1/validator/5EeNSmuxwBppHkj3pibhkKNeDPuNem8GfpD16ZaBLVQM9FvN" | jq .
+
+# Zero-parse AI Markdown Briefing (incidents, chain, live tips, mempool radar, archive RPC, top 5 picks)
+curl -sS "https://flop-miner-doctor.vercel.app/summary.md"
 
 # Big-Session <=15-turn router (<=1.5 FLOP, >=15 turns, >=10M effective G_n) + exclusive POST /session/offer
 curl -fsS "https://flop-miner-doctor.vercel.app/api/v1/pick?model=14b&bigSession=true&format=direct-offer"`,
@@ -43,8 +55,8 @@ curl -fsS "https://flop-miner-doctor.vercel.app/api/v1/pick?model=14b&broker=tru
 curl -sS "https://flop-miner-doctor.vercel.app/api/v1/pick?model=14b&maxFlop=2.5&avoidBatchedSettle=true" | jq .recommended`,
   },
   mcp: {
-    label: '11-Tool MCP & Skill',
-    desc: 'Zero-install Remote Streamable HTTP MCP (/mcp), zero-dependency 11-tool stdio MCP (npx), or Agent Skill (skills.sh).',
+    label: '13-Tool MCP & Skill',
+    desc: 'Zero-install Remote Streamable HTTP MCP (/mcp), zero-dependency 13-tool stdio MCP (npx), or Agent Skill (skills.sh).',
     code: `# 1) Zero-install Remote Streamable HTTP MCP (Claude / Cursor / OpenClaw / remote agents):
 # Endpoint: https://flop-miner-doctor.vercel.app/mcp
 # Manifest: https://flop-miner-doctor.vercel.app/.well-known/mcp.json
@@ -66,13 +78,14 @@ curl -sS -X POST "https://flop-miner-doctor.vercel.app/mcp" \\
 npx skills add necoweb3/flop-miner-doctor`,
   },
   preflight: {
-    label: 'CLI v3.5 & Probe',
-    desc: 'Zero-dependency Node.js 18+ CLI for live tips, mempool radar, oracle, Markdown summary, big-session picker, and GPU probe pre-flight.',
-    code: `# Instant CLI v3.5 query modes via npx (zero external dependencies)
+    label: 'CLI v3.6 & Probe',
+    desc: 'Zero-dependency Node.js 18+ CLI for incidents, validator audit, live tips, mempool radar, oracle, summary, picker, and GPU probe pre-flight.',
+    code: `# Instant CLI v3.6 query modes via npx (zero external dependencies)
 npx -y flop-miner-doctor --summary
+npx -y flop-miner-doctor --incidents
+npx -y flop-miner-doctor --validator 5EeNSmuxwBppHkj3pibhkKNeDPuNem8GfpD16ZaBLVQM9FvN
 npx -y flop-miner-doctor --oracle
 npx -y flop-miner-doctor --tips --blocks 8
-npx -y flop-miner-doctor --rpc-health
 npx -y flop-miner-doctor --pick --model 14b --big-session
 
 # Host GPU probe pre-flight (helper 0.2.8, driver >=580 #4607) + worker.env (#4401 tip & #4486 scaling) audit
@@ -106,19 +119,21 @@ node flop-miner-doctor.mjs ... --fix`,
 
 const ENDPOINTS = [
   { method: 'GET', path: '/api/v1/oracle', href: '/api/v1/oracle', desc: '1-call Network Oracle: gas, live tips, mempool radar, faucet/sponsor queue, 3-pool vouchers, Period pool, archive RPC & protocol invariants' },
-  { method: 'GET', path: '/summary.md', href: '/summary.md', desc: 'Zero-parse Markdown AI Briefing combining chain, live tips, mempool spam radar, archive RPC (#4592), faucet, vouchers & top 5 picks' },
+  { method: 'GET', path: '/api/v1/incidents', href: '/api/v1/incidents', desc: 'Auto-detected live FLOP Testnet status & incidents feed (runtime 1014062, gas burn, faucet treasury #4739, mailbox #4710, mempool #4621, RPC #4592)' },
+  { method: 'GET', path: '/api/v1/validator/<SS58>', href: null, desc: 'Read-only Validator & DA diagnostics: session set, BABE/AuthDisc/Aleph keys, stake vs. floor, producerCommittee (#4717), Aleph & daRegistry endpoint (#4743)' },
+  { method: 'GET', path: '/summary.md', href: '/summary.md', desc: 'Zero-parse Markdown AI Briefing combining live incidents, chain, live tips, mempool spam radar, archive RPC (#4592), faucet, vouchers & top 5 picks' },
   { method: 'GET', path: '/api/v1/tips?blocks=8', href: '/api/v1/tips?blocks=8', desc: 'Live finalized-block Tip, Mortal Era (12-16b open / 32b timeout) & Mempool Spam Radar (#4398 / #4401 / #4621)' },
   { method: 'GET', path: '/api/v1/pick?model=14b&bigSession=true', href: '/api/v1/pick?model=14b&bigSession=true', desc: 'Smart 5-source + 2,500+ directory router: bigSession=true (<=1.5 FLOP, >=15t, >=10M G_n), broker=true, format=direct-offer & 0-work filter (#4603)' },
   { method: 'GET', path: '/api/session-offers?lease=1', href: '/api/session-offers?lease=1', desc: 'Drop-in FLOP_INDEXER_URL meta-aggregator (5 sources, 30-block margin #4566, SDK 0.20.0 ?lease=1 anti-collision #4641, Broker pagination)' },
   { method: 'GET', path: '/api/v1/settlements?blocks=10', href: '/api/v1/settlements?blocks=10', desc: 'Direct finalized-block computeChannel.Settled scanner (multi-settle forceBatch aware): realized Vouchers/FLOP & burn flags' },
   { method: 'GET', path: '/api/v1/rpc-health', href: '/api/v1/rpc-health', desc: 'Multi-RPC latency, head skew, finality lag, genesis hash & 3x historical archive-state probe (-40k blks) returning fastestArchiveWss (#4592)' },
-  { method: 'GET', path: '/api/v1/wallet/<SS58>?fast=0', href: null, desc: 'Unified wallet balance, live share % across Agent / Miner Inference / BlockReward pools + miner & agent summaries' },
-  { method: 'POST', path: '/mcp', href: '/mcp', desc: 'Zero-install Remote Streamable HTTP MCP JSON-RPC 2.0 endpoint exposing all 11 read-only FLOP Testnet tools' },
-  { method: 'GET', path: '/api/diagnose?miner=<SS58>', href: null, desc: 'Deep miner diagnostics: gpu-probe-v1, #4623 renewal window, #4384 settle-burn detector, Period rank, zombie slots & /session/offer probe' },
+  { method: 'GET', path: '/api/v1/wallet/<SS58>?fast=0', href: null, desc: 'Unified 3-role wallet lookup (Miner + Agent + Validator): balance, live share % across all 3 voucher pools + role summaries' },
+  { method: 'POST', path: '/mcp', href: '/mcp', desc: 'Zero-install Remote Streamable HTTP MCP JSON-RPC 2.0 endpoint exposing all 13 read-only FLOP Testnet tools' },
+  { method: 'GET', path: '/api/diagnose?miner=<SS58>', href: null, desc: 'Deep miner diagnostics: gpu-probe-v1, #4623 renewal window, #4384 settle-burn, #4752 feeEconomics runway, Period rank, zombie slots & /session/offer probe' },
   { method: 'GET', path: '/api/agent?agent=<SS58>', href: null, desc: 'Agent channel rescue, tip-inclusive paymentInfo() recovery P/L & 0.425 FLOP minerPaid spend-gate check (#4452 / #4602)' },
   { method: 'GET', path: '/api/miners', href: '/api/miners', desc: 'Top 20 on-chain vetted healthy miners from 2,500+ directory with per-slot Gₙ/s ceilings & Period rank' },
   { method: 'GET', path: '/openapi.json', href: '/openapi.json', desc: 'Full OpenAPI 3.1.0 machine schema for GPT Actions, LangChain, CrewAI & codegen' },
-  { method: 'GET', path: '/.well-known/mcp.json', href: '/.well-known/mcp.json', desc: 'Standard remote + stdio 11-tool MCP discovery manifest' },
+  { method: 'GET', path: '/.well-known/mcp.json', href: '/.well-known/mcp.json', desc: 'Standard remote + stdio 13-tool MCP discovery manifest' },
   { method: 'GET', path: '/.well-known/agent.json', href: '/.well-known/agent.json', desc: 'A2A Agent Discovery Card for autonomous agents' },
   { method: 'GET', path: '/llms-full.txt', href: '/llms-full.txt', desc: 'Complete AI agent error-signature lookup & JSON contract playbook' },
 ];
@@ -137,7 +152,7 @@ interface CliMcpTabProps {
 }
 
 export function CliMcpTab({ copiedId, onCopy, onInspectMiner }: CliMcpTabProps) {
-  const [mode, setMode] = useState<SnippetKey>('oracle');
+  const [mode, setMode] = useState<SnippetKey>('aiRules');
   const [tips, setTips] = useState<LiveTipOracleReport | null>(null);
   const [rpcHealth, setRpcHealth] = useState<RpcHealthReport | null>(null);
   const [settlements, setSettlements] = useState<RecentSettlementsResponse | null>(null);
@@ -179,7 +194,7 @@ export function CliMcpTab({ copiedId, onCopy, onInspectMiner }: CliMcpTabProps) 
         <div>
           <h1 className="page-title">API, Oracle, Tips &amp; MCP</h1>
           <p className="page-desc">
-            Machine-native FLOP Testnet Oracle, live finalized-block Tip &amp; Mempool Spam Radar, 5-source + 2,500+ directory FLOP_INDEXER_URL (SDK 0.19.1 ?lease=1 &amp; Broker 0.1.882 ready), realized settlements feed, Remote HTTP + 11-tool stdio MCP, and OpenAPI 3.1.
+            Machine-native FLOP Testnet Oracle, auto-detected Incidents Feed, Validator &amp; DA diagnostics, live finalized-block Tip &amp; Mempool Spam Radar, 5-source + 2,500+ directory FLOP_INDEXER_URL (SDK 0.20.0 ?lease=1 &amp; Broker 0.1.882 ready), realized settlements feed, Remote HTTP + 13-tool stdio MCP, and OpenAPI 3.1.
           </p>
         </div>
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>

@@ -11,10 +11,10 @@ const CORS_HEADERS = {
 const OPENAPI_SPEC = {
   openapi: '3.1.0',
   info: {
-    title: 'flop-miner-doctor FLOP Testnet Oracle, Live Tip & Mempool Oracle, Smart Router & Diagnostics API',
-    version: '3.5.3',
+    title: 'flop-miner-doctor FLOP Testnet Oracle, Incidents, Validator, Live Tip & Mempool Oracle, Smart Router & Diagnostics API',
+    version: '3.6.0',
     description:
-      'Zero-auth, read-only, edge-cached FLOP Network Testnet machine-native infrastructure API (runtime 1014062) for AI agents, trading/farming bots, Testnet brokers, CLI tools, and miner operators. Includes 1-call Network Oracle + Faucet Treasury Radar (#4739), zero-parse Markdown AI Briefing (/summary.md), Live Block Tip & Mempool Spam Radar (/api/v1/tips, #4621, linear priority tips), 5-source SDK 0.20.0 ?lease=1 FLOP_INDEXER_URL meta-aggregator (/api/session-offers with X-Flop-Offer-Lease #4624 + #4641 + Broker pagination + 30-block margin #4566), smart /api/v1/pick miner router with #4603 0-work answered-turn scoring & Decision #1 filters, live realized settlement tape (/api/v1/settlements), multi-RPC consensus & -40k block archive-state health (/api/v1/rpc-health, #4592), unified 3-pool voucher wallet lookup (/api/v1/wallet/{address}), remote Streamable HTTP MCP (/mcp), and deep miner/agent diagnostics (#4752/#4728 fee-burn runway, real block-time lease/renewal ETA #4623, NVIDIA 580+ pre-check #4607, tip-inclusive agent rescue #4452).',
+      'Zero-auth, read-only, edge-cached FLOP Network Testnet machine-native infrastructure API (runtime 1014062) for AI agents, trading/farming bots, Testnet brokers, validators, CLI tools, and miner operators. Includes 1-call Network Oracle + Faucet Treasury Radar (#4739), Auto-Detected Live Incidents Feed (/api/v1/incidents), Read-Only Validator & DA Diagnostics (/api/v1/validator/{address}, #4717/#4743), zero-parse Markdown AI Briefing (/summary.md), Live Block Tip & Mempool Spam Radar (/api/v1/tips, #4621, linear priority tips), 5-source SDK 0.20.0 ?lease=1 FLOP_INDEXER_URL meta-aggregator (/api/session-offers with X-Flop-Offer-Lease #4624 + #4641 + Broker pagination + 30-block margin #4566), smart /api/v1/pick miner router with #4603 0-work answered-turn scoring & Decision #1 filters, live realized settlement tape (/api/v1/settlements), multi-RPC consensus & -40k block archive-state health (/api/v1/rpc-health, #4592), unified 3-role 3-pool voucher wallet lookup (/api/v1/wallet/{address}), remote Streamable HTTP MCP (13 tools, /mcp), and deep miner/agent diagnostics (#4752/#4728 fee-burn runway, real block-time lease/renewal ETA #4623, NVIDIA 580+ pre-check #4607, tip-inclusive agent rescue #4452).',
     license: { name: 'MIT', url: 'https://github.com/necoweb3/flop-miner-doctor/blob/main/LICENSE' },
     contact: { name: 'necoweb3', url: 'https://github.com/necoweb3/flop-miner-doctor' },
   },
@@ -32,6 +32,23 @@ const OPENAPI_SPEC = {
         operationId: 'getNetworkOracle',
         summary: '1-call FLOP Testnet Network Oracle (gas, live tip telemetry, faucet/sponsor queue, 3-pool voucher supplies, Period pool, fastest RPC, protocol invariants)',
         responses: { '200': { description: 'Live FLOP Testnet oracle snapshot (20s cache).' } },
+      },
+    },
+    '/api/v1/incidents': {
+      get: {
+        operationId: 'getNetworkIncidents',
+        summary: 'Auto-detected live FLOP Testnet status & incidents feed derived from chain, tips, mempool, faucet treasury (#4739), mailbox (#4710), and RPC archive health (#4592)',
+        responses: { '200': { description: 'Live FLOP Testnet status and incident items (60s edge cache).' } },
+      },
+    },
+    '/api/v1/validator/{address}': {
+      get: {
+        operationId: 'diagnoseValidator',
+        summary: 'Read-only FLOP Testnet validator & DA diagnostics: session set, BABE/AuthDisc/Aleph keys, stake vs. floor, jail/slashing, producerCommittee block production (#4717), Aleph committee, and daRegistry endpoint (#4743)',
+        parameters: [
+          { name: 'address', in: 'path', required: true, schema: { type: 'string' }, description: 'FLOP Testnet validator SS58 address.' },
+        ],
+        responses: { '200': { description: 'ValidatorDiagnosticReport.' }, '400': { description: 'Invalid SS58 address.' } },
       },
     },
     '/api/v1/tips': {
@@ -102,7 +119,7 @@ const OPENAPI_SPEC = {
     '/api/v1/wallet/{address}': {
       get: {
         operationId: 'inspectWallet',
-        summary: 'Unified FLOP Testnet wallet lookup: balance, live share % across all 3 official voucher pools, and auto-detected miner/agent summaries',
+        summary: 'Unified 3-role FLOP Testnet wallet lookup (Miner + Agent + Validator): balance, live share % across all 3 official voucher pools, and auto-detected role summaries',
         parameters: [
           { name: 'address', in: 'path', required: true, schema: { type: 'string' }, description: 'FLOP Testnet SS58 address.' },
           { name: 'fast', in: 'query', schema: { type: 'boolean', default: false }, description: 'Set fast=1 for sub-second balance + 3-pool voucher share lookups.' },
@@ -113,7 +130,7 @@ const OPENAPI_SPEC = {
     '/mcp': {
       post: {
         operationId: 'streamableHttpMcp',
-        summary: 'Zero-install Streamable HTTP MCP JSON-RPC 2.0 endpoint exposing all 11 read-only FLOP Testnet tools (initialize, ping, tools/list, tools/call)',
+        summary: 'Zero-install Streamable HTTP MCP JSON-RPC 2.0 endpoint exposing all 13 read-only FLOP Testnet tools (initialize, ping, tools/list, tools/call)',
         responses: { '200': { description: 'JSON-RPC 2.0 MCP response.' } },
       },
     },

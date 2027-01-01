@@ -6,6 +6,7 @@ import type {
   MinerDiagnosticReport,
   NetworkBlockRewardsSummary,
   UpgradeRunbook,
+  ValidatorDiagnosticReport,
 } from '@/lib/flop-rpc';
 
 export const REPO_URL = 'https://github.com/necoweb3/flop-miner-doctor';
@@ -14,8 +15,9 @@ export const FLOP_ISSUES_URL = 'https://github.com/flop-labs/network/issues/';
 export const SAMPLE_PROBED_MINER = '5G9WLrBNZynrwUbk8ogd11kYdRnyDQ8YPfyJh5M1Vud1bDzj';
 export const SAMPLE_LEGACY_MINER = '5FQu8YdWnqcSCxFL4r6xRC4NsjK8DAj8nqV2nbhWrvGnQcDh';
 export const SAMPLE_AGENT = '5DxtD3YvTFRWgSev2YvBo9QvSvSTb3svTnHs1uQLRz6KqT2q';
+export const SAMPLE_VALIDATOR = '5EeNSmuxwBppHkj3pibhkKNeDPuNem8GfpD16ZaBLVQM9FvN';
 
-export type ActiveTab = 'miner' | 'agent' | 'probe' | 'cli';
+export type ActiveTab = 'miner' | 'agent' | 'validator' | 'probe' | 'cli';
 
 export interface NetworkSummary {
   headBlock: number;
@@ -163,5 +165,26 @@ export function buildUpgradeAiPrompt(rb: UpgradeRunbook): string {
     ...rb.keyRules.map((rule, i) => `${i + 1}) [${rule.severity}] ${rule.title}: ${rule.detail}`),
     `\nStart by running the zero-dependency pre-flight check on my server (read-only):`,
     rb.preFlightCli,
+  ].join('\n');
+}
+
+export function buildValidatorAiPrompt(v: ValidatorDiagnosticReport): string {
+  const issues = v.checks
+    .filter((c) => c.status !== 'PASS')
+    .map(
+      (c) =>
+        `- [${c.status}] ${c.title}: ${c.value} (${c.detail})${c.remediation ? ` | Fix: ${c.remediation}` : ''}`
+    );
+  return [
+    `Help me audit and safely troubleshoot my FLOP Network Testnet validator (${v.validator.address}).`,
+    `Live on-chain snapshot from flop-miner-doctor (block #${v.network.headBlock}, finalized #${v.network.finalizedBlock}, session #${v.network.currentSession}, runtime ${v.network.specVersion}, verdict=${v.verdict}):`,
+    `- Active Set: registered=${v.validator.registered}, inActiveValidators=${v.validator.inActiveValidators}, inSessionSet=${v.validator.inSessionSet}, disabled=${v.validator.sessionDisabled}`,
+    `- Session Keys (BABE/AuthDisc/Aleph): ${v.validator.hasNextKeys ? 'ALL 3 SET' : 'MISSING'}`,
+    `- Stake: ${v.validator.stake.totalFlop.toLocaleString('en-US')} FLOP total (self ${v.validator.stake.selfFlop.toLocaleString('en-US')}, sponsored ${v.validator.stake.sponsoredFlop.toLocaleString('en-US')}; min floor ${v.network.minimumValidatorStakeFlop.toLocaleString('en-US')} FLOP) | jailed=${v.validator.penalties.jailed}, blacklisted=${v.validator.penalties.blacklisted}, slashes=${v.validator.penalties.slashingEventCount}`,
+    `- Producer Committee (#4717): inCurrent=${v.validator.producer.inCurrentCommittee}, inNext=${v.validator.producer.inNextCommittee}, authored=${v.validator.producer.authoredBlocks} (exp ~${v.validator.producer.expectedBlocks}, ${v.validator.producer.productionPct ?? 0}%), failures=${v.validator.producer.historyFailures}/${v.validator.producer.historyLength}, bannedUntil=${v.validator.producer.bannedUntilSession ?? 'none'}`,
+    `- Aleph Finality: inCurrentCommittee=${v.validator.aleph.inCurrentCommittee} (${v.network.alephCommitteeSize} seats, lag ${v.network.finalityLagBlocks} blks)`,
+    `- DA Endpoint (#4743): ${v.validator.da.endpointUrl ?? 'NONE'} (validPublic=${v.validator.da.endpointValidPublic})`,
+    issues.length > 0 ? `\nFindings requiring attention:\n${issues.join('\n')}` : '\nAll on-chain validator checks passed.',
+    `\nInspect my node logs, keystore, NTP sync, and DA port reachability in read-only mode first before proposing any changes.`,
   ].join('\n');
 }

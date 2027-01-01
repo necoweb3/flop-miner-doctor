@@ -38,10 +38,26 @@ curl -fsS "https://flop-miner-doctor.vercel.app/api/v1/pick?model=14b&broker=tru
 ```
 - **Agent Channel Rescue Tab:** Paste your Agent SS58 at `/?tab=agent` to check locked channels (`PendingAck`, `Open`, `Settling`), tip-inclusive `paymentInfo()` recovery P/L (`PROFITABLE_NOW` vs `WAIT_LOWER_GAS`), and the `0.425 FLOP` faucet spend-gate meter (`#4270`, `#4602`).
 
-### 3. Using an AI Agent (Claude, Cursor, OpenClaw, Codex)?
+### 3. Running a Validator?
+Open **[flop-miner-doctor.vercel.app/?tab=validator](https://flop-miner-doctor.vercel.app/?tab=validator)** or call `GET /api/v1/validator/<SS58>` (or `npx -y flop-miner-doctor --validator <SS58>`) to audit:
+- **Active Set & Keys:** `session.validators`, `session.disabledValidators`, and all 3 `session.nextKeys` (`babe`, `authorityDiscovery`, `aleph`).
+- **Stake & Penalties:** Total / self / delegated / sponsored stake vs. `minimumValidatorStake`, `jailed`, `blacklisted`, and `slashingHistory`.
+- **Producer Committee (`#4717`) & Aleph Finality:** Live authored vs. expected block ratio in the 32-seat `producerCommittee`, ban status, and 100-seat Aleph committee membership.
+- **DA Registry Endpoint (`#4743`):** Decodes `daRegistry.endpoints` and flags missing or private/loopback URLs before they cause `insufficient_custody` settlement failures.
+
+### 4. Using an AI Agent (Claude, Cursor, OpenClaw, Codex)?
 - **Zero-parse live briefing:** `GET https://flop-miner-doctor.vercel.app/summary.md`
-- **Zero-install Remote HTTP MCP (11 read-only tools):** `POST https://flop-miner-doctor.vercel.app/mcp` (manifest: `/.well-known/mcp.json`)
+- **Auto-detected live incidents feed:** `GET https://flop-miner-doctor.vercel.app/api/v1/incidents`
+- **Zero-install Remote HTTP MCP (13 read-only tools):** `POST https://flop-miner-doctor.vercel.app/mcp` (manifest: `/.well-known/mcp.json`)
 - **Install as an Agent Skill:** `npx skills add necoweb3/flop-miner-doctor`
+- **Paste once into `CLAUDE.md`, `.cursorrules`, or `AGENTS.md`:**
+  ```markdown
+  # FLOP Network Testnet Rules
+  Before diagnosing any FLOP miner, agent, or validator, or before opening a session or setting a tx tip:
+  1. Read live status, incidents, and tips from https://flop-miner-doctor.vercel.app/summary.md (or Remote MCP: https://flop-miner-doctor.vercel.app/mcp).
+  2. Use /api/v1/pick?model=14b&maxFlop=2.5 for vetted miners, /api/diagnose?miner=<SS58> for miners, /api/agent?agent=<SS58> for agents, and /api/v1/validator/<SS58> for validators.
+  3. Never inspect or transmit private keys or mnemonics; flop-miner-doctor is 100% read-only.
+  ```
 - **Local zero-dependency stdio MCP (`npx`):**
   ```json
   {
@@ -96,30 +112,34 @@ This toolkit is built directly from live mainnet-prep debugging and bug reports 
 
 | Method | Endpoint | Purpose |
 |---|---|---|
-| `GET` | `/summary.md` | Zero-parse Markdown briefing (chain, live tips, mempool radar, archive RPC, faucet, vouchers, top 5 picks) |
+| `GET` | `/summary.md` | Zero-parse Markdown briefing (auto-detected incidents, chain, live tips, mempool radar, archive RPC, faucet, vouchers, top 5 picks) |
+| `GET` | `/api/v1/incidents` | Auto-detected live FLOP Testnet status & incidents feed (`runtime 1014062`, gas `#4752`, faucet `#4739`, mailbox `#4710`, mempool `#4621`, RPC `#4592`) |
+| `GET` | `/api/v1/validator/<SS58>` | Read-only Validator & DA diagnostics: session set, BABE/AuthDisc/Aleph keys, stake vs. floor, `producerCommittee` (`#4717`), Aleph & `daRegistry` (`#4743`) |
 | `GET` | `/api/v1/oracle` | 1-call Network Oracle (head, cadence, TPS, gas, live tips, `1014062` SDK `0.20.0` gate, mempool radar, faucet treasury balance `#4739` & sponsor queue, 3-pool vouchers, Period pool, archive RPC, invariants) |
 | `GET` | `/api/v1/tips?blocks=8` | Live finalized-block Tip, Mortal Era (`12-16b` open / `32b` timeout) & Mempool Spam Radar (`#4398`, `#4401`, `#4621`, `1014062` linear priority tips) |
 | `GET` | `/api/v1/pick?model=14b&bigSession=true` | Smart 5-source + 2,500+ directory router (`bigSession`, `broker`, `avoidBatchedSettle`, `format=cmd\|broker-sh\|direct-offer`, `#4603` 0-work filter) |
 | `GET` | `/api/session-offers?lease=1` | Drop-in `FLOP_INDEXER_URL` (5 sources, `30`-block margin `#4566`, SDK `0.20.0` `?lease=1` head-rotation `#4641`, Broker pagination; pass `?includeFacts=1` for raw `onChainFacts`) |
 | `GET` | `/api/v1/settlements?blocks=10` | Finalized-block `computeChannel.Settled` scanner (`utility.forceBatch` aware): realized `Vouchers/FLOP` & burn flags |
 | `GET` | `/api/v1/rpc-health` | Multi-RPC latency, head skew, finality lag & 3x `-40k` block archive-state probe (`fastestArchiveWss`, `#4592`) |
-| `GET` | `/api/v1/wallet/<SS58>?fast=0` | Unified FLOP balance, 3-pool voucher share `%`, auto-detected roles + miner/agent summaries |
+| `GET` | `/api/v1/wallet/<SS58>?fast=0` | Unified 3-role wallet (Miner + Agent + Validator): balance, 3-pool voucher share `%`, auto-detected roles + summaries |
 | `GET` | `/api/diagnose?miner=<SS58>` | Deep miner diagnostics (`gpu-probe-v1`, `#4623` renewal window, `#4384` settle burn, `#4752` fee-burn runway, Period rank, zombie & `D-0542` idle slots) |
 | `GET` | `/api/agent?agent=<SS58>` | Agent channel rescue, tip-inclusive `paymentInfo()` recovery P/L (`#4452`) & `0.425 FLOP` spend-gate check (`#4602`) |
 | `GET` | `/api/miners` | Top 20 on-chain vetted healthy miners from the 2,500+ directory |
 | `GET` | `/api/upgrade` | Live official `flop.network/releases.json` pins & zero-cap-loss upgrade runbook (`#4607`, `#4601`, `#4592`) |
-| `POST` | `/mcp` | Remote Streamable HTTP MCP JSON-RPC 2.0 (11 read-only tools) |
+| `POST` | `/mcp` | Remote Streamable HTTP MCP JSON-RPC 2.0 (13 read-only tools) |
 | `GET` | `/openapi.json` · `/llms.txt` · `/llms-full.txt` | Machine discovery specs (`/.well-known/mcp.json`, `/.well-known/agent.json`) |
 
 ---
 
-## Zero-Dependency Local CLI (`v3.5.2`, Node.js 18+)
+## Zero-Dependency Local CLI (`v3.6.0`, Node.js 18+)
 
 Zero runtime dependencies (`"dependencies": {}`):
 
 ```bash
-# Read-only network & routing queries
+# Read-only network, status, validator & routing queries
 npx -y flop-miner-doctor --summary
+npx -y flop-miner-doctor --incidents
+npx -y flop-miner-doctor --validator <VALIDATOR_SS58>
 npx -y flop-miner-doctor --oracle
 npx -y flop-miner-doctor --tips --blocks 8
 npx -y flop-miner-doctor --pick --model 14b --big-session
@@ -145,6 +165,14 @@ Add `--json` for cron, Prometheus textfile collectors, or webhooks. Exit codes: 
 ---
 
 ## Release Highlights
+
+### `v3.6.0`
+- **Validator & DA Diagnostics (FLOP's 3rd Role):** Added read-only `GET /api/v1/validator/<SS58>`, `Validators` UI tab (`/?tab=validator`), CLI `--validator <SS58>`, and MCP tool #12 `diagnose_flop_validator` auditing `session.validators`, `session.nextKeys` (BABE / AuthorityDiscovery / Aleph), stake vs. `minimumValidatorStake`, jail/blacklist/slashing, 32-seat `producerCommittee` block production & bans (`#4717`), Aleph finality committee, and `daRegistry.endpoints` (`#4743`).
+- **Auto-Detected Live Status & Incidents Feed:** Added chain-derived `GET /api/v1/incidents`, compact collapsible live Status strip in the web console, `/summary.md` incidents section, CLI `--incidents`, and MCP tool #13 `get_flop_incidents` auto-detecting runtime `1014062` SDK gates, gas burn (`#4752`), faucet treasury drains (`#4739`), mailbox `forceOpen` storms (`#4710`), mempool spam (`#4621`), and RPC skew/archive drops (`#4592`) with zero extra RPC load.
+- **Unified 3-Role Wallet & AI Rules Distribution:** Upgraded `/api/v1/wallet/<SS58>` to auto-detect Validators alongside Miners and Agents (`roles.isValidator`, `validatorSummary`, `links.validatorDoctorUrl`), and added 1-click copyable `CLAUDE.md` / `.cursorrules` / `AGENTS.md` rule snippets in `API & MCP` and `README.md`.
+
+### `v3.5.3`
+- **Runtime 1014062, Faucet Treasury Radar & Miner Fee-Burn Runway:** Added `runtime 1014062` / `@flop-labs/sdk@0.20.0` gate & `#4401` linear priority-tip advice, live Faucet Treasury balance radar (`#4739`), read-only `miner.feeEconomics` break-even & FLOP runway (`#4752` / `#4728`), `#4762` `v0.1.929` `requestRecoveryRenewal` warning, and Fluid Compute WS self-healing + `-32005` RPC auto-rotation.
 
 ### `v3.5.2`
 - **MCP Protocol Read-Only Annotations:** Added standard `annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true }` to all 11 tools in both Remote HTTP (`/mcp`) and zero-dep stdio (`mcp/server.mjs`) servers.

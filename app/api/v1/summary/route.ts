@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import {
   SERVICE_VERSION,
   fetchLiveTipOracle,
+  fetchNetworkIncidents,
   fetchNetworkOracle,
   fetchRpcHealth,
   pickBestMiners,
@@ -29,19 +30,35 @@ export async function GET() {
       fetchRpcHealth().catch(() => null),
       pickBestMiners({ maxFlop: 4, limit: 5 }).catch(() => null),
     ]);
+    const incidents = await fetchNetworkIncidents().catch(() => null);
 
     const lines: string[] = [
       `# FLOP Network Testnet Live Briefing (flop-miner-doctor v${SERVICE_VERSION})`,
       '',
-      `> Generated: ${oracle.checkedAt} | 100% Read-Only | Remote MCP: https://flop-miner-doctor.vercel.app/mcp`,
+      `> Generated: ${oracle.checkedAt} | 100% Read-Only | Remote MCP (13 tools): https://flop-miner-doctor.vercel.app/mcp`,
       `> Drop-in Indexer: \`export FLOP_INDEXER_URL=https://flop-miner-doctor.vercel.app\``,
       '',
+    ];
+
+    if (incidents) {
+      lines.push(
+        `## Live Network Status & Auto-Detected Incidents (${incidents.overallStatus})`,
+        `- **Headline:** ${incidents.headline}`,
+        ...incidents.incidents.map(
+          (i) =>
+            `- **[${i.severity}] ${i.title}${i.issueRef ? ` (${i.issueRef})` : ''}:** ${i.summary} Action: ${i.action}`
+        ),
+        ''
+      );
+    }
+
+    lines.push(
       '## Chain & Gas',
       `- **Head / Finalized:** #${oracle.chain.head.toLocaleString('en-US')} / #${oracle.chain.finalizedHead?.toLocaleString('en-US') ?? '?'} (specVersion ${oracle.chain.specVersion})`,
       `- **Speed / Activity:** ~${oracle.chain.avgBlockTimeMs} ms/block | TPS: ${oracle.chain.tps ?? '?'} | 24h txs: ${oracle.chain.txVolume24h?.toLocaleString('en-US') ?? '?'} | Active validators: ${oracle.chain.activeValidators ?? '?'}`,
       `- **Gas Regime:** ${oracle.gas.feeMultiplier}x (${oracle.gas.regime}) | Est fees: open ~${oracle.gas.estOpenFeeFlop} FLOP, timeout ~${oracle.gas.estTimeoutFeeFlop} FLOP, settle ~${oracle.gas.estSettleFeeFlop} FLOP`,
-      '',
-    ];
+      ''
+    );
 
     if (tips) {
       lines.push(
@@ -139,12 +156,15 @@ export async function GET() {
       '',
       '## Machine-Native Endpoints',
       '- JSON Oracle: `GET https://flop-miner-doctor.vercel.app/api/v1/oracle`',
+      '- Live Incidents Feed: `GET https://flop-miner-doctor.vercel.app/api/v1/incidents`',
+      '- Validator Diagnostics: `GET https://flop-miner-doctor.vercel.app/api/v1/validator/<SS58>`',
       '- Live Tip Oracle: `GET https://flop-miner-doctor.vercel.app/api/v1/tips?blocks=8`',
       '- Smart Miner Picker: `GET https://flop-miner-doctor.vercel.app/api/v1/pick?model=14b&maxFlop=2.5`',
       '- Broker Indexer: `GET https://flop-miner-doctor.vercel.app/api/session-offers`',
       '- Realized Settlements: `GET https://flop-miner-doctor.vercel.app/api/v1/settlements?blocks=10`',
       '- Multi-RPC & Archive Health: `GET https://flop-miner-doctor.vercel.app/api/v1/rpc-health`',
-      '- Remote HTTP MCP (11 tools): `POST https://flop-miner-doctor.vercel.app/mcp`',
+      '- Unified 3-Role Wallet: `GET https://flop-miner-doctor.vercel.app/api/v1/wallet/<SS58>`',
+      '- Remote HTTP MCP (13 tools): `POST https://flop-miner-doctor.vercel.app/mcp`',
       '- OpenAPI 3.1 Spec: `GET https://flop-miner-doctor.vercel.app/openapi.json`'
     );
 

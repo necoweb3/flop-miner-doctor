@@ -1,16 +1,19 @@
 #!/usr/bin/env node
 /**
- * flop-miner-doctor v3.5.3 - Zero-dependency FLOP Testnet Oracle, Live Tip Oracle,
- * Smart Router, Realized Settlements, Archive RPC Health, and Miner/Agent Diagnostics CLI.
+ * flop-miner-doctor v3.6.0 - Zero-dependency FLOP Testnet Oracle, Live Incidents Feed,
+ * Validator & DA Diagnostics, Live Tip Oracle, Smart Router, Realized Settlements,
+ * Archive RPC Health, and Miner/Agent Diagnostics CLI.
  *
- * Read-only by default. Instant v3.5 machine-native query modes:
- *   --summary        Zero-parse Markdown AI briefing (gas, live tips, archive RPC, top 5 picks)
- *   --oracle         1-call FLOP Testnet Network Oracle (gas, live tips, faucet, voucher pools)
- *   --tips           Live finalized-block Tip & Inclusion Oracle (untipped %, p50/p90, per-call minTip)
- *   --pick           Smart live miner picker across 4 indexers (--model, --max-flop, --broker, --avoid-batched)
- *   --settlements    Live on-chain realized computeChannel.Settled Vouchers/FLOP scanner (--blocks)
- *   --rpc-health     Multi-RPC latency, head skew & -40k block archive-state consistency check (#4592)
- *   --wallet <SS58>  Unified wallet lookup (balance, 3-pool voucher share %, miner & agent summary)
+ * Read-only by default. Instant v3.6 machine-native query modes:
+ *   --summary          Zero-parse Markdown AI briefing (incidents, gas, live tips, archive RPC, top 5 picks)
+ *   --incidents        Auto-detected live FLOP Testnet status & incidents feed (runtime, gas, faucet, mailbox, mempool, RPC)
+ *   --validator <SS58> Read-only Validator & DA endpoint diagnostics (session set, keys, stake, producer #4717, DA #4743)
+ *   --oracle           1-call FLOP Testnet Network Oracle (gas, live tips, faucet, voucher pools)
+ *   --tips             Live finalized-block Tip & Inclusion Oracle (untipped %, p50/p90, per-call minTip)
+ *   --pick             Smart live miner picker across 5 indexers (--model, --max-flop, --broker, --avoid-batched)
+ *   --settlements      Live on-chain realized computeChannel.Settled Vouchers/FLOP scanner (--blocks)
+ *   --rpc-health       Multi-RPC latency, head skew & -40k block archive-state consistency check (#4592)
+ *   --wallet <SS58>    Unified 3-role wallet lookup (balance, 3-pool voucher share %, miner, agent & validator summary)
  *
  * Host miner diagnostics & safe opt-in flags:
  *   --check-probe    Run Runtime 1.14.58 gpu-probe-v1 hardware/CUDA/VRAM pre-flight check
@@ -26,7 +29,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameS
 import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const VERSION = '3.5.3';
+const VERSION = '3.6.0';
 const DEFAULT_API_BASE = 'https://flop-miner-doctor.vercel.app';
 const DEFAULT_RPCS = [
   'https://flop-testnet-rpc.publicnode.com',
@@ -49,6 +52,8 @@ function parseArgs(argv) {
     miner: process.env.FLOP_MINER_ADDRESS || '',
     apiBase: process.env.FLOP_DOCTOR_API_BASE || DEFAULT_API_BASE,
     summary: false,
+    incidents: false,
+    validator: '',
     oracle: false,
     tips: false,
     pick: false,
@@ -80,6 +85,8 @@ function parseArgs(argv) {
     if (k === '--help' || k === '-h') args.help = true;
     else if (k === '--json') args.json = true;
     else if (k === '--summary') args.summary = true;
+    else if (k === '--incidents' || k === '--status') args.incidents = true;
+    else if (k === '--validator') args.validator = next();
     else if (k === '--oracle') args.oracle = true;
     else if (k === '--tips') args.tips = true;
     else if (k === '--pick') args.pick = true;
@@ -142,8 +149,10 @@ OPTIONS:
   --miner <SS58>             Optional miner SS58 address to include live gpu-probe-v1 & Block Rewards
   --api-base <url>           Optional API base (default: https://flop-miner-doctor.vercel.app)
 
-V3.5 ORACLE, TIP & MEMPOOL RADAR, ARCHIVE RPC, ROUTER & WALLET MODES:
-  --summary                  Zero-parse Markdown AI briefing (gas, live tips, archive RPC, top 5 picks)
+V3.6 ORACLE, INCIDENTS, VALIDATOR, TIP & MEMPOOL RADAR, ARCHIVE RPC, ROUTER & WALLET MODES:
+  --summary                  Zero-parse Markdown AI briefing (incidents, gas, live tips, archive RPC, top 5 picks)
+  --incidents                Auto-detected live FLOP Testnet status & incidents feed (exit 0/1/2)
+  --validator <SS58>         Read-only Validator & DA diagnostics (session set, keys, stake, producer #4717, DA #4743)
   --oracle                   1-call live Testnet Oracle (gas, live tips, faucet, 3-pool vouchers, RPC)
   --tips                     Live finalized-block Tip & Inclusion Oracle (--blocks <n>, untipped %, per-call minTip)
   --pick                     Pick best live routable miner across 4 indexers (hayesfloptribe + flopmesh + chaindeai + gridnode)
@@ -1105,6 +1114,37 @@ async function runV3Mode(opts) {
     return 0;
   }
 
+  if (opts.incidents) {
+    const d = await fetchV3('/api/v1/incidents');
+    if (opts.json) { console.log(JSON.stringify(d, null, 2)); return d.overallStatus === 'INCIDENT' ? 2 : d.overallStatus === 'DEGRADED' ? 1 : 0; }
+    console.log(`\nflop-miner-doctor v${VERSION} - Live FLOP Testnet Status & Incidents [${d.overallStatus}] (#${d.chain?.headBlock?.toLocaleString?.('en-US')}, spec ${d.chain?.specVersion}, gas ${d.chain?.feeMultiplier}x)`);
+    console.log(`  Headline : ${d.headline}`);
+    for (const item of d.incidents || []) {
+      const ref = item.issueRef ? ` (${item.issueRef})` : '';
+      console.log(`  [${item.severity.padEnd(8)}] ${item.title}${ref}`);
+      console.log(`             ${item.summary}`);
+      console.log(`             Action: ${item.action}`);
+    }
+    console.log('');
+    return d.overallStatus === 'INCIDENT' ? 2 : d.overallStatus === 'DEGRADED' ? 1 : 0;
+  }
+
+  if (opts.validator) {
+    const d = await fetchV3(`/api/v1/validator/${encodeURIComponent(opts.validator.trim())}`);
+    if (opts.json) { console.log(JSON.stringify(d, null, 2)); return d.verdict === 'CRITICAL' ? 2 : d.verdict === 'DEGRADED' ? 1 : 0; }
+    console.log(`\nflop-miner-doctor v${VERSION} - Validator Diagnostics [${d.verdict}] (${d.validator?.address})`);
+    console.log(`  Session  : #${d.network?.currentSession} | inSessionSet=${d.validator?.inSessionSet} | disabled=${d.validator?.sessionDisabled} | keys=${d.validator?.hasNextKeys ? '3/3' : 'MISSING'}`);
+    console.log(`  Stake    : ${d.validator?.stake?.totalFlop?.toLocaleString?.('en-US')} FLOP (floor ${d.network?.minimumValidatorStakeFlop?.toLocaleString?.('en-US')}) | jailed=${d.validator?.penalties?.jailed} | slashes=${d.validator?.penalties?.slashingEventCount}`);
+    console.log(`  Producer : inCurrent=${d.validator?.producer?.inCurrentCommittee} | authored=${d.validator?.producer?.authoredBlocks} (~${d.validator?.producer?.expectedBlocks} exp, ${d.validator?.producer?.productionPct ?? 0}%) | bannedUntil=${d.validator?.producer?.bannedUntilSession ?? 'none'}`);
+    console.log(`  Aleph/DA : alephCommittee=${d.validator?.aleph?.inCurrentCommittee} (lag ${d.network?.finalityLagBlocks}b) | DA=${d.validator?.da?.endpointUrl ?? 'MISSING'}`);
+    for (const c of d.checks || []) {
+      console.log(`  [${c.status.padEnd(4)}] ${c.title}: ${c.value}`);
+      if (c.remediation) console.log(`         Fix: ${c.remediation}`);
+    }
+    console.log('');
+    return d.verdict === 'CRITICAL' ? 2 : d.verdict === 'DEGRADED' ? 1 : 0;
+  }
+
   if (opts.oracle) {
     const d = await fetchV3('/api/v1/oracle');
     if (opts.json) { console.log(JSON.stringify(d, null, 2)); return 0; }
@@ -1231,6 +1271,7 @@ async function runV3Mode(opts) {
     console.log(`  Vouchers : Agent ${d.vouchers.agent.balance} (${d.vouchers.agent.poolSharePct}%) | Miner ${d.vouchers.minerInference.balance} (${d.vouchers.minerInference.poolSharePct}%) | BlockReward ${d.vouchers.minerBlockReward.balance} (${d.vouchers.minerBlockReward.poolSharePct}%)`);
     if (d.minerSummary) console.log(`  Miner    : ${d.minerSummary.verdict} | ${d.minerSummary.calibrationMode} | cap=${d.minerSummary.capGflopsPerSec} | Period rank=#${d.minerSummary.periodRank ?? '?'} (~${d.minerSummary.periodEstPayoutFlop} FLOP)`);
     if (d.agentSummary) console.log(`  Agent    : ${d.agentSummary.verdict} | channels=${d.agentSummary.totalChannels} (expired=${d.agentSummary.expiredChannels}) | locked=${d.agentSummary.lockedEscrowFlop} FLOP | gate=${d.agentSummary.spendGateUnlocked ? 'UNLOCKED' : 'LOCKED'}`);
+    if (d.validatorSummary) console.log(`  Validator: registered=${d.validatorSummary.registered} | inSessionSet=${d.validatorSummary.inSessionSet} | stake=${d.validatorSummary.totalStakeFlop} FLOP | daEndpoint=${d.validatorSummary.hasDaEndpoint ? 'YES' : 'MISSING'}`);
     console.log('');
     return 0;
   }
@@ -1247,7 +1288,7 @@ if (opts.printSystemd) {
   printSystemdUnits(opts);
   process.exit(0);
 }
-if (opts.summary || opts.oracle || opts.tips || opts.rpcHealth || opts.pick || opts.settlements || opts.wallet) {
+if (opts.summary || opts.incidents || opts.validator || opts.oracle || opts.tips || opts.rpcHealth || opts.pick || opts.settlements || opts.wallet) {
   try {
     const code = await runV3Mode(opts);
     process.exit(code ?? 0);

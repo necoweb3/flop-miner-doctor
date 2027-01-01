@@ -3,8 +3,8 @@
   "serverInfo": {
     "name": "flop-miner-doctor",
     "title": "FLOP Testnet Oracle, Live Tip Oracle, Smart Router & Diagnostics",
-    "version": "3.5.3",
-    "description": "Zero-dependency, 100% read-only 11-tool MCP server (Remote Streamable HTTP + stdio), OpenAPI 3.1 REST Oracle (runtime 1014062), Live Block Tip & Mempool Radar, Faucet Treasury Radar (#4739), Archive-State RPC Health (#4592), Markdown /summary.md, 5-source SDK 0.20.0 ?lease=1 FLOP_INDEXER_URL meta-aggregator (Broker 0.1.882 ready), and miner fee-burn (#4752) diagnostic CLI for FLOP Network Testnet."
+    "version": "3.6.0",
+    "description": "Zero-dependency, 100% read-only 13-tool MCP server (Remote Streamable HTTP + stdio), OpenAPI 3.1 REST Oracle (runtime 1014062), Auto-Detected Live Incidents Feed (/api/v1/incidents), Validator & DA Diagnostics (/api/v1/validator/<SS58>, #4717/#4743), Live Block Tip & Mempool Radar, Faucet Treasury Radar (#4739), Archive-State RPC Health (#4592), Markdown /summary.md, 5-source SDK 0.20.0 ?lease=1 FLOP_INDEXER_URL meta-aggregator (Broker 0.1.882 ready), and miner fee-burn (#4752) diagnostic CLI for FLOP Network Testnet."
   },
   "websiteUrl": "https://flop-miner-doctor.vercel.app",
   "repository": "https://github.com/necoweb3/flop-miner-doctor",
@@ -47,6 +47,8 @@
     "endpoints": [
       "GET /summary.md",
       "GET /api/v1/oracle",
+      "GET /api/v1/incidents",
+      "GET /api/v1/validator/<SS58>",
       "GET /api/v1/tips?blocks=8",
       "GET /api/v1/pick?model=14b&maxFlop=2.5&limit=5",
       "GET /api/v1/pick?model=14b&broker=true&format=broker-sh",
@@ -106,6 +108,14 @@
     {
       "name": "get_flop_upgrade_runbook",
       "description": "Live flop.network/releases.json pinned versions, Runtime 1.14.58 gpu-probe-v1 zero-cap-loss rules (#4198, #4203, #4216), and host pre-flight CLI command."
+    },
+    {
+      "name": "diagnose_flop_validator",
+      "description": "Read-only on-chain FLOP Testnet validator audit: session set, BABE/AuthDisc/Aleph keys, stake vs. floor, jail/slashing, producerCommittee block production (#4717), Aleph committee, and daRegistry endpoint (#4743)."
+    },
+    {
+      "name": "get_flop_incidents",
+      "description": "Auto-detected live FLOP Testnet status & incidents feed (runtime 1014062 SDK gate, high gas #4752, faucet treasury #4739, mailbox forceOpen storm #4710, mempool spam #4621, RPC archive health #4592)."
     }
   ]
 }

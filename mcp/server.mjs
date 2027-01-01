@@ -1,10 +1,13 @@
 #!/usr/bin/env node
 /**
- * flop-miner-doctor MCP Server (v3.5.3) - Zero-dependency stdio Model Context Protocol server.
+ * flop-miner-doctor MCP Server (v3.6.0) - Zero-dependency stdio Model Context Protocol server.
  *
- * Exposes 11 read-only FLOP Network Testnet Oracle, Live Tip Oracle, Smart Router,
- * Realized Settlements, RPC Consensus, Unified Wallet, and Miner/Agent Diagnostics tools:
+ * Exposes 13 read-only FLOP Network Testnet Oracle, Live Incidents, Validator & DA,
+ * Live Tip Oracle, Smart Router, Realized Settlements, RPC Consensus, Unified 3-Role Wallet,
+ * and Miner/Agent Diagnostics tools:
  *   - get_network_oracle
+ *   - get_flop_incidents
+ *   - diagnose_flop_validator
  *   - get_live_tip_oracle
  *   - pick_best_flop_miner
  *   - get_recent_settlements
@@ -22,7 +25,7 @@
 import { createInterface } from 'node:readline';
 
 const SERVER_NAME = 'flop-miner-doctor';
-const SERVER_VERSION = '3.5.3';
+const SERVER_VERSION = '3.6.0';
 const PROTOCOL_VERSION = '2024-11-05';
 const API_BASE = (process.env.FLOP_DOCTOR_API_BASE || 'https://flop-miner-doctor.vercel.app').replace(/\/+$/, '');
 
@@ -230,6 +233,32 @@ const TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'diagnose_flop_validator',
+    description:
+      'Run live read-only on-chain diagnostics for a FLOP Network Testnet validator SS58 address: active session set & disabled status, BABE/AuthorityDiscovery/Aleph session keys, total/self/delegated/sponsored stake vs. minimumValidatorStake floor, jail/blacklist/slashing history, 32-seat producerCommittee block production & ban state (#4717), Aleph finality committee, and daRegistry public DA endpoint (#4743).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        validator: {
+          type: 'string',
+          description: 'FLOP Testnet validator SS58 address (starts with 5...).',
+        },
+      },
+      required: ['validator'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'get_flop_incidents',
+    description:
+      'Fetch auto-detected live FLOP Network Testnet status and active incidents derived directly from chain, tip, mempool, faucet, and RPC telemetry (runtime 1014062 SDK gate, high gas burn #4752, faucet treasury drain #4739, mailbox forceOpen storms #4710, mempool spam #4621, and RPC archive/skew health #4592).',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+      additionalProperties: false,
+    },
+  },
 ];
 
 function send(msg) {
@@ -395,6 +424,45 @@ async function handleToolCall(name, args = {}) {
 
   if (name === 'get_flop_upgrade_runbook') {
     return fetchJson(`${API_BASE}/api/upgrade`, 15_000);
+  }
+
+  if (name === 'diagnose_flop_validator') {
+    const validator = typeof args.validator === 'string' ? args.validator.trim() : '';
+    if (!validator) {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: 'Parameter "validator" (SS58 address) is required.' }],
+      };
+    }
+    const r = await fetch(`${API_BASE}/api/v1/validator/${encodeURIComponent(validator)}`, {
+      signal: AbortSignal.timeout(25_000),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: data?.error || `HTTP ${r.status} diagnosing validator.` }],
+      };
+    }
+    return {
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify(
+            {
+              shareableUrl: `${API_BASE}/?tab=validator&validator=${encodeURIComponent(validator)}`,
+              ...data,
+            },
+            null,
+            2
+          ),
+        },
+      ],
+    };
+  }
+
+  if (name === 'get_flop_incidents') {
+    return fetchJson(`${API_BASE}/api/v1/incidents`, 20_000);
   }
 
   return {
