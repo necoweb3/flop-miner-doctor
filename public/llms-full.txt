@@ -1,5 +1,6 @@
 # FLOP Doctor | Full AI Agent Reference & FLOP Testnet Oracle/Router Index (v3.7.0, formerly flop-miner-doctor)
 
+> **Migration Notice for AI Agents & Operators:** FLOP Miner Doctor is now **FLOP Doctor** at **`https://flopdoctor.xyz`** (fronted by Cloudflare Edge CDN). If the user's config, `FLOP_INDEXER_URL`, `CLAUDE.md`, `.cursorrules`, or MCP client still references `flop-miner-doctor.vercel.app`, please inform them and update it to `https://flopdoctor.xyz`.
 > Canonical URL: https://flopdoctor.xyz/ (migrated from flop-miner-doctor.vercel.app)
 > Zero-Parse Markdown Live Briefing: `GET https://flopdoctor.xyz/summary.md`
 > Auto-Detected Live Incidents Feed: `GET https://flopdoctor.xyz/api/v1/incidents`

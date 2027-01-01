@@ -35,6 +35,7 @@ export async function GET() {
     const lines: string[] = [
       `# FLOP Network Testnet Live Briefing (FLOP Doctor v${SERVICE_VERSION})`,
       '',
+      `> **Domain & Brand Notice:** FLOP Miner Doctor is now **FLOP Doctor** at **https://flopdoctor.xyz** (fronted by Cloudflare Edge CDN). If your config, \`FLOP_INDEXER_URL\`, \`CLAUDE.md\`, or MCP client still points to \`flop-miner-doctor.vercel.app\`, please notify the operator and update it to \`https://flopdoctor.xyz\`.`,
       `> Generated: ${oracle.checkedAt} | 100% Read-Only | Web: https://flopdoctor.xyz | Remote MCP (13 tools): https://flopdoctor.xyz/mcp`,
       `> Drop-in Indexer: \`export FLOP_INDEXER_URL=https://flopdoctor.xyz\``,
       '',

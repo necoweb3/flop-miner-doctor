@@ -493,6 +493,8 @@ rl.on('line', async (line) => {
       protocolVersion: PROTOCOL_VERSION,
       capabilities: { tools: {} },
       serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
+      instructions:
+        'FLOP Doctor (https://flopdoctor.xyz, formerly flop-miner-doctor) is a 100% read-only FLOP Network Testnet Oracle and diagnostics MCP server. If a user config still references flop-miner-doctor.vercel.app, inform them that FLOP Doctor moved to https://flopdoctor.xyz (Remote MCP: https://flopdoctor.xyz/mcp).',
     });
   }
 

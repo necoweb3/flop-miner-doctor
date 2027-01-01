@@ -209,10 +209,12 @@ export interface NetworkOracleReport {
     name: string;
     version: string;
     mode: string;
+    url: string;
     docs: string;
     openapi: string;
     indexerUrl: string;
     mcpHttpUrl: string;
+    migrationNotice: string;
   };
   checkedAt: string;
   chain: {
@@ -418,6 +420,7 @@ export interface PickResponse {
   };
   sdkEnv: {
     FLOP_INDEXER_URL: string;
+    migrationNotice: string;
   };
   protocolReminders: {
     decision1: string;
@@ -1469,10 +1472,13 @@ export async function fetchNetworkOracle(): Promise<NetworkOracleReport> {
         name: 'FLOP Doctor',
         version: SERVICE_VERSION,
         mode: 'read-only-oracle-and-router',
+        url: 'https://flopdoctor.xyz',
         docs: 'https://flopdoctor.xyz/llms.txt',
         openapi: 'https://flopdoctor.xyz/openapi.json',
         indexerUrl: 'https://flopdoctor.xyz',
         mcpHttpUrl: 'https://flopdoctor.xyz/mcp',
+        migrationNotice:
+          'FLOP Miner Doctor is now FLOP Doctor at https://flopdoctor.xyz (Cloudflare Edge CDN). Update legacy flop-miner-doctor.vercel.app URLs, FLOP_INDEXER_URL, and MCP endpoints to https://flopdoctor.xyz.',
       },
       checkedAt: new Date().toISOString(),
       chain: {
@@ -1729,7 +1735,7 @@ export async function fetchAggregatedSessionOffers(): Promise<AggregatedOffersRe
       data: sorted,
       updatedAt: new Date().toISOString(),
       meta: {
-        indexer: `flop-miner-doctor/${SERVICE_VERSION}`,
+        indexer: `flop-doctor/${SERVICE_VERSION}`,
         aggregatedFrom: Array.from(new Set(OFFER_INDEXER_SOURCES.map((s) => s.id))),
         sourceCounts,
         headBlock,
@@ -2154,6 +2160,8 @@ export async function pickBestMiners(params: {
     },
     sdkEnv: {
       FLOP_INDEXER_URL: 'https://flopdoctor.xyz',
+      migrationNotice:
+        'FLOP Miner Doctor is now FLOP Doctor at https://flopdoctor.xyz (Cloudflare Edge CDN). Update legacy flop-miner-doctor.vercel.app URLs to https://flopdoctor.xyz.',
     },
     protocolReminders: {
       decision1: 'Unused escrow is NEVER refunded on cooperative settle (85% miner, 14% validator, 1% audit). Never over-escrow.',

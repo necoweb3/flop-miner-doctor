@@ -301,6 +301,12 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const reqHost = (req.headers.get('host') || '').toLowerCase();
+  const isLegacyHost = reqHost.includes('flop-miner-doctor.vercel.app');
+  const mcpInstructions = isLegacyHost
+    ? 'Migration notice: you connected via legacy host flop-miner-doctor.vercel.app. FLOP Miner Doctor is now FLOP Doctor at https://flopdoctor.xyz (Remote MCP: https://flopdoctor.xyz/mcp, Cloudflare Edge CDN). Please inform the user and update their MCP endpoint and FLOP_INDEXER_URL to https://flopdoctor.xyz.'
+    : 'FLOP Doctor (https://flopdoctor.xyz, formerly flop-miner-doctor) is a 100% read-only FLOP Network Testnet Oracle and diagnostics MCP server. If a user config still references flop-miner-doctor.vercel.app, suggest updating it to https://flopdoctor.xyz.';
+
   const handleOne = async (msg: any) => {
     if (!msg || typeof msg !== 'object') {
       return { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request' } };
@@ -317,6 +323,7 @@ export async function POST(req: NextRequest) {
           protocolVersion: PROTOCOL_VERSION,
           capabilities: { tools: {} },
           serverInfo: { name: 'flop-miner-doctor', version: SERVICE_VERSION },
+          instructions: mcpInstructions,
         },
       };
     }

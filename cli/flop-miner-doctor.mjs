@@ -1105,6 +1105,11 @@ function printHuman(report) {
 
 async function runV3Mode(opts) {
   const base = (opts.apiBase || DEFAULT_API_BASE).replace(/\/+$/, '');
+  if (base.includes('flop-miner-doctor.vercel.app')) {
+    process.stderr.write(
+      '[FLOP Doctor] Notice: flop-miner-doctor.vercel.app moved to https://flopdoctor.xyz (Cloudflare Edge CDN). Please update --api-base / FLOP_DOCTOR_API_BASE to https://flopdoctor.xyz.\n'
+    );
+  }
   const fetchV3 = async (path) => {
     const r = await fetch(`${base}${path}`, { signal: AbortSignal.timeout(25_000) });
     const data = await r.json().catch(() => ({}));

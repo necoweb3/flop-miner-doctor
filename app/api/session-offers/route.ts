@@ -198,6 +198,9 @@ export async function GET(req: NextRequest) {
           }),
     };
 
+    const reqHost = (req.headers.get('host') || '').toLowerCase();
+    const isLegacyHost = reqHost.includes('flop-miner-doctor.vercel.app');
+
     return NextResponse.json(
       {
         data: serializedPage,
@@ -210,6 +213,13 @@ export async function GET(req: NextRequest) {
         updatedAt: agg.updatedAt,
         meta: {
           ...agg.meta,
+          canonicalUrl: 'https://flopdoctor.xyz/api/session-offers',
+          ...(isLegacyHost
+            ? {
+                migrationNotice:
+                  'Legacy host flop-miner-doctor.vercel.app detected. FLOP Doctor moved to https://flopdoctor.xyz (Cloudflare Edge CDN). Please update FLOP_INDEXER_URL=https://flopdoctor.xyz.',
+              }
+            : {}),
           returned: page.length,
           filteredTotal: total,
           ...(leaseInfo ? { lease: leaseInfo } : {}),

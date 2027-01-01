@@ -29,6 +29,16 @@ const nextConfig = {
         headers: [
           { key: 'Link', value: `<${CANONICAL_ORIGIN}>; rel="canonical"` },
           { key: 'X-Canonical-Domain', value: CANONICAL_ORIGIN },
+          {
+            key: 'X-Migration-Notice',
+            value:
+              'FLOP Miner Doctor is now FLOP Doctor at https://flopdoctor.xyz (Cloudflare Edge CDN). Please update FLOP_INDEXER_URL, API base, and MCP endpoint from flop-miner-doctor.vercel.app to https://flopdoctor.xyz.',
+          },
+          {
+            key: 'Warning',
+            value:
+              '299 - "FLOP Doctor moved to https://flopdoctor.xyz. Legacy host remains compatible; please migrate to https://flopdoctor.xyz."',
+          },
         ],
       },
     ];
