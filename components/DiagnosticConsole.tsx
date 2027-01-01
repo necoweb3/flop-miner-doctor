@@ -360,7 +360,7 @@ export function DiagnosticConsole() {
                   {network.feeMultiplier >= 3 && (
                     <span
                       className="telemetry-chip telemetry-chip-hide-sm"
-                      title="Substrate #4401 priority ceiling: ~0.05-0.10 FLOP tip saturates u64::MAX block priority"
+                      title="Runtime 1014062 linear priority tips (#4401 fixed): check /api/v1/tips for live winning tips"
                     >
                       <span>+0.10 tip</span>
                     </span>

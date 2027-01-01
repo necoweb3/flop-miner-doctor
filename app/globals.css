@@ -639,6 +639,17 @@ input:focus-visible {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
+.control-strip-4 .control-item {
+  flex-wrap: wrap;
+  row-gap: 3px;
+  white-space: normal;
+}
+
+.control-strip-4 .control-sub {
+  flex-basis: 100%;
+  font-size: 11px;
+}
+
 .control-item {
   display: flex;
   align-items: center;
@@ -1681,11 +1692,11 @@ input:focus-visible {
   .control-strip {
     grid-template-columns: 1fr;
   }
-  .control-strip-4 {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
+    .control-strip-4 {
+    grid-template-columns: 1fr;
+  }
 
-.control-item {
+  .control-item {
     border-right: none;
     border-bottom: 1px solid var(--border);
   }

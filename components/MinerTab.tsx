@@ -221,7 +221,7 @@ export function MinerTab({
             disabled={loading}
             onClick={() => onQuickScan(SAMPLE_LEGACY_MINER)}
           >
-            Legacy Retained Cap ({SAMPLE_LEGACY_MINER.slice(0, 6)}…)
+            Probed GTX 1660S ({SAMPLE_LEGACY_MINER.slice(0, 6)}…)
           </button>
         </div>
 
@@ -472,12 +472,12 @@ export function MinerTab({
               </div>
 
               <div className="control-item">
-                <span className="control-k">Tip (#4401)</span>
+                <span className="control-k">Tip (1014062)</span>
                 <span className="control-v" style={{ color: 'var(--white)', flexShrink: 0 }}>
-                  {network.feeMultiplier >= 3 ? '+0.10 FLOP' : '0 FLOP'}
+                  {network.feeMultiplier >= 3 ? '+0.10-0.25 FLOP' : '0 FLOP'}
                 </span>
-                <span className="control-v">
-                  {network.feeMultiplier >= 3 ? 'hits u64::MAX' : 'uncongested'}
+                <span className="control-sub">
+                  {network.feeMultiplier >= 3 ? 'linear priority' : 'uncongested'}
                 </span>
               </div>
             </section>
