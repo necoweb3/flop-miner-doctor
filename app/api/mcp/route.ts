@@ -118,7 +118,7 @@ const MCP_TOOLS = [
   {
     name: 'diagnose_flop_miner',
     description:
-      'Run live read-only on-chain and optional public HTTPS /session/offer diagnostics for a FLOP Testnet miner SS58 address (gpu-probe-v1 cap, lease expiry, #4384 settle-burn scan, Period cooperative G_n rank, expired zombie slots + D-0542 idle 0-work dropCapacityReservation detector, operating-fee balance).',
+      'Run live read-only on-chain and auto-discovered or custom public HTTPS /session/offer diagnostics for a FLOP Testnet miner SS58 address (gpu-probe-v1 cap, lease expiry, D-0418 stake margin #4782, #4384 settle-burn + realized G_n/hr & slot churn, Same-GPU Class Peer Benchmark, ranked P0-P2 priorityActions, Period cooperative G_n rank, expired zombie slots + D-0542 idle 0-work dropCapacityReservation detector, operating-fee runway #4752).',
     inputSchema: {
       type: 'object',
       properties: {

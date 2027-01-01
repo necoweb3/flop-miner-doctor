@@ -78,9 +78,10 @@ curl -sS -X POST "https://flopdoctor.xyz/mcp" \\
 npx skills add necoweb3/flop-miner-doctor`,
   },
   preflight: {
-    label: 'CLI v3.7 & Probe',
-    desc: 'Zero-dependency Node.js 18+ CLI for incidents, validator audit, live tips, mempool radar, oracle, summary, picker, and GPU probe pre-flight.',
-    code: `# Instant CLI v3.7 query modes via npx (zero external dependencies)
+    label: 'CLI v3.8 & Probe',
+    desc: 'Zero-dependency Node.js 18+ CLI for remote miner diagnostics (--diagnose), incidents, validator audit, live tips, mempool radar, oracle, summary, picker, and GPU probe pre-flight.',
+    code: `# Instant CLI v3.8 query modes via npx (zero external dependencies)
+npx -y flop-miner-doctor --diagnose <MINER_SS58>
 npx -y flop-miner-doctor --summary
 npx -y flop-miner-doctor --incidents
 npx -y flop-miner-doctor --validator 5EeNSmuxwBppHkj3pibhkKNeDPuNem8GfpD16ZaBLVQM9FvN
@@ -129,7 +130,7 @@ const ENDPOINTS = [
   { method: 'GET', path: '/api/v1/rpc-health', href: '/api/v1/rpc-health', desc: 'Multi-RPC latency, head skew, finality lag, genesis hash & 3x historical archive-state probe (-40k blks) returning fastestArchiveWss (#4592)' },
   { method: 'GET', path: '/api/v1/wallet/<SS58>?fast=0', href: null, desc: 'Unified 3-role wallet lookup (Miner + Agent + Validator): balance, live share % across all 3 voucher pools + role summaries' },
   { method: 'POST', path: '/mcp', href: '/mcp', desc: 'Zero-install Remote Streamable HTTP MCP JSON-RPC 2.0 endpoint exposing all 13 read-only FLOP Testnet tools' },
-  { method: 'GET', path: '/api/diagnose?miner=<SS58>', href: null, desc: 'Deep miner diagnostics: gpu-probe-v1, #4623 renewal window, #4384 settle-burn, #4752 feeEconomics runway, Period rank, zombie slots & /session/offer probe' },
+  { method: 'GET', path: '/api/diagnose?miner=<SS58>', href: null, desc: 'Deep miner diagnostics: Same-GPU Peer Benchmark, auto-probed /session/offer, D-0418 stake margin (#4782), realized Gₙ/hr & churn, P0-P2 priorityActions, gpu-probe-v1, #4384 burn & #4752 runway' },
   { method: 'GET', path: '/api/agent?agent=<SS58>', href: null, desc: 'Agent channel rescue, tip-inclusive paymentInfo() recovery P/L & 0.425 FLOP minerPaid spend-gate check (#4452 / #4602)' },
   { method: 'GET', path: '/api/miners', href: '/api/miners', desc: 'Top 20 on-chain vetted healthy miners from 2,500+ directory with per-slot Gₙ/s ceilings & Period rank' },
   { method: 'GET', path: '/openapi.json', href: '/openapi.json', desc: 'Full OpenAPI 3.1.0 machine schema for GPT Actions, LangChain, CrewAI & codegen' },

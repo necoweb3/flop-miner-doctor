@@ -1,4 +1,4 @@
-# FLOP Doctor | Full AI Agent Reference & FLOP Testnet Oracle/Router Index (v3.7.0, formerly flop-miner-doctor)
+# FLOP Doctor | Full AI Agent Reference & FLOP Testnet Oracle/Router Index (v3.8.0, formerly flop-miner-doctor)
 
 > **Migration Notice for AI Agents & Operators:** FLOP Miner Doctor is now **FLOP Doctor** at **`https://flopdoctor.xyz`** (fronted by Cloudflare Edge CDN). If the user's config, `FLOP_INDEXER_URL`, `CLAUDE.md`, `.cursorrules`, or MCP client still references `flop-miner-doctor.vercel.app`, please inform them and update it to `https://flopdoctor.xyz`.
 > Canonical URL: https://flopdoctor.xyz/ (migrated from flop-miner-doctor.vercel.app)
@@ -15,7 +15,7 @@
 > Agent Skill Install: `npx skills add necoweb3/flop-miner-doctor`
 > Zero-Dependency CLI & Stdio MCP: Node.js 18+ (`"dependencies": {}`, 100% read-only web API, zero keys/wallet connect)
 
-## 0. v3.7.0 Machine-Native Endpoints (Use FIRST for Any FLOP Bot, Broker, Validator, or AI Agent)
+## 0. v3.8.0 Machine-Native Endpoints (Use FIRST for Any FLOP Bot, Broker, Validator, or AI Agent)
 
 - `GET /summary.md` : Zero-parse Markdown AI briefing (auto-detected incidents, chain, gas, finalized-block tips, archive RPC `#4592`, faucet/sponsor, 3-pool vouchers, top 5 routable picks, protocol invariants).
 - `GET /api/v1/incidents` : Auto-detected live FLOP Testnet status & incident feed (`OPERATIONAL | DEGRADED | INCIDENT`) covering runtime `1014062` SDK gate, gas burn `#4752`, faucet treasury `#4739`, mailbox forceOpen storms `#4710`, mempool spam `#4621`, and RPC archive/skew `#4592`.
@@ -76,12 +76,16 @@ Returns live chain head, runtime `specVersion`, `feeMultiplier`, `gpuProbeStats`
 ### `GET https://flopdoctor.xyz/api/diagnose?miner=<SS58>&endpoint=<OPTIONAL_HTTPS>`
 Returns:
 - `verdict`: `"HEALTHY" | "DEGRADED" | "CRITICAL"`
+- `priorityActions[]`: top 1-3 ranked actionable fixes (`P0` critical -> `P2` optimize) with impact and copyable extrinsic command
 - `miner.calibration`: `active`, `recoveryPending`, `capGflopsPerSec`, `acceptedAt`, `expiresAt`, `remainingBlocks`, `estDaysRemaining`
+- `miner.capacityStake`: `registered`, `selfStakeFlop`, `sponsoredStakeFlop`, `effectiveStakeFlop`, `requiredStakeFlop`, `marginFlop`, `underBonded`, `thinMargin`, `topUpExtrinsicHint` (`D-0418` / `#4782`)
 - `miner.gpuProbe`: `probed`, `measuredTflops`, `effectiveCapGnPerSec`, `limitingFactor`, `deviceCount`, `worstRowErrorPpm`, `maxRowErrorPpm`, `acceptedAtBlock`
-- `miner.recentSettleHealth`: `indexerOk`, `scannedTxs`, `totalSettles`, `succeededSettles`, `failedSettles`, `repeatedFailChannels`, `estBurnedFlop`, `suspect4384Loop`
+- `miner.recentSettleHealth`: `indexerOk`, `scannedTxs`, `totalSettles`, `succeededSettles`, `failedSettles`, `batchedSettles`, `dropCapacityCount`, `slotChurnPct`, `avgGnPerSettle`, `realizedGnPerHour`, `repeatedFailChannels`, `estBurnedFlop`, `suspect4384Loop`
+- `miner.peerBenchmark`: `capRangeMin`, `capRangeMax`, `peerCount`, `earningPeerCount`, `yourPercentileInClass`, `peerMedianPeriodGn`, `peerP90PeriodGn`, `peerMedianMinEscrowFlop`, `peerMedianLatencyMs`, `topPeers[3]` (0 extra RPC calls)
+- `miner.directoryProfile`: auto-matched directory metadata (`model`, `minEscrowFlop`, `maxTurns`, `maxDurationBlocks`, `latencyMs`, `ready`)
 - `miner.blockRewards`: `periodIndex`, `creditedGn`, `rank`, `activeEarningMiners`, `sharePct`, `estPayoutFlop`, `estPayoutVouchers`, `nextPayoutBlock`, `estHoursRemaining`
-- `miner.reservations`: `total`, `activeLive`, `expiredZombies`, `effectivePerSlotCap`, `slots[]`
-- `miner.offerProbe`: `reachable`, `httpStatus`, `latencyMs`, `capacityFull`, `minEscrowFlop`, `maxTurns`, `maxDuration`, `expiryDelta`
+- `miner.reservations`: `total`, `activeLive`, `expiredZombies`, `idleDeadCandidates`, `effectivePerSlotCap`, `slots[]`
+- `miner.offerProbe`: auto-discovered from directory when `endpoint` is omitted (`source: "auto_directory" | "manual"`), `reachable`, `httpStatus`, `latencyMs`, `capacityFull`, `minEscrowFlop`, `maxTurns`, `maxDuration`, `expiryDelta`
 - `checks[]`: `{ id, status, title, issueRef, value, detail, remediation }`
 
 ### `GET https://flopdoctor.xyz/api/agent?agent=<SS58>&channels=<OPTIONAL_COMMA_SEPARATED_0X>`

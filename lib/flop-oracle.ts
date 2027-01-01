@@ -29,7 +29,7 @@ import {
   sanitizeSs58Miner,
 } from './feed-sanitize';
 
-export const SERVICE_VERSION = '3.7.0';
+export const SERVICE_VERSION = '3.8.0';
 export const FLOP_TESTNET_GENESIS =
   '0x918abd58fb16306b30ef3886514cfaebffecb4de43e82b6f8ec4795c43cfd800';
 export const EPOCH_PRICE_PER_GFLOP_FLOP = 2e-8;
@@ -289,6 +289,7 @@ export interface NetworkOracleReport {
     recommendedTurn0MaxGn: number;
     directOfferMinExpiryBlocks: number;
     calibrationLeaseBlocks: number;
+    capacityStakeRule?: string;
   };
 }
 
@@ -533,6 +534,10 @@ export interface UnifiedWalletReport {
     periodRank: number | null;
     periodCreditedGn: number;
     periodEstPayoutFlop: number;
+    underBonded?: boolean;
+    stakeMarginFlop?: number | null;
+    realizedGnPerHour?: number | null;
+    peerPercentile?: number | null;
   } | null;
   agentSummary: {
     verdict: string;
@@ -1598,6 +1603,8 @@ export async function fetchNetworkOracle(): Promise<NetworkOracleReport> {
         recommendedTurn0MaxGn: 270_000,
         directOfferMinExpiryBlocks: 45,
         calibrationLeaseBlocks: 604800,
+        capacityStakeRule:
+          'D-0418 (#4782): effectiveStake (self + sponsored) must be >= 10,000 FLOP + 0.025 * capGflopsPerSec; even a micro shortfall triggers flopPoui.MinerUnderCapacityBonded and refuses all settlements.',
       },
     };
     oracleCache = { fetchedAt: Date.now(), data };
@@ -2615,6 +2622,10 @@ export async function fetchUnifiedWallet(
           periodRank: mDiag.miner.blockRewards?.rank ?? null,
           periodCreditedGn: mDiag.miner.blockRewards?.creditedGn ?? 0,
           periodEstPayoutFlop: mDiag.miner.blockRewards?.estPayoutFlop ?? 0,
+          underBonded: mDiag.miner.capacityStake?.underBonded ?? false,
+          stakeMarginFlop: mDiag.miner.capacityStake?.marginFlop ?? null,
+          realizedGnPerHour: mDiag.miner.recentSettleHealth?.realizedGnPerHour ?? null,
+          peerPercentile: mDiag.miner.peerBenchmark?.yourPercentileInClass ?? null,
         };
       }
       if (aDiag) {

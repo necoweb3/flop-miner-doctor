@@ -3,6 +3,7 @@
 import { Braces, Check, Link2, Search, Sparkles } from 'lucide-react';
 import type { ValidatorDiagnosticReport } from '@/lib/flop-rpc';
 import { LinkedText } from './LinkedText';
+import { PriorityActionsPanel } from './PriorityActionsPanel';
 import {
   FLOP_ISSUES_URL,
   SAMPLE_VALIDATOR,
@@ -161,6 +162,13 @@ export function ValidatorTab({
               </div>
             </div>
           </div>
+
+          <PriorityActionsPanel
+            actions={report.priorityActions}
+            copiedId={copiedId}
+            onCopy={onCopy}
+            scope="validator"
+          />
 
           <div className="metric-strip">
             <div className={`metric-cell ${regStatus === 'FAIL' ? 'cell-fail' : regStatus === 'WARN' ? 'cell-warn' : ''}`}>

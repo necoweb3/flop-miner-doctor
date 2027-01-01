@@ -3,7 +3,7 @@ name: flop-miner-doctor
 description: FLOP Doctor (flopdoctor.xyz) 100% read-only HTTPS JSON API & 13-tool MCP skill for FLOP Network Testnet (runtime 1014062): 1-call Network Oracle + Faucet Treasury Radar (#4739), Auto-Detected Live Incidents Feed (/api/v1/incidents), Validator & DA Diagnostics (/api/v1/validator/<SS58>, #4717/#4743), Live Block Tip & Mempool Spam Radar (/api/v1/tips), 5-source + 2,500+ directory FLOP_INDEXER_URL (SDK 0.20.0 ?lease=1 & Broker 0.1.882 pagination + 30-block margin), smart /api/v1/pick big-session miner router, realized settlements scanner, Remote HTTP MCP (/mcp), and read-only miner fee-burn (#4752) & agent diagnostics.
 ---
 
-# FLOP Doctor Skill (v3.7.0, 100% Read-Only HTTP & MCP)
+# FLOP Doctor Skill (v3.8.0, 100% Read-Only HTTP & MCP)
 
 Use this read-only skill whenever an AI agent or operator needs live, verified **FLOP Network Testnet** chain telemetry via public HTTPS endpoints or MCP (no wallet keys, no private tokens, no remote script downloads, no local shell mutations).
 
@@ -55,7 +55,7 @@ Aggregates fresh routable signed offers across `hayesfloptribe.com`, `flopmesh.c
 ## 4. Deep Miner, Agent & Validator Diagnostics (Read-Only)
 
 - **Miner Doctor:** `GET https://flopdoctor.xyz/api/diagnose?miner=<MINER_SS58>&endpoint=<OPTIONAL_HTTPS_ENDPOINT>`
-  Checks `#4384` failed-settle gas burn loops, `#4752` fee-burn break-even & FLOP runway, Runtime 1.14.58 `gpu-probe-v1` measured TFLOP/s & cap, legacy lease expiry, `MinerBlockReward` period rank & estimated payout, expired zombie slots (`timeout()`), idle 0-work dead slots (`D-0542` `dropCapacityReservation()`), and live public `POST /session/offer` reachability.
+  Auto-discovers and probes the miner's public directory `/session/offer` endpoint if `endpoint` is omitted, computes **Same-GPU Class Peer Benchmark** (`peerBenchmark` vs. `±20%` capacity peers), ranked `P0-P2` **`priorityActions`**, **`D-0418` capacity-bonded stake margin (`#4782`)**, `#4384` failed-settle burn + realized `G_n/hr` & slot churn (`utility.forceBatch` aware), `#4752` fee-burn runway, `gpu-probe-v1` cap, `MinerBlockReward` period rank, expired zombies (`timeout()`), and idle 0-work slots (`D-0542` `dropCapacityReservation()`).
 - **Agent Channel Rescue:** `GET https://flopdoctor.xyz/api/agent?agent=<AGENT_SS58>`
   Audits locked/expired channels (`PendingAck`, `Open`, `Settling`) with live Substrate `paymentInfo()` recovery gas fee profitability (`PROFITABLE_NOW` vs `WAIT_LOWER_GAS`, `#4452`) and live `0.425 FLOP minerPaid` faucet spend-gate shortfall (`#4270`).
 - **Validator & DA Audit:** `GET https://flopdoctor.xyz/api/v1/validator/<VALIDATOR_SS58>`

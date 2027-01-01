@@ -1,9 +1,9 @@
 {
   "name": "flop-miner-doctor",
   "mcpName": "io.github.necoweb3/flop-miner-doctor",
-  "version": "3.7.0",
+  "version": "3.8.0",
   "private": false,
-  "description": "FLOP Doctor (formerly flop-miner-doctor): FLOP Network Testnet Oracle (runtime 1014062), Auto-Detected Incidents Feed, Validator & DA Diagnostics (#4717/#4743), Live Tip & Mempool Radar, Faucet Treasury Radar (#4739), #4752 Miner Fee-Burn Runway, /summary.md, SDK 0.20.0 ?lease=1 5-source FLOP_INDEXER_URL, 0-work /pick router, Remote HTTP + 13-tool stdio MCP server, and zero-dep CLI (https://flopdoctor.xyz)",
+  "description": "FLOP Doctor (formerly flop-miner-doctor): FLOP Network Testnet Oracle (runtime 1014062), Auto-Detected Incidents Feed, Same-GPU Peer Benchmark & D-0418 Stake Margin (#4782), Priority Actions, Validator & DA Diagnostics (#4717/#4743), Live Tip & Mempool Radar, Faucet Treasury Radar (#4739), #4752 Miner Fee-Burn Runway, /summary.md, SDK 0.20.0 ?lease=1 5-source FLOP_INDEXER_URL, 0-work /pick router, Remote HTTP + 13-tool stdio MCP server, and zero-dep CLI (https://flopdoctor.xyz)",
   "license": "MIT",
   "author": "necoweb3",
   "homepage": "https://flopdoctor.xyz",

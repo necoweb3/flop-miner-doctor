@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import type { MinerDiagnosticReport } from '@/lib/flop-rpc';
 import { LinkedText } from './LinkedText';
+import { PriorityActionsPanel } from './PriorityActionsPanel';
 import type { SavedAccount } from './useWatchlist';
 import {
   FLOP_ISSUES_URL,
@@ -108,6 +109,32 @@ export function MinerTab({
 
   const br = report?.miner.blockRewards ?? null;
   const settleHealth = report?.miner.recentSettleHealth ?? null;
+  const capStake = report?.miner.capacityStake ?? null;
+  const peerBench = report?.miner.peerBenchmark ?? null;
+  const dirProfile = report?.miner.directoryProfile ?? null;
+  const stakeTone = capStake?.underBonded ? 'fail' : capStake?.thinMargin ? 'warn' : 'ok';
+  const throughputTone =
+    settleHealth?.suspect4384Loop
+      ? 'fail'
+      : (settleHealth?.slotChurnPct ?? 0) >= 50 || (settleHealth?.failedSettles ?? 0) > 0
+        ? 'warn'
+        : 'ok';
+  const peerTone =
+    checkById('peer_benchmark')?.status === 'WARN'
+      ? 'warn'
+      : (peerBench?.yourPercentileInClass ?? 0) >= 50
+        ? 'ok'
+        : 'warn';
+  const liveEscrowVal =
+    report?.miner.offerProbe?.minEscrowFlop && Number.isFinite(Number(report.miner.offerProbe.minEscrowFlop))
+      ? Number(report.miner.offerProbe.minEscrowFlop)
+      : dirProfile?.minEscrowFlop ?? null;
+  const liveLatencyVal =
+    report?.miner.offerProbe?.reachable
+      ? report.miner.offerProbe.latencyMs
+      : dirProfile?.latencyMs ?? null;
+  const liveWindowVal =
+    report?.miner.offerProbe?.maxDuration ?? dirProfile?.maxDurationBlocks ?? null;
   const epochElapsedPct = br
     ? Math.min(
         100,
@@ -150,8 +177,9 @@ export function MinerTab({
           <h1 className="page-title">Miner Diagnostics</h1>
           <p className="page-desc">
             Inspect calibration lease, <span className="mono">gpu-probe-v1</span> capacity,{' '}
-            <span className="mono">#4384</span> settle burn, cooperative block rewards, and zombie
-            slots directly from FLOP Testnet RPC.
+            <span className="mono">D-0418</span> stake margin (<span className="mono">#4782</span>),{' '}
+            realized <span className="mono">Gₙ/hr</span>, same-GPU peer benchmarks, and auto-probed{' '}
+            <span className="mono">/session/offer</span> directly from FLOP Testnet RPC.
           </p>
         </div>
       </div>
@@ -329,6 +357,7 @@ export function MinerTab({
                   <th>Miner</th>
                   <th>Verdict</th>
                   <th>Cap</th>
+                  <th>D-0418 Stake</th>
                   <th>Period Gₙ</th>
                   <th>Balance</th>
                   <th>#4384 Fails</th>
@@ -338,6 +367,7 @@ export function MinerTab({
               <tbody>
                 {fleetReports.map((fr) => {
                   const fSettle = fr.miner.recentSettleHealth;
+                  const fStake = fr.miner.capacityStake;
                   return (
                     <tr key={fr.miner.address}>
                       <td className="mono" title={fr.miner.address}>
@@ -352,10 +382,19 @@ export function MinerTab({
                       <td className="mono">
                         {fr.miner.calibration.capGflopsPerSec?.toLocaleString('en-US') ?? '0'} Gₙ/s
                       </td>
+                      <td
+                        className={`mono ${
+                          fStake?.underBonded ? 'val-fail' : fStake?.thinMargin ? 'val-warn' : 'val-ok'
+                        }`}
+                      >
+                        {fStake?.registered
+                          ? `${fStake.marginFlop >= 0 ? '+' : ''}${formatCompactGn(fStake.marginFlop)} F`
+                          : '-'}
+                      </td>
                       <td className="mono">
                         {fr.miner.blockRewards
-                          ? `${formatCompactGn(fr.miner.blockRewards.creditedGn)} (#${fr.miner.blockRewards.rank ?? '—'})`
-                          : '—'}
+                          ? `${formatCompactGn(fr.miner.blockRewards.creditedGn)} (#${fr.miner.blockRewards.rank ?? '-'})`
+                          : '-'}
                       </td>
                       <td className="mono">{formatFlop(fr.miner.freeBalanceFlop, 1)} FLOP</td>
                       <td
@@ -369,7 +408,7 @@ export function MinerTab({
                       >
                         {fSettle?.indexerOk
                           ? `${fSettle.failedSettles}/${fSettle.totalSettles}`
-                          : '—'}
+                          : '-'}
                       </td>
                       <td style={{ textAlign: 'right' }}>
                         <button
@@ -624,6 +663,14 @@ export function MinerTab({
             </div>
           </div>
 
+          {/* Executive Priority Actions Panel (Top 1-3 ranked actions) */}
+          <PriorityActionsPanel
+            actions={report.priorityActions}
+            copiedId={copiedId}
+            onCopy={onCopy}
+            scope="miner"
+          />
+
           {/* Side-by-Side Head-to-Head Miner Compare Drawer */}
           {compareOpen && (
             <section className="panel" aria-label="Side-by-side miner comparison">
@@ -823,6 +870,48 @@ export function MinerTab({
                         </td>
                       </tr>
                       <tr>
+                        <td style={{ color: 'var(--text-2)' }}>Realized Gₙ/hr (Churn)</td>
+                        <td className="mono">
+                          {report.miner.recentSettleHealth?.realizedGnPerHour
+                            ? `${formatCompactGn(report.miner.recentSettleHealth.realizedGnPerHour)}/hr${report.miner.recentSettleHealth.slotChurnPct != null ? ` (${report.miner.recentSettleHealth.slotChurnPct}% churn)` : ''}`
+                            : '-'}
+                        </td>
+                        <td className="mono">
+                          {compareReport.miner.recentSettleHealth?.realizedGnPerHour
+                            ? `${formatCompactGn(compareReport.miner.recentSettleHealth.realizedGnPerHour)}/hr${compareReport.miner.recentSettleHealth.slotChurnPct != null ? ` (${compareReport.miner.recentSettleHealth.slotChurnPct}% churn)` : ''}`
+                            : '-'}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td style={{ color: 'var(--text-2)' }}>D-0418 Stake Margin (#4782)</td>
+                        <td
+                          className={`mono ${
+                            report.miner.capacityStake?.underBonded
+                              ? 'val-fail'
+                              : report.miner.capacityStake?.thinMargin
+                                ? 'val-warn'
+                                : 'val-ok'
+                          }`}
+                        >
+                          {report.miner.capacityStake?.registered
+                            ? `${report.miner.capacityStake.marginFlop >= 0 ? '+' : ''}${formatFlop(report.miner.capacityStake.marginFlop, 2)} FLOP`
+                            : '-'}
+                        </td>
+                        <td
+                          className={`mono ${
+                            compareReport.miner.capacityStake?.underBonded
+                              ? 'val-fail'
+                              : compareReport.miner.capacityStake?.thinMargin
+                                ? 'val-warn'
+                                : 'val-ok'
+                          }`}
+                        >
+                          {compareReport.miner.capacityStake?.registered
+                            ? `${compareReport.miner.capacityStake.marginFlop >= 0 ? '+' : ''}${formatFlop(compareReport.miner.capacityStake.marginFlop, 2)} FLOP`
+                            : '-'}
+                        </td>
+                      </tr>
+                      <tr>
                         <td style={{ color: 'var(--text-2)' }}>#4384 Failed Settles</td>
                         <td
                           className={`mono ${
@@ -939,9 +1028,87 @@ export function MinerTab({
               <span className="metric-sub mono">
                 {report.miner.offerProbe
                   ? report.miner.offerProbe.reachable
-                    ? `Offer HTTP ${report.miner.offerProbe.httpStatus} (${report.miner.offerProbe.latencyMs}ms)`
-                    : 'Endpoint unreachable'
-                  : 'No endpoint probed'}
+                    ? `Offer HTTP ${report.miner.offerProbe.httpStatus} (${report.miner.offerProbe.latencyMs}ms${report.miner.offerProbe.source === 'auto_directory' ? ' · auto' : ''})`
+                    : `Endpoint unreachable${report.miner.offerProbe.source === 'auto_directory' ? ' (auto)' : ''}`
+                  : 'No endpoint listed'}
+              </span>
+            </div>
+          </div>
+
+          {/* Secondary Live Telemetry Strip: Realized G_n/hr, D-0418 Stake, GPU Peer Rank, Offer Profile */}
+          <div
+            className="control-strip control-strip-4 mono"
+            aria-label="Live realized throughput, D-0418 stake margin, same-GPU peer rank, and live offer"
+          >
+            <div className="control-item">
+              <span className="control-k">THROUGHPUT</span>
+              <span className={`control-v c-${throughputTone}`}>
+                <span className={`dot-xs dot-${throughputTone}`} />
+                {settleHealth?.realizedGnPerHour
+                  ? `${formatCompactGn(settleHealth.realizedGnPerHour)} Gₙ/hr`
+                  : settleHealth?.indexerOk
+                    ? `${settleHealth.succeededSettles} settles`
+                    : 'INDEXER BUSY'}
+              </span>
+              <span className="control-sub">
+                {settleHealth?.avgGnPerSettle
+                  ? `avg ${formatCompactGn(settleHealth.avgGnPerSettle)}/job${settleHealth.slotChurnPct != null ? ` · ${settleHealth.slotChurnPct}% churn` : ''}`
+                  : `${settleHealth?.dropCapacityCount ?? 0} drops · ${settleHealth?.failedSettles ?? 0} fail`}
+              </span>
+            </div>
+
+            <div
+              className="control-item"
+              title="D-0418 (#4782): effectiveStake (self + sponsored) vs 10,000 + 0.025 * cap floor"
+            >
+              <span className="control-k">D-0418 STAKE</span>
+              <span className={`control-v ${capStake?.registered ? `c-${stakeTone}` : ''}`}>
+                <span className={`dot-xs dot-${capStake?.registered ? stakeTone : 'warn'}`} />
+                {capStake?.registered
+                  ? capStake.underBonded
+                    ? `-${Math.abs(capStake.marginFlop).toFixed(4)} F`
+                    : `+${formatCompactGn(capStake.marginFlop)} F`
+                  : 'UNBONDED'}
+              </span>
+              <span className="control-sub">
+                {capStake?.registered
+                  ? capStake.underBonded
+                    ? 'UNDER-BONDED (#4782)'
+                    : `floor ${formatCompactGn(capStake.requiredStakeFlop)} FLOP`
+                  : 'No staking record'}
+              </span>
+            </div>
+
+            <div className="control-item">
+              <span className="control-k">GPU CLASS</span>
+              <span className={`control-v ${peerBench ? `c-${peerTone}` : ''}`}>
+                <span className={`dot-xs dot-${peerBench ? peerTone : 'ok'}`} />
+                {peerBench && peerBench.yourPercentileInClass !== null
+                  ? peerBench.yourPercentileInClass >= 50
+                    ? `Top ${Math.max(1, 100 - peerBench.yourPercentileInClass)}%`
+                    : `P${peerBench.yourPercentileInClass}`
+                  : 'N/A'}
+              </span>
+              <span className="control-sub">
+                {peerBench
+                  ? `vs ${peerBench.peerCount} peers · med ${formatCompactGn(peerBench.peerMedianPeriodGn)}`
+                  : 'Outside peer band'}
+              </span>
+            </div>
+
+            <div className="control-item">
+              <span className="control-k">OFFER / MODEL</span>
+              <span className="control-v">
+                {dirProfile?.model
+                  ? dirProfile.model.replace(/^Qwen\//i, '')
+                  : liveEscrowVal !== null
+                    ? `${liveEscrowVal.toFixed(2)} FLOP`
+                    : 'UNLISTED'}
+              </span>
+              <span className="control-sub">
+                {liveEscrowVal !== null
+                  ? `${liveEscrowVal.toFixed(2)} F${liveLatencyVal ? ` · ${liveLatencyVal}ms` : ''}${liveWindowVal ? ` · ${(liveWindowVal / 1000).toFixed(1)}k b` : ''}`
+                  : 'Not in endpoint directory'}
               </span>
             </div>
           </div>
@@ -1000,6 +1167,157 @@ export function MinerTab({
                   </span>
                 </div>
               </div>
+            </section>
+          )}
+
+          {/* Same-GPU Class Peer Benchmark Panel (0 extra RPC calls) */}
+          {peerBench && peerBench.peerCount >= 5 && (
+            <section className="panel" aria-label="Same-GPU class peer benchmark">
+              <div className="panel-head">
+                <div>
+                  <h2 className="panel-title">Same-GPU Class Peer Benchmark</h2>
+                  <span className="panel-meta mono">
+                    {peerBench.capRangeMin.toLocaleString('en-US')}-
+                    {peerBench.capRangeMax.toLocaleString('en-US')} Gₙ/s band ·{' '}
+                    {peerBench.peerCount} peers ({peerBench.earningPeerCount} earning)
+                    {peerBench.modelFilter
+                      ? ` · ${peerBench.modelFilter}`
+                      : peerBench.dominantModel
+                        ? ` · ${peerBench.dominantModelPct}% run ${peerBench.dominantModel}`
+                        : ''}
+                  </span>
+                </div>
+                {peerBench.yourPercentileInClass !== null && (
+                  <span
+                    className={`tag tag-pill mono ${
+                      peerBench.yourPercentileInClass >= 50 ? 'tag-ok' : 'tag-warn'
+                    }`}
+                  >
+                    <span
+                      className={`status-dot ${
+                        peerBench.yourPercentileInClass >= 50 ? '' : 'status-dot-warn'
+                      }`}
+                    />
+                    {peerBench.yourPercentileInClass >= 50
+                      ? `TOP ${Math.max(1, 100 - peerBench.yourPercentileInClass)}% IN CLASS`
+                      : `P${peerBench.yourPercentileInClass} IN CLASS`}
+                  </span>
+                )}
+              </div>
+
+              <div className="bench-grid">
+                <div className="bench-stat">
+                  <span className="metric-label">Period Gₙ (You vs Median)</span>
+                  <span className="bench-val mono">
+                    {formatCompactGn(peerBench.yourPeriodGn)}
+                    <span className="metric-unit">
+                      {' '}
+                      / {formatCompactGn(peerBench.peerMedianPeriodGn)}
+                    </span>
+                  </span>
+                  <span className="metric-sub mono">
+                    P75: {formatCompactGn(peerBench.peerP75PeriodGn)} · P90:{' '}
+                    {formatCompactGn(peerBench.peerP90PeriodGn)} Gₙ
+                  </span>
+                </div>
+
+                <div className="bench-stat">
+                  <span className="metric-label">Min Escrow (You vs Peer Med)</span>
+                  <span className="bench-val mono">
+                    {liveEscrowVal !== null ? `${liveEscrowVal.toFixed(2)} F` : '-'}
+                    <span className="metric-unit">
+                      {' '}
+                      / {peerBench.peerMedianMinEscrowFlop !== null ? `${peerBench.peerMedianMinEscrowFlop.toFixed(2)} F` : '-'}
+                    </span>
+                  </span>
+                  <span className="metric-sub mono">
+                    Peer median turns: {peerBench.peerMedianMaxTurns ?? '-'}
+                  </span>
+                </div>
+
+                <div className="bench-stat">
+                  <span className="metric-label">Latency (You vs Peer Med)</span>
+                  <span className="bench-val mono">
+                    {liveLatencyVal !== null ? `${liveLatencyVal}ms` : '-'}
+                    <span className="metric-unit">
+                      {' '}
+                      / {peerBench.peerMedianLatencyMs !== null ? `${peerBench.peerMedianLatencyMs}ms` : '-'}
+                    </span>
+                  </span>
+                  <span className="metric-sub mono">
+                    Peer med window:{' '}
+                    {peerBench.peerMedianMaxDurationBlocks
+                      ? `${peerBench.peerMedianMaxDurationBlocks.toLocaleString('en-US')} blks`
+                      : '-'}
+                  </span>
+                </div>
+              </div>
+
+              {peerBench.topPeers.length > 0 && (
+                <div className="table-wrap" style={{ borderTop: '1px solid var(--border)' }}>
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Top Same-Class Peer</th>
+                        <th>Model · Cap</th>
+                        <th>Period Gₙ</th>
+                        <th>Offer Config</th>
+                        <th>Latency</th>
+                        <th style={{ textAlign: 'right' }}>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {peerBench.topPeers.map((peer) => (
+                        <tr key={peer.address}>
+                          <td className="mono" title={peer.address}>
+                            {shortSs58(peer.address)}
+                            {peer.periodRank ? (
+                              <span style={{ color: 'var(--text-3)', marginLeft: '6px' }}>
+                                #{peer.periodRank}
+                              </span>
+                            ) : null}
+                          </td>
+                          <td className="mono">
+                            {(peer.model ?? 'Unknown').replace(/^Qwen\//i, '')} ·{' '}
+                            {formatCompactGn(peer.capGflopsPerSec)}
+                          </td>
+                          <td className="mono val-ok">{formatCompactGn(peer.periodGn)} Gₙ</td>
+                          <td className="mono" style={{ color: 'var(--text-2)' }}>
+                            {peer.minEscrowFlop !== null ? `${peer.minEscrowFlop.toFixed(2)}F` : '-'}
+                            {peer.maxTurns ? ` · ${peer.maxTurns}t` : ''}
+                            {peer.maxDurationBlocks
+                              ? ` · ${(peer.maxDurationBlocks / 1000).toFixed(1)}kb`
+                              : ''}
+                          </td>
+                          <td className="mono" style={{ color: 'var(--text-2)' }}>
+                            {peer.latencyMs !== null ? `${peer.latencyMs}ms` : '-'}
+                          </td>
+                          <td style={{ textAlign: 'right' }}>
+                            <div className="btn-group" style={{ justifyContent: 'flex-end' }}>
+                              <button
+                                type="button"
+                                className="btn btn-xs btn-subtle"
+                                disabled={compareLoading}
+                                onClick={() => onRunCompare(peer.address)}
+                              >
+                                Compare
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-xs"
+                                disabled={loading}
+                                onClick={() => onQuickScan(peer.address)}
+                              >
+                                Inspect
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </section>
           )}
 

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { AgentDiagnosticReport, HealthyMinersResponse } from '@/lib/flop-rpc';
 import { LinkedText } from './LinkedText';
+import { PriorityActionsPanel } from './PriorityActionsPanel';
 import type { SavedAccount } from './useWatchlist';
 import {
   FLOP_ISSUES_URL,
@@ -346,6 +347,13 @@ export function AgentTab({
               </div>
             </div>
           </div>
+
+          <PriorityActionsPanel
+            actions={report.priorityActions}
+            copiedId={copiedId}
+            onCopy={onCopy}
+            scope="agent"
+          />
 
           <div className="metric-strip">
             <div className={`metric-cell ${balStatus === 'FAIL' ? 'cell-fail' : balStatus === 'WARN' ? 'cell-warn' : ''}`}>

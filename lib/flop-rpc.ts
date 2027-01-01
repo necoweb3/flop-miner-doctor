@@ -1,5 +1,6 @@
 import { ApiPromise, WsProvider } from '@polkadot/api';
 import { blake2AsU8a, decodeAddress, encodeAddress } from '@polkadot/util-crypto';
+import { sanitizePublicMinerEndpoint } from './feed-sanitize';
 
 function concatBytes(...chunks: Uint8Array[]): Uint8Array {
   const total = chunks.reduce((acc, c) => acc + c.length, 0);
@@ -128,6 +129,77 @@ export interface DiagnosticCheck {
   remediation?: string;
 }
 
+export interface PriorityAction {
+  priority: 'P0' | 'P1' | 'P2';
+  checkId: string;
+  title: string;
+  impact: string;
+  action: string;
+  command?: string | null;
+  issueRef?: string | null;
+}
+
+export interface FlopmeshDirectoryEntry {
+  miner: string;
+  name: string | null;
+  endpoint: string | null;
+  model: string | null;
+  minEscrowFlop: number | null;
+  maxTurns: number | null;
+  maxDurationSeconds: number | null;
+  freeSlots: number | null;
+  latencyMs: number | null;
+  capGflops: number;
+  ready: boolean;
+  gasPaused: boolean;
+}
+
+export interface MinerDirectoryProfile {
+  listed: boolean;
+  name: string | null;
+  model: string | null;
+  endpoint: string | null;
+  minEscrowFlop: number | null;
+  maxTurns: number | null;
+  maxDurationBlocks: number | null;
+  freeSlots: number | null;
+  latencyMs: number | null;
+  ready: boolean;
+  gasPaused: boolean;
+}
+
+export interface SameClassPeerSnapshot {
+  address: string;
+  model: string | null;
+  capGflopsPerSec: number;
+  periodGn: number;
+  periodRank: number | null;
+  minEscrowFlop: number | null;
+  maxTurns: number | null;
+  maxDurationBlocks: number | null;
+  latencyMs: number | null;
+}
+
+export interface MinerPeerBenchmark {
+  capRangeMin: number;
+  capRangeMax: number;
+  modelFilter: string | null;
+  dominantModel: string | null;
+  dominantModelPct: number | null;
+  peerCount: number;
+  earningPeerCount: number;
+  yourPeriodGn: number;
+  peerMedianPeriodGn: number;
+  peerP75PeriodGn: number;
+  peerP90PeriodGn: number;
+  yourPercentileInClass: number | null;
+  peerMedianMinEscrowFlop: number | null;
+  peerMedianLatencyMs: number | null;
+  peerMedianMaxTurns: number | null;
+  peerMedianMaxDurationBlocks: number | null;
+  topPeers: SameClassPeerSnapshot[];
+}
+
 export interface ReservedSlot {
   channelId: string;
   state: string;
@@ -147,6 +219,7 @@ export interface ReservedSlot {
 
 export interface OfferProbeResult {
   endpoint: string;
+  source?: 'manual' | 'auto_directory';
   reachable: boolean;
   httpStatus: number | null;
   latencyMs: number;
@@ -362,10 +435,11 @@ export interface AgentDiagnosticReport {
     channels: AgentRescueChannel[];
   };
   checks: DiagnosticCheck[];
+  priorityActions?: PriorityAction[];
 }
 
 export interface MinerFeeEconomics {
-  source: 'live_offer' | 'reference_1flop_20t';
+  source: 'live_offer' | 'directory_offer' | 'reference_1flop_20t';
   minEscrowFlop: number;
   maxTurns: number;
   minerNetPayoutFlop: number;
@@ -414,6 +488,8 @@ export interface MinerDiagnosticReport {
     recentSettleHealth: RecentSettleHealth | null;
     capacityStake?: MinerCapacityStakeSummary | null;
     feeEconomics?: MinerFeeEconomics;
+    directoryProfile?: MinerDirectoryProfile | null;
+    peerBenchmark?: MinerPeerBenchmark | null;
     calibration: {
       active: boolean;
       recoveryPending: boolean;
@@ -442,6 +518,7 @@ export interface MinerDiagnosticReport {
     offerProbe: OfferProbeResult | null;
   };
   upgradeRunbook: UpgradeRunbook;
+  priorityActions?: PriorityAction[];
   checks: DiagnosticCheck[];
 }
 
@@ -522,6 +599,7 @@ export interface ValidatorDiagnosticReport {
       endpointIssue: string | null;
     };
   };
+  priorityActions?: PriorityAction[];
   checks: DiagnosticCheck[];
 }
 
@@ -907,6 +985,252 @@ const GPU_PROBE_COUNT_TTL_MS = 600_000;
 
 let healthyMinersCache: { fetchedAt: number; data: HealthyMinersResponse } | null = null;
 const HEALTHY_MINERS_TTL_MS = 180_000;
+
+let flopmeshDirectoryCache: {
+  fetchedAt: number;
+  rows: FlopmeshDirectoryEntry[];
+  byMiner: Map<string, FlopmeshDirectoryEntry>;
+  readyCount: number;
+} | null = null;
+const FLOPMESH_DIR_TTL_MS = 180_000;
+
+export async function fetchFlopmeshDirectory(): Promise<{
+  rows: FlopmeshDirectoryEntry[];
+  byMiner: Map<string, FlopmeshDirectoryEntry>;
+  readyCount: number;
+}> {
+  if (flopmeshDirectoryCache && Date.now() - flopmeshDirectoryCache.fetchedAt < FLOPMESH_DIR_TTL_MS) {
+    return flopmeshDirectoryCache;
+  }
+  return singleflight('flopmeshDirectory', async () => {
+    if (flopmeshDirectoryCache && Date.now() - flopmeshDirectoryCache.fetchedAt < FLOPMESH_DIR_TTL_MS) {
+      return flopmeshDirectoryCache;
+    }
+    let dirRes: any = null;
+    for (const [url, timeoutMs] of [
+      ['https://flopmesh.com/api/endpoint-ads?all=1', 6_500],
+      ['https://flopmesh.com/api/miners', 5_000],
+    ] as const) {
+      try {
+        const r = await fetch(url, {
+          signal: AbortSignal.timeout(timeoutMs),
+          headers: { accept: 'application/json' },
+        });
+        if (!r.ok) continue;
+        const j = await r.json();
+        if (Array.isArray(j?.data) && j.data.length > 0) {
+          dirRes = j;
+          break;
+        }
+      } catch {}
+    }
+    const rawDirList = Array.isArray(dirRes?.data) ? (dirRes.data as any[]) : [];
+    const byMiner = new Map<string, FlopmeshDirectoryEntry>();
+    for (const item of rawDirList) {
+      const addr = typeof item?.miner === 'string' ? item.miner.trim() : '';
+      if (!addr) continue;
+      const epRaw = typeof item.endpoint === 'string' && item.endpoint.trim() ? item.endpoint.trim() : null;
+      const minEsc = item.minEscrowFlop != null ? Number(item.minEscrowFlop) : null;
+      const maxTurns = item.maxTurns != null ? Number(item.maxTurns) : null;
+      const maxDurSec = item.maxDurationSeconds != null ? Number(item.maxDurationSeconds) : null;
+      const freeSlots = item.capacity_free_slots != null ? Number(item.capacity_free_slots) : null;
+      const latencyMs = item.latencyMs != null ? Number(item.latencyMs) : null;
+      const capGflops = item.cap_gflops != null ? Number(item.cap_gflops) : 0;
+      const candidate: FlopmeshDirectoryEntry = {
+        miner: addr,
+        name: typeof item.name === 'string' && item.name.trim() ? item.name.trim() : null,
+        endpoint: epRaw,
+        model: typeof item.model === 'string' && item.model.trim() ? item.model.trim() : null,
+        minEscrowFlop: minEsc !== null && Number.isFinite(minEsc) && minEsc > 0 ? minEsc : null,
+        maxTurns: maxTurns !== null && Number.isFinite(maxTurns) && maxTurns > 0 ? maxTurns : null,
+        maxDurationSeconds: maxDurSec !== null && Number.isFinite(maxDurSec) && maxDurSec > 0 ? maxDurSec : null,
+        freeSlots: freeSlots !== null && Number.isFinite(freeSlots) ? freeSlots : null,
+        latencyMs: latencyMs !== null && Number.isFinite(latencyMs) && latencyMs > 0 ? Math.round(latencyMs) : null,
+        capGflops: Number.isFinite(capGflops) && capGflops > 0 ? capGflops : 0,
+        ready: item.ready !== false,
+        gasPaused: item.gasPaused === true,
+      };
+      const prev = byMiner.get(addr);
+      if (!prev || (!prev.endpoint && candidate.endpoint) || (prev.capGflops === 0 && candidate.capGflops > 0)) {
+        byMiner.set(addr, candidate);
+      }
+    }
+    const rows = Array.from(byMiner.values());
+    const readyCount = Number(dirRes?.readyCount ?? rows.filter((r) => r.ready && !r.gasPaused).length);
+    if (rows.length > 0) {
+      flopmeshDirectoryCache = { fetchedAt: Date.now(), rows, byMiner, readyCount };
+      return flopmeshDirectoryCache;
+    }
+    return flopmeshDirectoryCache ?? { rows: [], byMiner, readyCount: 0 };
+  });
+}
+
+function numericPercentile(sortedAsc: number[], pct: number): number {
+  if (sortedAsc.length === 0) return 0;
+  const idx = Math.min(sortedAsc.length - 1, Math.max(0, Math.floor((sortedAsc.length - 1) * pct)));
+  return sortedAsc[idx];
+}
+
+function normalizeModelKey(model: string | null | undefined): string {
+  if (!model) return '';
+  return model.trim().toLowerCase().replace(/^qwen\//, '');
+}
+
+function computePeerBenchmark(params: {
+  address: string;
+  myCap: number;
+  myModel: string | null;
+  myPeriodGn: number;
+  dirRows: FlopmeshDirectoryEntry[];
+  liveBlockSeconds: number;
+}): MinerPeerBenchmark | null {
+  const { address, myCap, myModel, myPeriodGn, dirRows, liveBlockSeconds } = params;
+  if (!Number.isFinite(myCap) || myCap < 500 || dirRows.length < 20) return null;
+
+  const capRangeMin = Math.round(myCap * 0.8);
+  const capRangeMax = Math.round(myCap * 1.2);
+  const capPeers = dirRows.filter((d) => d.capGflops >= capRangeMin && d.capGflops <= capRangeMax);
+  if (capPeers.length < 5) return null;
+
+  // Determine dominant model across same-cap peers
+  const modelCounts = new Map<string, { label: string; count: number }>();
+  for (const p of capPeers) {
+    if (!p.model) continue;
+    const k = normalizeModelKey(p.model);
+    if (!k) continue;
+    const cur = modelCounts.get(k);
+    if (cur) cur.count += 1;
+    else modelCounts.set(k, { label: p.model, count: 1 });
+  }
+  let dominantModel: string | null = null;
+  let dominantCount = 0;
+  let totalWithModel = 0;
+  for (const v of modelCounts.values()) {
+    totalWithModel += v.count;
+    if (v.count > dominantCount) {
+      dominantCount = v.count;
+      dominantModel = v.label;
+    }
+  }
+  const dominantModelPct =
+    totalWithModel > 0 && dominantCount > 0 ? Math.round((dominantCount / totalWithModel) * 100) : null;
+
+  const myModelKey = normalizeModelKey(myModel);
+  const sameModelPeers = myModelKey
+    ? capPeers.filter((p) => normalizeModelKey(p.model) === myModelKey)
+    : [];
+  const useModelFilter = sameModelPeers.length >= 8;
+  const cohort = useModelFilter ? sameModelPeers : capPeers;
+
+  const rankMap = periodCache?.rankByMiner ?? null;
+  const enriched = cohort.map((p) => {
+    const pInfo = rankMap?.get(p.miner);
+    return {
+      entry: p,
+      periodGn: p.miner === address ? Math.max(myPeriodGn, pInfo?.gn ?? 0) : (pInfo?.gn ?? 0),
+      periodRank: pInfo?.rank ?? null,
+    };
+  });
+
+  const earningGns = enriched
+    .map((e) => e.periodGn)
+    .filter((g) => g > 0)
+    .sort((a, b) => a - b);
+
+  const peerMedianPeriodGn = earningGns.length > 0 ? Math.round(numericPercentile(earningGns, 0.5)) : 0;
+  const peerP75PeriodGn = earningGns.length > 0 ? Math.round(numericPercentile(earningGns, 0.75)) : 0;
+  const peerP90PeriodGn = earningGns.length > 0 ? Math.round(numericPercentile(earningGns, 0.9)) : 0;
+
+  let yourPercentileInClass: number | null = null;
+  if (earningGns.length > 0) {
+    if (myPeriodGn <= 0) {
+      yourPercentileInClass = 0;
+    } else {
+      const belowOrEq = earningGns.filter((g) => g <= myPeriodGn).length;
+      yourPercentileInClass = Math.min(100, Math.max(1, Math.round((belowOrEq / earningGns.length) * 100)));
+    }
+  }
+
+  const escrows = cohort
+    .map((p) => p.minEscrowFlop)
+    .filter((v): v is number => v !== null && Number.isFinite(v) && v > 0)
+    .sort((a, b) => a - b);
+  const latencies = cohort
+    .map((p) => p.latencyMs)
+    .filter((v): v is number => v !== null && Number.isFinite(v) && v > 0)
+    .sort((a, b) => a - b);
+  const turns = cohort
+    .map((p) => p.maxTurns)
+    .filter((v): v is number => v !== null && Number.isFinite(v) && v > 0)
+    .sort((a, b) => a - b);
+  const durations = cohort
+    .map((p) => (p.maxDurationSeconds ? Math.round(p.maxDurationSeconds / liveBlockSeconds) : null))
+    .filter((v): v is number => v !== null && Number.isFinite(v) && v > 0)
+    .sort((a, b) => a - b);
+
+  const topPeers: SameClassPeerSnapshot[] = enriched
+    .filter((e) => e.entry.miner !== address && e.periodGn > 0)
+    .sort((a, b) => b.periodGn - a.periodGn)
+    .slice(0, 3)
+    .map((e) => ({
+      address: e.entry.miner,
+      model: e.entry.model,
+      capGflopsPerSec: Math.round(e.entry.capGflops),
+      periodGn: e.periodGn,
+      periodRank: e.periodRank,
+      minEscrowFlop: e.entry.minEscrowFlop,
+      maxTurns: e.entry.maxTurns,
+      maxDurationBlocks: e.entry.maxDurationSeconds
+        ? Math.round(e.entry.maxDurationSeconds / liveBlockSeconds)
+        : null,
+      latencyMs: e.entry.latencyMs,
+    }));
+
+  return {
+    capRangeMin,
+    capRangeMax,
+    modelFilter: useModelFilter ? myModel : null,
+    dominantModel,
+    dominantModelPct,
+    peerCount: cohort.length,
+    earningPeerCount: earningGns.length,
+    yourPeriodGn: myPeriodGn,
+    peerMedianPeriodGn,
+    peerP75PeriodGn,
+    peerP90PeriodGn,
+    yourPercentileInClass,
+    peerMedianMinEscrowFlop: escrows.length > 0 ? Number(numericPercentile(escrows, 0.5).toFixed(2)) : null,
+    peerMedianLatencyMs: latencies.length > 0 ? Math.round(numericPercentile(latencies, 0.5)) : null,
+    peerMedianMaxTurns: turns.length > 0 ? Math.round(numericPercentile(turns, 0.5)) : null,
+    peerMedianMaxDurationBlocks: durations.length > 0 ? Math.round(numericPercentile(durations, 0.5)) : null,
+    topPeers,
+  };
+}
+
+function buildPriorityActionsFromChecks(
+  checks: DiagnosticCheck[],
+  overrides: Record<string, { priority?: 'P0' | 'P1' | 'P2'; impact?: string; command?: string | null }> = {}
+): PriorityAction[] {
+  const rankOrder = { P0: 0, P1: 1, P2: 2 };
+  const actions: PriorityAction[] = [];
+  for (const c of checks) {
+    if (c.status === 'PASS') continue;
+    const ov = overrides[c.id];
+    const priority: 'P0' | 'P1' | 'P2' =
+      ov?.priority ?? (c.status === 'FAIL' ? 'P0' : 'P1');
+    actions.push({
+      priority,
+      checkId: c.id,
+      title: c.title,
+      impact: ov?.impact ?? c.value,
+      action: c.remediation || c.detail,
+      command: ov?.command ?? null,
+      issueRef: c.issueRef ?? null,
+    });
+  }
+  actions.sort((a, b) => rankOrder[a.priority] - rankOrder[b.priority]);
+  return actions.slice(0, 3);
+}
 
 let faucetLimitsCache: { fetchedAt: number; data: FaucetStatusSummary } | null = null;
 const FAUCET_LIMITS_TTL_MS = 60_000;
@@ -1845,6 +2169,27 @@ export async function diagnoseAgent(
     const pass = checks.filter((c) => c.status === 'PASS').length;
     const verdict = fail > 0 ? 'CRITICAL' : warn > 0 ? 'DEGRADED' : 'HEALTHY';
 
+    const firstProfitableCmd =
+      channels.find((c) => c.profitVerdict === 'PROFITABLE_NOW' && c.extrinsicHint)?.extrinsicHint ?? null;
+    const priorityActions = buildPriorityActionsFromChecks(checks, {
+      agent_rescue: {
+        priority: waitGasCount > 0 || insuffCount > 0 ? 'P0' : 'P1',
+        impact:
+          profitableNowCount > 0
+            ? `${profitableNowCount} expired channel(s) profitable to reclaim now (${recoverableEscrowFlop} FLOP locked)`
+            : `${recoverableEscrowFlop} FLOP locked; reclaim currently underwater at ${feeMultiplier}x gas`,
+        command: firstProfitableCmd,
+      },
+      refill_gate: {
+        priority: checks.find((c) => c.id === 'refill_gate')?.status === 'FAIL' ? 'P0' : 'P1',
+        impact: 'Faucet refills require >= 0.425 FLOP minerPaid on a post-grant settled session',
+      },
+      agent_balance: {
+        priority: freeBalanceFlop < minToOpenNext ? 'P0' : 'P1',
+        impact: `Keep >= ${minSafeBalanceFor052Flop} FLOP free to cover open + timeout reserve (#4707)`,
+      },
+    });
+
       const report: AgentDiagnosticReport = {
       checkedAt: new Date().toISOString(),
       verdict,
@@ -1871,6 +2216,7 @@ export async function diagnoseAgent(
         spendGate,
         channels,
       },
+      priorityActions,
       checks,
     };
     setBoundedCache(agentDiagCache, cacheKey, report);
@@ -1878,14 +2224,19 @@ export async function diagnoseAgent(
   });
 }
 
-async function probePublicOffer(endpoint: string, headBlock: number): Promise<OfferProbeResult> {
+async function probePublicOffer(
+  endpoint: string,
+  headBlock: number,
+  timeoutMs = 12000,
+  source: 'manual' | 'auto_directory' = 'manual'
+): Promise<OfferProbeResult> {
   const t0 = Date.now();
   try {
     const res = await fetch(`${endpoint}/session/offer`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: '{}',
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     const latencyMs = Date.now() - t0;
     const txt = await res.text().catch(() => '');
@@ -1898,6 +2249,7 @@ async function probePublicOffer(endpoint: string, headBlock: number): Promise<Of
       const exp = offer.expiry != null ? Number(offer.expiry) : null;
       return {
         endpoint,
+        source,
         reachable: true,
         httpStatus: 200,
         latencyMs,
@@ -1915,6 +2267,7 @@ async function probePublicOffer(endpoint: string, headBlock: number): Promise<Of
     const capacityFull = /no free capacity/i.test(txt);
     return {
       endpoint,
+      source,
       reachable: true,
       httpStatus: res.status,
       latencyMs,
@@ -1931,6 +2284,7 @@ async function probePublicOffer(endpoint: string, headBlock: number): Promise<Of
   } catch (err: unknown) {
     return {
       endpoint,
+      source,
       reachable: false,
       httpStatus: null,
       latencyMs: Date.now() - t0,
@@ -1952,8 +2306,8 @@ export async function diagnoseMiner(
   rawEndpoint?: string | null
 ): Promise<MinerDiagnosticReport> {
   const address = validateSs58(rawAddress);
-  const endpoint = rawEndpoint && rawEndpoint.trim() ? validatePublicEndpoint(rawEndpoint) : null;
-  const cacheKey = `${address}:${endpoint ?? ''}`;
+  const manualEndpoint = rawEndpoint && rawEndpoint.trim() ? validatePublicEndpoint(rawEndpoint) : null;
+  const cacheKey = `${address}:${manualEndpoint ?? ''}`;
   const cached = minerDiagCache.get(cacheKey);
   if (cached && Date.now() - cached.fetchedAt < DIAG_CACHE_TTL_MS) {
     return cached.data;
@@ -1965,12 +2319,24 @@ export async function diagnoseMiner(
       return cachedAgain.data;
     }
 
-    const [conn, upgradeRunbook, minerTxRes] = await Promise.all([
+    const [conn, upgradeRunbook, minerTxRes, dirSnap] = await Promise.all([
       connectApi(13_000),
       fetchUpgradeRunbook(),
       fetchFlopscanTxs(address, 80),
+      withTimeout(fetchFlopmeshDirectory(), 5_000, {
+        rows: [] as FlopmeshDirectoryEntry[],
+        byMiner: new Map<string, FlopmeshDirectoryEntry>(),
+        readyCount: 0,
+      }),
     ]);
     const api = conn.api;
+    const dirEntry = dirSnap.byMiner.get(address) ?? null;
+    const autoEndpoint =
+      !manualEndpoint && dirEntry?.endpoint
+        ? sanitizePublicMinerEndpoint(dirEntry.endpoint)
+        : null;
+    const endpoint = manualEndpoint ?? autoEndpoint;
+    const endpointSource: 'manual' | 'auto_directory' = manualEndpoint ? 'manual' : 'auto_directory';
 
     const leaseBlocks = Number(
       api.consts?.hwCalibration?.calibrationLeaseBlocks?.toString?.() ?? '2880000'
@@ -2157,10 +2523,34 @@ export async function diagnoseMiner(
           };
         })
       ),
-      endpoint ? probePublicOffer(endpoint, headBlock) : Promise.resolve(null),
+      endpoint
+        ? probePublicOffer(
+            endpoint,
+            headBlock,
+            endpointSource === 'auto_directory' ? 5_500 : 12_000,
+            endpointSource
+          )
+        : Promise.resolve(null),
       withTimeout(fetchBlockRewardsContext(api, headBlock, address), 8_000, null),
     ]);
     const blockRewards = blockRewardsCtx?.minerStats ?? null;
+    const directoryProfile: MinerDirectoryProfile | null = dirEntry
+      ? {
+          listed: true,
+          name: dirEntry.name,
+          model: dirEntry.model,
+          endpoint: autoEndpoint ?? manualEndpoint ?? sanitizePublicMinerEndpoint(dirEntry.endpoint),
+          minEscrowFlop: dirEntry.minEscrowFlop,
+          maxTurns: dirEntry.maxTurns,
+          maxDurationBlocks: dirEntry.maxDurationSeconds
+            ? Math.round(dirEntry.maxDurationSeconds / liveBlockSeconds)
+            : null,
+          freeSlots: dirEntry.freeSlots,
+          latencyMs: dirEntry.latencyMs,
+          ready: dirEntry.ready,
+          gasPaused: dirEntry.gasPaused,
+        }
+      : null;
 
     slotDetails.sort(
       (a, b) =>
@@ -2350,8 +2740,18 @@ export async function diagnoseMiner(
       offerProbe?.maxTurns && Number.isFinite(offerProbe.maxTurns) && offerProbe.maxTurns > 0
         ? Math.min(1024, offerProbe.maxTurns)
         : null;
-    const econEscrow = probedEscrow ?? 1.0;
-    const econTurns = probedTurns ?? 20;
+    const dirEscrow =
+      dirEntry?.minEscrowFlop && Number.isFinite(dirEntry.minEscrowFlop) && dirEntry.minEscrowFlop > 0
+        ? dirEntry.minEscrowFlop
+        : null;
+    const dirTurns =
+      dirEntry?.maxTurns && Number.isFinite(dirEntry.maxTurns) && dirEntry.maxTurns > 0
+        ? Math.min(1024, dirEntry.maxTurns)
+        : null;
+    const econSource: MinerFeeEconomics['source'] =
+      probedEscrow !== null ? 'live_offer' : dirEscrow !== null ? 'directory_offer' : 'reference_1flop_20t';
+    const econEscrow = probedEscrow ?? dirEscrow ?? 1.0;
+    const econTurns = probedTurns ?? dirTurns ?? 20;
     const minerNetPayoutFlop = Number((econEscrow * 0.85).toFixed(3));
     const estFullJobGasFlop = Number((econTurns * estEvidenceFeePerTurnFlop + estSettleCost).toFixed(2));
     const estFullJobNetFlop = Number((minerNetPayoutFlop - estFullJobGasFlop).toFixed(2));
@@ -2364,7 +2764,7 @@ export async function diagnoseMiner(
         ? Math.max(0, Math.floor(freeBalanceFlop / Math.abs(estFullJobNetFlop)))
         : null;
     const feeEconomics: MinerFeeEconomics = {
-      source: probedEscrow !== null ? 'live_offer' : 'reference_1flop_20t',
+      source: econSource,
       minEscrowFlop: econEscrow,
       maxTurns: econTurns,
       minerNetPayoutFlop,
@@ -2522,14 +2922,16 @@ export async function diagnoseMiner(
 
     // 5. Public HTTPS Offer Probe
     if (offerProbe) {
+      const autoTag = offerProbe.source === 'auto_directory' ? ' (auto-discovered from directory)' : '';
       if (!offerProbe.reachable) {
+        const autoPaused = offerProbe.source === 'auto_directory' && dirEntry?.ready === false;
         checks.push({
           id: 'offer_probe',
-          status: 'FAIL',
+          status: autoPaused ? 'WARN' : 'FAIL',
           title: 'Public POST /session/offer Probe',
           issueRef: '#4003',
-          value: `UNREACHABLE (${offerProbe.latencyMs} ms)`,
-          detail: `Could not reach ${offerProbe.endpoint}/session/offer: ${offerProbe.rawError}`,
+          value: `${autoPaused ? 'OFFLINE' : 'UNREACHABLE'} (${offerProbe.latencyMs} ms)`,
+          detail: `Could not reach ${offerProbe.endpoint}/session/offer${autoTag}: ${offerProbe.rawError}`,
           remediation:
             'Check public tunnel (Tailscale Funnel / Caddy / Nginx TLS). If using Cloudflare WARP, switch to DNS-only or exclude Tailscale.',
         });
@@ -2541,7 +2943,7 @@ export async function diagnoseMiner(
           title: 'Public POST /session/offer Probe',
           issueRef: '#3990',
           value: `HTTP 200 (${offerProbe.latencyMs} ms) · ${offerProbe.minEscrowFlop} FLOP`,
-          detail: `Signed offer active · maxTurns=${offerProbe.maxTurns}, maxDuration=${offerProbe.maxDuration} blks, expiry ${offerProbe.expiryDelta !== null ? `+${offerProbe.expiryDelta} blks` : 'n/a'}.`,
+          detail: `Signed offer active${autoTag} · maxTurns=${offerProbe.maxTurns}, maxDuration=${offerProbe.maxDuration} blks, expiry ${offerProbe.expiryDelta !== null ? `+${offerProbe.expiryDelta} blks` : 'n/a'}.`,
           remediation: expWarn ? 'Offer expiry is close to chain head; check local RPC sync.' : undefined,
         });
 
@@ -2725,10 +3127,136 @@ export async function diagnoseMiner(
       });
     }
 
+    // 4.8. Same-GPU Class Peer Benchmark (0 extra RPC calls; joins cached directory + periodCache)
+    const myCapForBench = gpuProbe?.effectiveCapGnPerSec ?? totalCap ?? dirEntry?.capGflops ?? 0;
+    const peerBenchmark = computePeerBenchmark({
+      address,
+      myCap: myCapForBench,
+      myModel: dirEntry?.model ?? null,
+      myPeriodGn: blockRewards?.creditedGn ?? 0,
+      dirRows: dirSnap.rows,
+      liveBlockSeconds,
+    });
+    if (peerBenchmark && peerBenchmark.earningPeerCount >= 5) {
+      const fmtG = (g: number) =>
+        g >= 1e9 ? `${(g / 1e9).toFixed(2)}B` : g >= 1e6 ? `${(g / 1e6).toFixed(1)}M` : g.toLocaleString('en-US');
+      const pctRank = peerBenchmark.yourPercentileInClass ?? 0;
+      const topPct = Math.max(1, 100 - pctRank);
+      const myEsc =
+        offerProbe?.minEscrowFlop && Number.isFinite(Number(offerProbe.minEscrowFlop))
+          ? Number(offerProbe.minEscrowFlop)
+          : dirEntry?.minEscrowFlop ?? null;
+      const myLat = offerProbe?.reachable ? offerProbe.latencyMs : dirEntry?.latencyMs ?? null;
+      const myMaxDur = offerProbe?.maxDuration ?? directoryProfile?.maxDurationBlocks ?? null;
+      const underperformingPeers =
+        calActive &&
+        peerBenchmark.peerMedianPeriodGn >= 50_000_000 &&
+        peerBenchmark.yourPeriodGn < peerBenchmark.peerMedianPeriodGn * 0.35;
+      const configGaps: string[] = [];
+      if (
+        myEsc !== null &&
+        peerBenchmark.peerMedianMinEscrowFlop !== null &&
+        myEsc > peerBenchmark.peerMedianMinEscrowFlop * 1.5
+      ) {
+        configGaps.push(
+          `minEscrow ${myEsc.toFixed(2)} FLOP vs peer median ${peerBenchmark.peerMedianMinEscrowFlop.toFixed(2)} FLOP`
+        );
+      }
+      if (
+        myLat !== null &&
+        peerBenchmark.peerMedianLatencyMs !== null &&
+        myLat > peerBenchmark.peerMedianLatencyMs * 1.6 &&
+        myLat >= 900
+      ) {
+        configGaps.push(
+          `latency ${myLat}ms vs peer median ${peerBenchmark.peerMedianLatencyMs}ms`
+        );
+      }
+      if (
+        myMaxDur !== null &&
+        peerBenchmark.peerMedianMaxDurationBlocks !== null &&
+        myMaxDur < 6000 &&
+        peerBenchmark.peerMedianMaxDurationBlocks >= 7000
+      ) {
+        configGaps.push(
+          `maxDuration ${myMaxDur.toLocaleString('en-US')} blks vs peer median ${peerBenchmark.peerMedianMaxDurationBlocks.toLocaleString('en-US')} blks`
+        );
+      }
+      checks.push({
+        id: 'peer_benchmark',
+        status: underperformingPeers ? 'WARN' : 'PASS',
+        title: `Same-GPU Class Benchmark (${peerBenchmark.capRangeMin.toLocaleString('en-US')}-${peerBenchmark.capRangeMax.toLocaleString('en-US')} G_n/s)`,
+        value:
+          pctRank >= 50
+            ? `Top ${topPct}% · ${fmtG(peerBenchmark.yourPeriodGn)} vs ${fmtG(peerBenchmark.peerMedianPeriodGn)} med`
+            : `P${pctRank} · ${fmtG(peerBenchmark.yourPeriodGn)} vs ${fmtG(peerBenchmark.peerMedianPeriodGn)} med`,
+        detail: `Benchmarked against ${peerBenchmark.peerCount} same-cap peers (${peerBenchmark.earningPeerCount} earning${peerBenchmark.modelFilter ? `, model ${peerBenchmark.modelFilter}` : peerBenchmark.dominantModel ? `, ${peerBenchmark.dominantModelPct}% run ${peerBenchmark.dominantModel}` : ''}): median ${fmtG(peerBenchmark.peerMedianPeriodGn)} G_n, P90 ${fmtG(peerBenchmark.peerP90PeriodGn)} G_n, peer median escrow ${peerBenchmark.peerMedianMinEscrowFlop ?? '?'} FLOP, median latency ${peerBenchmark.peerMedianLatencyMs ?? '?'}ms.${configGaps.length > 0 ? ` Detected gaps: ${configGaps.join('; ')}.` : ''}`,
+        remediation: underperformingPeers
+          ? configGaps.length > 0
+            ? `Output is below 35% of same-GPU peer median. Inspect these config gaps against top same-class peers: ${configGaps.join('; ')}.`
+            : `Output is below 35% of same-GPU peer median (${fmtG(peerBenchmark.peerMedianPeriodGn)} G_n). Compare seat count, minEscrow (${peerBenchmark.peerMedianMinEscrowFlop ?? '?'} FLOP median), window length, and recent downtime against top peers below.`
+          : undefined,
+      });
+    }
+
     const fail = checks.filter((c) => c.status === 'FAIL').length;
     const warn = checks.filter((c) => c.status === 'WARN').length;
     const pass = checks.filter((c) => c.status === 'PASS').length;
     const verdict = fail > 0 ? 'CRITICAL' : warn > 0 ? 'DEGRADED' : 'HEALTHY';
+
+    const firstExpiredSlotCmd = slotDetails.find((s) => s.isExpired && s.extrinsicHint)?.extrinsicHint ?? null;
+    const firstIdleSlotCmd = slotDetails.find((s) => s.isIdleDeadCandidate && s.extrinsicHint)?.extrinsicHint ?? null;
+    const priorityActions = buildPriorityActionsFromChecks(checks, {
+      capacity_stake: {
+        priority: capacityStake?.underBonded ? 'P0' : 'P1',
+        impact: capacityStake?.underBonded
+          ? `All settlements refused (MinerUnderCapacityBonded) while gas burns (-${Math.abs(capacityStake.marginFlop).toFixed(4)} FLOP short)`
+          : `Razor-thin +${(capacityStake?.marginFlop ?? 0).toFixed(4)} FLOP stake cushion above D-0418 floor`,
+        command: capacityStake?.topUpExtrinsicHint ?? null,
+      },
+      settle_burn: {
+        priority: recentSettleHealth.suspect4384Loop ? 'P0' : 'P1',
+        impact: `~${recentSettleHealth.estBurnedFlop} FLOP burned on ${recentSettleHealth.failedSettles} failed settles`,
+      },
+      calibration: {
+        priority: checks.find((c) => c.id === 'calibration')?.status === 'FAIL' ? 'P0' : 'P1',
+        impact: recoveryPending || !calActive ? 'Miner cannot serve paid sessions until probed' : `Lease expires in ${estDaysRemaining}d`,
+      },
+      ops_balance: {
+        priority: freeBalanceFlop < 15 ? 'P0' : 'P1',
+        impact: `${fmtBal} FLOP (~${estRemainingSettles} settles left at ${feeMultiplier}x gas)`,
+      },
+      offer_probe: {
+        priority: checks.find((c) => c.id === 'offer_probe')?.status === 'FAIL' ? 'P0' : 'P1',
+        impact: offerProbe?.reachable ? `POST /session/offer returned HTTP ${offerProbe.httpStatus}` : 'Public /session/offer endpoint unreachable',
+      },
+      zombie_slots: {
+        priority: expiredZombies >= 4 ? 'P0' : expiredZombies > 0 ? 'P1' : 'P2',
+        impact:
+          expiredZombies > 0
+            ? `${expiredZombies} expired zombie slot(s) blocking concurrency`
+            : `${idleDeadCandidates} open 0-work slot(s) >= 150 blks`,
+        command: firstExpiredSlotCmd ?? firstIdleSlotCmd,
+      },
+      slot_churn: {
+        priority: 'P1',
+        impact: `${recentSettleHealth.dropCapacityCount ?? 0} drops vs ${recentSettleHealth.succeededSettles} settles (${recentSettleHealth.slotChurnPct ?? 0}% churn)`,
+      },
+      peer_benchmark: {
+        priority: 'P2',
+        impact: `Below 35% of same-GPU peer median (${peerBenchmark?.peerCount ?? 0} peers)`,
+      },
+      fee_burn_runway: {
+        priority: checks.find((c) => c.id === 'fee_burn_runway')?.status === 'FAIL' ? 'P1' : 'P2',
+        impact: `${estFullJobNetFlop.toFixed(2)} FLOP/job net burn (~${estRunwayFullJobs ?? '?'} jobs runway)`,
+      },
+      offer_demand: {
+        priority: 'P2',
+      },
+      block_rewards: {
+        priority: 'P2',
+      },
+    });
 
       const report: MinerDiagnosticReport = {
       checkedAt: new Date().toISOString(),
@@ -2753,6 +3281,8 @@ export async function diagnoseMiner(
         recentSettleHealth,
         capacityStake,
         feeEconomics,
+        directoryProfile,
+        peerBenchmark,
         calibration: {
           active: calActive,
           recoveryPending,
@@ -2782,6 +3312,7 @@ export async function diagnoseMiner(
         offerProbe,
       },
       upgradeRunbook,
+      priorityActions,
       checks,
     };
     setBoundedCache(minerDiagCache, cacheKey, report);
@@ -2799,24 +3330,9 @@ export async function fetchHealthyMiners(): Promise<HealthyMinersResponse> {
       return healthyMinersCache.data;
     }
     try {
-    const [conn, dirRes] = await Promise.all([
+    const [conn, dirSnap] = await Promise.all([
       connectApi(10_000),
-      fetch('https://flopmesh.com/api/endpoint-ads?all=1', {
-        signal: AbortSignal.timeout(6_500),
-        headers: { accept: 'application/json' },
-      })
-        .then((r) => (r.ok ? r.json() : null))
-        .catch(() => null)
-        .then((d) =>
-          d && Array.isArray((d as any)?.data) && (d as any).data.length > 0
-            ? d
-            : fetch('https://flopmesh.com/api/miners', {
-                signal: AbortSignal.timeout(5_000),
-                headers: { accept: 'application/json' },
-              })
-                .then((r) => (r.ok ? r.json() : null))
-                .catch(() => null)
-        ),
+      fetchFlopmeshDirectory(),
     ]);
     const api = conn.api;
 
@@ -2853,37 +3369,22 @@ export async function fetchHealthyMiners(): Promise<HealthyMinersResponse> {
       dirCap: number;
     };
 
-    const rawDirList = Array.isArray((dirRes as any)?.data) ? ((dirRes as any).data as any[]) : [];
-    const totalDirectoryReady = Number((dirRes as any)?.readyCount ?? rawDirList.length);
+    const totalDirectoryReady = dirSnap.readyCount || dirSnap.rows.length;
 
-    const parsedDir: DirCandidate[] = [];
-    const seenAddrs = new Set<string>();
-    for (const item of rawDirList) {
-      const addr = typeof item?.miner === 'string' ? item.miner.trim() : '';
-      if (!addr || seenAddrs.has(addr)) continue;
-      if (item.ready === false || item.gasPaused === true) continue;
-      seenAddrs.add(addr);
-      const minEsc = item.minEscrowFlop != null ? Number(item.minEscrowFlop) : null;
-      const maxDurSec = item.maxDurationSeconds != null ? Number(item.maxDurationSeconds) : null;
-      parsedDir.push({
-        address: addr,
-        name: typeof item.name === 'string' ? item.name : null,
-        model: typeof item.model === 'string' ? item.model : null,
-        minEscrowFlop: Number.isFinite(minEsc) ? minEsc : null,
-        maxTurns: item.maxTurns != null ? Number(item.maxTurns) : null,
+    const parsedDir: DirCandidate[] = dirSnap.rows
+      .filter((item) => item.ready && !item.gasPaused)
+      .map((item) => ({
+        address: item.miner,
+        name: item.name,
+        model: item.model,
+        minEscrowFlop: item.minEscrowFlop,
+        maxTurns: item.maxTurns,
         maxDurationBlocks:
-          maxDurSec && Number.isFinite(maxDurSec) ? Math.round(maxDurSec / liveBlockSeconds) : null,
-        freeSlots:
-          item.capacity_free_slots != null && Number.isFinite(Number(item.capacity_free_slots))
-            ? Number(item.capacity_free_slots)
-            : null,
-        latencyMs:
-          item.latencyMs != null && Number.isFinite(Number(item.latencyMs))
-            ? Number(item.latencyMs)
-            : null,
-        dirCap: Number(item.cap_gflops ?? 0),
-      });
-    }
+          item.maxDurationSeconds ? Math.round(item.maxDurationSeconds / liveBlockSeconds) : null,
+        freeSlots: item.freeSlots,
+        latencyMs: item.latencyMs,
+        dirCap: item.capGflops,
+      }));
 
     let selected: DirCandidate[] = [];
     if (parsedDir.length > 0) {
@@ -3487,6 +3988,15 @@ export async function diagnoseValidator(rawAddress: string): Promise<ValidatorDi
     const verdict: ValidatorDiagnosticReport['verdict'] =
       fail > 0 ? 'CRITICAL' : warn > 0 ? 'DEGRADED' : 'HEALTHY';
 
+    const priorityActions = buildPriorityActionsFromChecks(checks, {
+      validator_registration: { priority: checks.find((c) => c.id === 'validator_registration')?.status === 'FAIL' ? 'P0' : 'P1' },
+      session_keys: { priority: 'P0' },
+      validator_stake_penalties: { priority: jailed || blacklisted || (!meetsMinimumStake && registered) ? 'P0' : 'P1' },
+      producer_committee: { priority: isProducerBanned ? 'P0' : 'P1' },
+      da_endpoint: { priority: registered || inSessionSet ? 'P0' : 'P1' },
+      aleph_finality: { priority: 'P2' },
+    });
+
     const report: ValidatorDiagnosticReport = {
       checkedAt: new Date().toISOString(),
       verdict,
@@ -3560,6 +4070,7 @@ export async function diagnoseValidator(rawAddress: string): Promise<ValidatorDi
           endpointIssue: daCheck.issue,
         },
       },
+      priorityActions,
       checks,
     };
 

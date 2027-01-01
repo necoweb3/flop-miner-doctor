@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * FLOP Doctor MCP Server (v3.7.0, formerly flop-miner-doctor) - Zero-dependency stdio Model Context Protocol server.
+ * FLOP Doctor MCP Server (v3.8.0, formerly flop-miner-doctor) - Zero-dependency stdio Model Context Protocol server.
  *
  * Exposes 13 read-only FLOP Network Testnet Oracle, Live Incidents, Validator & DA,
  * Live Tip Oracle, Smart Router, Realized Settlements, RPC Consensus, Unified 3-Role Wallet,
@@ -25,7 +25,7 @@
 import { createInterface } from 'node:readline';
 
 const SERVER_NAME = 'flop-miner-doctor';
-const SERVER_VERSION = '3.7.0';
+const SERVER_VERSION = '3.8.0';
 const PROTOCOL_VERSION = '2024-11-05';
 const API_BASE = (process.env.FLOP_DOCTOR_API_BASE || 'https://flopdoctor.xyz').replace(/\/+$/, '');
 
@@ -167,7 +167,7 @@ const TOOLS = [
   {
     name: 'diagnose_flop_miner',
     description:
-      'Run live read-only on-chain and optional public HTTPS /session/offer diagnostics for a FLOP Network Testnet miner SS58 address. Checks Runtime 1.14.58 gpu-probe-v1 measured TFLOP/s & effective cap vs. legacy retained lease, recent #4384 failed-settle FLOP gas burn scan, live MinerBlockReward period cooperative G_n credit, rank, settled vouchers & estimated payout, per-slot snapshotCap, expired zombie reservation slots needing timeout(), idle 0-work dead slots reclaimable via D-0542 dropCapacityReservation(), operating-fee cushion under current gas multiplier, and silent readiness deadlocks.',
+      'Run live read-only on-chain and auto-discovered or custom public HTTPS /session/offer diagnostics for a FLOP Network Testnet miner SS58 address. Checks Runtime 1.14.58 gpu-probe-v1 measured TFLOP/s & effective cap vs. legacy retained lease, D-0418 capacity-bonded stake margin (#4782), recent #4384 failed-settle FLOP gas burn + realized G_n/hr & slot churn scan (utility.forceBatch aware), Same-GPU Class Peer Benchmark (median/P90 Period G_n, peer escrow/latency & top 3 reference peers), ranked P0-P2 priorityActions, live MinerBlockReward period rank & estimated payout, expired zombie slots (timeout()), idle 0-work dead slots (D-0542 dropCapacityReservation()), and operating-fee runway (#4752).',
     inputSchema: {
       type: 'object',
       properties: {

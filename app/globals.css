@@ -1256,6 +1256,103 @@ input:focus-visible {
   overflow-wrap: anywhere;
 }
 
+/* Priority Actions Panel */
+.priority-panel {
+  border-color: var(--border-strong);
+}
+
+.priority-row {
+  padding: 13px 18px;
+  border-bottom: 1px solid var(--border);
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.priority-row:last-child {
+  border-bottom: none;
+}
+
+.priority-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.priority-p0 {
+  background: var(--fail-bg);
+  color: var(--fail-text);
+  border: 1px solid var(--fail-border);
+}
+
+.priority-p1 {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  border: 1px solid var(--warn-border);
+}
+
+.priority-p2 {
+  background: var(--surface-well);
+  color: var(--text-2);
+  border: 1px solid var(--border-strong);
+}
+
+.priority-cmd-row {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: var(--surface-well);
+  border: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.priority-cmd {
+  font-size: 11.5px;
+  color: var(--white);
+  overflow-wrap: anywhere;
+}
+
+/* Same-GPU Class Peer Benchmark Grid */
+.bench-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0;
+}
+
+.bench-stat {
+  padding: 14px 18px;
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.bench-stat:last-child {
+  border-right: none;
+}
+
+.bench-val {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  color: var(--white);
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .inline-link {
   color: #e4e4e7;
   text-decoration: underline;
@@ -1654,8 +1751,16 @@ input:focus-visible {
     border-bottom: 1px solid var(--border);
   }
   .epoch-metrics,
-  .calc-results {
+  .calc-results,
+  .bench-grid {
     grid-template-columns: 1fr;
+  }
+  .bench-stat {
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+  .bench-stat:last-child {
+    border-bottom: none;
   }
   .subnav-note,
   .sample-hint {

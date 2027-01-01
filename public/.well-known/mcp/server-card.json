@@ -3,8 +3,8 @@
   "serverInfo": {
     "name": "flop-miner-doctor",
     "title": "FLOP Doctor | FLOP Testnet Oracle, Incidents, Validator Audit, Tips & Diagnostics",
-    "version": "3.7.0",
-    "description": "FLOP Doctor (flopdoctor.xyz, formerly flop-miner-doctor): Zero-dependency, 100% read-only 13-tool MCP server (Remote Streamable HTTP + stdio), OpenAPI 3.1 REST Oracle (runtime 1014062), Auto-Detected Live Incidents Feed (/api/v1/incidents), Validator & DA Diagnostics (/api/v1/validator/<SS58>, #4717/#4743), Live Block Tip & Mempool Radar, Faucet Treasury Radar (#4739), Archive-State RPC Health (#4592), Markdown /summary.md, 5-source SDK 0.20.0 ?lease=1 FLOP_INDEXER_URL meta-aggregator (Broker 0.1.882 ready), and miner fee-burn (#4752) diagnostic CLI for FLOP Network Testnet."
+    "version": "3.8.0",
+    "description": "FLOP Doctor (flopdoctor.xyz, formerly flop-miner-doctor): Zero-dependency, 100% read-only 13-tool MCP server (Remote Streamable HTTP + stdio), OpenAPI 3.1 REST Oracle (runtime 1014062), Auto-Detected Live Incidents Feed (/api/v1/incidents), Same-GPU Peer Benchmark & D-0418 Stake Margin (#4782), Validator & DA Diagnostics (/api/v1/validator/<SS58>, #4717/#4743), Live Block Tip & Mempool Radar, Faucet Treasury Radar (#4739), Archive-State RPC Health (#4592), Markdown /summary.md, 5-source SDK 0.20.0 ?lease=1 FLOP_INDEXER_URL meta-aggregator (Broker 0.1.882 ready), and miner fee-burn (#4752) diagnostic CLI for FLOP Network Testnet."
   },
   "websiteUrl": "https://flopdoctor.xyz",
   "repository": "https://github.com/necoweb3/flop-miner-doctor",
@@ -95,7 +95,7 @@
     },
     {
       "name": "diagnose_flop_miner",
-      "description": "Live on-chain + HTTPS /session/offer miner diagnosis: calibration lease, gpu-probe-v1 record, #4384 failed-settle FLOP burn detector, MinerBlockReward rank & payout, zombie slots, and operating balance."
+      "description": "Live on-chain + auto-probed HTTPS /session/offer miner diagnosis: calibration lease, gpu-probe-v1 record, D-0418 stake margin (#4782), #4384 failed-settle FLOP burn + realized G_n/hr & slot churn, Same-GPU Class Peer Benchmark, P0-P2 priorityActions, MinerBlockReward rank & payout, zombie slots, and operating balance."
     },
     {
       "name": "diagnose_flop_agent",

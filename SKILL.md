@@ -3,7 +3,7 @@ name: flop-miner-doctor
 description: FLOP Doctor (flopdoctor.xyz) 100% read-only HTTPS JSON API & 13-tool MCP skill for FLOP Network Testnet (runtime 1014062): 1-call Network Oracle + Faucet Treasury Radar (#4739), Auto-Detected Live Incidents Feed (/api/v1/incidents), Validator & DA Diagnostics (/api/v1/validator/<SS58>, #4717/#4743), Live Block Tip & Mempool Spam Radar (/api/v1/tips), 5-source + 2,500+ directory FLOP_INDEXER_URL (SDK 0.20.0 ?lease=1 & Broker 0.1.882), smart /api/v1/pick big-session router, realized settlements, Remote HTTP MCP (/mcp), and miner fee-burn (#4752) & agent diagnostics.
 ---
 
-# FLOP Doctor (v3.7.0, Read-Only HTTP & MCP Skill)
+# FLOP Doctor (v3.8.0, Read-Only HTTP & MCP Skill)
 
 Live zero-auth, `CORS *`, read-only HTTPS API and 13-tool MCP server for **FLOP Network Testnet** at **`https://flopdoctor.xyz`** (formerly `flop-miner-doctor.vercel.app`). Never requests private keys, mnemonics, or local tokens.
 
@@ -18,7 +18,7 @@ Live zero-auth, `CORS *`, read-only HTTPS API and 13-tool MCP server for **FLOP 
 - **Live On-Chain Realized Settlements (multi-settle `forceBatch` aware):** `GET https://flopdoctor.xyz/api/v1/settlements?blocks=10`
 - **Multi-RPC & Archive-State Health (`#4519`, `#4528`, `#4592`):** `GET https://flopdoctor.xyz/api/v1/rpc-health`
 - **Unified 3-Role Wallet & 3-Pool Voucher Share (Miner + Agent + Validator):** `GET https://flopdoctor.xyz/api/v1/wallet/<SS58>?fast=1`
-- **Deep Miner Diagnostics (`#4384`, `#4752` fee-burn runway, `#4728` unclosed buyer risk, `gpu-probe-v1`, Period rank, expired zombies + `D-0542` idle 0-work `dropCapacityReservation`):** `GET https://flopdoctor.xyz/api/diagnose?miner=<SS58>&endpoint=<OPTIONAL_HTTPS>`
+- **Deep Miner Diagnostics (Same-GPU Peer Benchmark, auto-probed `/session/offer`, `D-0418` stake margin `#4782`, realized `G_n/hr` & churn, `P0-P2` `priorityActions`, `#4384`, `#4752` runway, `gpu-probe-v1`, Period rank, zombies & `D-0542` `dropCapacityReservation`):** `GET https://flopdoctor.xyz/api/diagnose?miner=<SS58>&endpoint=<OPTIONAL_HTTPS>`
 - **Agent Channel Rescue (`paymentInfo()` P/L & `0.425 FLOP` spend-gate):** `GET https://flopdoctor.xyz/api/agent?agent=<SS58>`
 - **Official Upgrade Runbook:** `GET https://flopdoctor.xyz/api/upgrade`
 

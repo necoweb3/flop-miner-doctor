@@ -47,15 +47,15 @@ export const metadata: Metadata = {
     type: 'website',
     siteName: 'FLOP Doctor',
     url: 'https://flopdoctor.xyz',
-    title: 'FLOP Doctor v3.7 | FLOP Testnet Oracle, Incidents, Validator Audit & 13-Tool MCP',
+    title: 'FLOP Doctor v3.8 | FLOP Testnet Oracle, Peer Benchmark, Incidents & 13-Tool MCP',
     description:
-      '100% read-only FLOP Testnet infrastructure at flopdoctor.xyz: 1-call Oracle, Auto-Detected Incidents, Validator & DA Audit, Live Tips & Mempool Radar, 5-source FLOP_INDEXER_URL, smart /pick router, Remote HTTP + 13-tool stdio MCP & zero-dep CLI.',
+      '100% read-only FLOP Testnet infrastructure at flopdoctor.xyz: 1-call Oracle, Auto-Detected Incidents, Same-GPU Peer Benchmark & D-0418 Stake Margin (#4782), Validator & DA Audit, Live Tips & Mempool Radar, 5-source FLOP_INDEXER_URL, smart /pick router, Remote HTTP + 13-tool stdio MCP & zero-dep CLI.',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'FLOP Doctor v3.7 | FLOP Testnet Oracle, Incidents, Tips & MCP',
+    title: 'FLOP Doctor v3.8 | FLOP Testnet Oracle, Peer Benchmark, Incidents & MCP',
     description:
-      'FLOP Testnet machine-native Oracle, Auto-Detected Incidents, Validator & DA Audit, live winning tips (/api/v1/tips), 5-source FLOP_INDEXER_URL, Remote HTTP MCP, Agent Rescue & Miner Doctor at flopdoctor.xyz.',
+      'FLOP Testnet machine-native Oracle, Auto-Detected Incidents, Same-GPU Peer Benchmark, D-0418 Stake Margin (#4782), Validator & DA Audit, live winning tips (/api/v1/tips), 5-source FLOP_INDEXER_URL, Remote HTTP MCP & Miner Doctor at flopdoctor.xyz.',
   },
 };
 
@@ -66,7 +66,7 @@ const JSON_LD = {
   alternateName: 'flop-miner-doctor',
   applicationCategory: 'DeveloperApplication',
   operatingSystem: 'Web, Linux, macOS, Windows (Node.js 18+)',
-  softwareVersion: '3.7.0',
+  softwareVersion: '3.8.0',
   license: 'https://opensource.org/licenses/MIT',
   isAccessibleForFree: true,
   url: 'https://flopdoctor.xyz',

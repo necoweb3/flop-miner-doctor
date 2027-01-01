@@ -18,7 +18,8 @@ Unofficial, open-source (MIT) diagnostic console, live network oracle, and zero-
 Open **[flopdoctor.xyz](https://flopdoctor.xyz/)** and paste your public miner SS58 address (zero wallet connect, zero keys). In ~5 seconds you see:
 - **Calibration & Lease ETA:** `gpu-probe-v1` measured TFLOP/s, real block-time lease countdown, and `#4623` auto-renewal window status.
 - **Period Earnings:** Live `MinerBlockReward` rank, credited cooperative `G_n`, pool share, and estimated auto payout.
-- **Silent Failure & Burn Checks:** `#4384` failed-settle gas burn detector, `#4752` per-job operating-fee break-even & FLOP runway (`#4728` unclosed buyer risk), expired zombie slots (`timeout()`), and `D-0542` idle `0-work` slots (`dropCapacityReservation()`).
+- **Same-GPU Class Peer Benchmark & Auto-Probed Offers:** Benchmarks your miner against all same-capacity peers (`±20%` `G_n/s`, same model) for Period `G_n` percentile, median/P90 output, peer escrow & latency, with 1-click Compare against top same-class peers and automatic directory `/session/offer` probing.
+- **Silent Failure, Stake & Burn Checks:** `D-0418` capacity-bonded stake margin (`#4782` `MinerUnderCapacityBonded`), `#4384` failed-settle gas burn + realized `G_n/hr` & slot churn (`utility.forceBatch` aware), `#4752` per-job operating-fee runway (`#4728`), expired zombie slots (`timeout()`), `D-0542` idle `0-work` slots (`dropCapacityReservation()`), and ranked `P0-P2` Priority Actions.
 - **Upgrade Pre-Flight (read-only on your host):**
   ```bash
   npx -y flop-miner-doctor --check-probe --miner <YOUR_MINER_SS58> --worker-env /opt/flop-miner/worker.env
@@ -122,7 +123,7 @@ This toolkit is built directly from live mainnet-prep debugging and bug reports 
 | `GET` | `/api/v1/settlements?blocks=10` | Finalized-block `computeChannel.Settled` scanner (`utility.forceBatch` aware): realized `Vouchers/FLOP` & burn flags |
 | `GET` | `/api/v1/rpc-health` | Multi-RPC latency, head skew, finality lag & 3x `-40k` block archive-state probe (`fastestArchiveWss`, `#4592`) |
 | `GET` | `/api/v1/wallet/<SS58>?fast=0` | Unified 3-role wallet (Miner + Agent + Validator): balance, 3-pool voucher share `%`, auto-detected roles + summaries |
-| `GET` | `/api/diagnose?miner=<SS58>` | Deep miner diagnostics (`gpu-probe-v1`, `#4623` renewal window, `#4384` settle burn, `#4752` fee-burn runway, Period rank, zombie & `D-0542` idle slots) |
+| `GET` | `/api/diagnose?miner=<SS58>` | Deep miner diagnostics (Same-GPU Peer Benchmark, auto-probed `/session/offer`, `D-0418` stake margin `#4782`, realized `G_n/hr` & churn, `P0-P2` priorityActions, `gpu-probe-v1`, `#4384` burn, `#4752` runway, Period rank, zombie & `D-0542` slots) |
 | `GET` | `/api/agent?agent=<SS58>` | Agent channel rescue, tip-inclusive `paymentInfo()` recovery P/L (`#4452`) & `0.425 FLOP` spend-gate check (`#4602`) |
 | `GET` | `/api/miners` | Top 20 on-chain vetted healthy miners from the 2,500+ directory |
 | `GET` | `/api/upgrade` | Live official `flop.network/releases.json` pins & zero-cap-loss upgrade runbook (`#4607`, `#4601`, `#4592`) |
@@ -131,12 +132,13 @@ This toolkit is built directly from live mainnet-prep debugging and bug reports 
 
 ---
 
-## Zero-Dependency Local CLI (`v3.7.0`, Node.js 18+)
+## Zero-Dependency Local CLI (`v3.8.0`, Node.js 18+)
 
 Zero runtime dependencies (`"dependencies": {}`):
 
 ```bash
-# Read-only network, status, validator & routing queries
+# Read-only remote miner audit, network status, validator & routing queries
+npx -y flop-miner-doctor --diagnose <MINER_SS58>
 npx -y flop-miner-doctor --summary
 npx -y flop-miner-doctor --incidents
 npx -y flop-miner-doctor --validator <VALIDATOR_SS58>

@@ -98,6 +98,10 @@ export function buildMinerAiPrompt(r: MinerDiagnosticReport): string {
   const zombies = r.miner.reservations.slots
     .filter((s) => s.isExpired)
     .map((s) => `  - computeChannel.timeout("${s.channelId}") (escrow ${s.escrowFlop} FLOP)`);
+  const paLines = (r.priorityActions ?? []).map(
+    (a) => `- [${a.priority}] ${a.title}: ${a.impact} -> ${a.action}${a.command ? ` | Call: ${a.command}` : ''}`
+  );
+  const pb = r.miner.peerBenchmark;
   const rb = r.upgradeRunbook;
   return [
     `Help me audit and safely fix my FLOP Network Testnet miner (${r.miner.address}).`,
@@ -107,6 +111,9 @@ export function buildMinerAiPrompt(r: MinerDiagnosticReport): string {
         ? `gpu-probe-v${r.miner.gpuProbe.protocolVersion} (${r.miner.gpuProbe.measuredTflops} TFLOP/s, cap ${r.miner.gpuProbe.effectiveCapGnPerSec} G_n/s)`
         : `Legacy Retained Cap (${r.miner.calibration.capGflopsPerSec ?? 0} GFLOP/s, ${r.miner.calibration.estDaysRemaining ?? '?'}d left, expires #${r.miner.calibration.expiresAt ?? '?'})`
     }`,
+    r.miner.directoryProfile?.listed
+      ? `- Directory Profile: model=${r.miner.directoryProfile.model ?? 'unknown'}, advertised minEscrow=${r.miner.directoryProfile.minEscrowFlop ?? '?'} FLOP, maxTurns=${r.miner.directoryProfile.maxTurns ?? '?'}, maxDuration=${r.miner.directoryProfile.maxDurationBlocks ?? '?'} blks, latency=${r.miner.directoryProfile.latencyMs ?? '?'}ms, ready=${r.miner.directoryProfile.ready}`
+      : '',
     `- Ops Balance: ${r.miner.freeBalanceFlop} FLOP | Reservations: ${r.miner.reservations.activeLive} live / ${r.miner.reservations.expiredZombies} expired`,
     r.miner.blockRewards
       ? `- MinerBlockReward Period #${r.miner.blockRewards.periodIndex}: ${r.miner.blockRewards.creditedGn.toLocaleString('en-US')} coop G_n (rank #${r.miner.blockRewards.rank ?? 'unranked'}/${r.miner.blockRewards.activeEarningMiners}, est ~${r.miner.blockRewards.estPayoutFlop.toFixed(2)} FLOP)`
@@ -117,6 +124,10 @@ export function buildMinerAiPrompt(r: MinerDiagnosticReport): string {
     r.miner.recentSettleHealth?.indexerOk
       ? `- Recent Settle Health (#4384 scan): ${r.miner.recentSettleHealth.failedSettles} failed / ${r.miner.recentSettleHealth.totalSettles} settles${r.miner.recentSettleHealth.realizedGnPerHour ? ` (${(r.miner.recentSettleHealth.realizedGnPerHour / 1e6).toFixed(1)}M G_n/hr, ${r.miner.recentSettleHealth.dropCapacityCount ?? 0} drops)` : ''} (~${r.miner.recentSettleHealth.estBurnedFlop} FLOP burned, repeatedFailChannels=${r.miner.recentSettleHealth.repeatedFailChannels})`
       : '',
+    pb
+      ? `- Same-GPU Peer Benchmark (${pb.capRangeMin}-${pb.capRangeMax} G_n/s, ${pb.peerCount} peers${pb.modelFilter ? `, model ${pb.modelFilter}` : ''}): P${pb.yourPercentileInClass ?? '?'} (${formatCompactGn(pb.yourPeriodGn)} vs median ${formatCompactGn(pb.peerMedianPeriodGn)} / P90 ${formatCompactGn(pb.peerP90PeriodGn)} G_n; peer median minEscrow=${pb.peerMedianMinEscrowFlop ?? '?'} FLOP, latency=${pb.peerMedianLatencyMs ?? '?'}ms)`
+      : '',
+    paLines.length > 0 ? `\nTop Priority Actions:\n${paLines.join('\n')}` : '',
     issues.length > 0 ? `\nFindings requiring attention:\n${issues.join('\n')}` : '\nAll on-chain checks passed.',
     zombies.length > 0 ? `\nExpired zombie slots to timeout:\n${zombies.join('\n')}` : '',
     `\nOfficial upgrade guide: ${rb.officialDocUrl}`,

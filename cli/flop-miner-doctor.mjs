@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 /**
- * FLOP Doctor v3.7.0 (flopdoctor.xyz, formerly flop-miner-doctor) - Zero-dependency FLOP Testnet Oracle,
- * Live Incidents Feed, Validator & DA Diagnostics, Live Tip Oracle, Smart Router, Realized Settlements,
- * Archive RPC Health, and Miner/Agent Diagnostics CLI.
+ * FLOP Doctor v3.8.0 (flopdoctor.xyz, formerly flop-miner-doctor) - Zero-dependency FLOP Testnet Oracle,
+ * Live Incidents Feed, Same-GPU Peer Benchmark & D-0418 Stake Margin (#4782), Validator & DA Diagnostics,
+ * Live Tip Oracle, Smart Router, Realized Settlements, Archive RPC Health, and Miner/Agent Diagnostics CLI.
  *
- * Read-only by default. Instant v3.7 machine-native query modes:
+ * Read-only by default. Instant v3.8 machine-native query modes:
+ *   --diagnose <SS58>  Remote read-only Miner Audit (Priority Actions, D-0418 stake #4782, realized G_n/hr, Same-GPU Peer Benchmark)
  *   --summary          Zero-parse Markdown AI briefing (incidents, gas, live tips, archive RPC, top 5 picks)
  *   --incidents        Auto-detected live FLOP Testnet status & incidents feed (runtime, gas, faucet, mailbox, mempool, RPC)
  *   --validator <SS58> Read-only Validator & DA endpoint diagnostics (session set, keys, stake, producer #4717, DA #4743)
@@ -29,7 +30,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameS
 import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const VERSION = '3.7.0';
+const VERSION = '3.8.0';
 const DEFAULT_API_BASE = 'https://flopdoctor.xyz';
 const DEFAULT_RPCS = [
   'https://flop-testnet-rpc.publicnode.com',
@@ -53,6 +54,7 @@ function parseArgs(argv) {
     apiBase: process.env.FLOP_DOCTOR_API_BASE || DEFAULT_API_BASE,
     summary: false,
     incidents: false,
+    diagnose: '',
     validator: '',
     oracle: false,
     tips: false,
@@ -86,6 +88,7 @@ function parseArgs(argv) {
     else if (k === '--json') args.json = true;
     else if (k === '--summary') args.summary = true;
     else if (k === '--incidents' || k === '--status') args.incidents = true;
+    else if (k === '--diagnose' || k === '--miner-report') args.diagnose = next();
     else if (k === '--validator') args.validator = next();
     else if (k === '--oracle') args.oracle = true;
     else if (k === '--tips') args.tips = true;
@@ -149,7 +152,8 @@ OPTIONS:
   --miner <SS58>             Optional miner SS58 address to include live gpu-probe-v1 & Block Rewards
   --api-base <url>           Optional API base (default: https://flopdoctor.xyz)
 
-V3.7 ORACLE, INCIDENTS, VALIDATOR, TIP & MEMPOOL RADAR, ARCHIVE RPC, ROUTER & WALLET MODES:
+V3.8 ORACLE, REMOTE MINER AUDIT, INCIDENTS, VALIDATOR, TIP & MEMPOOL RADAR, ARCHIVE RPC, ROUTER & WALLET MODES:
+  --diagnose <SS58>          Remote read-only Miner Audit (Priority Actions, D-0418 stake #4782, realized G_n/hr, Same-GPU Peer Benchmark)
   --summary                  Zero-parse Markdown AI briefing (incidents, gas, live tips, archive RPC, top 5 picks)
   --incidents                Auto-detected live FLOP Testnet status & incidents feed (exit 0/1/2)
   --validator <SS58>         Read-only Validator & DA diagnostics (session set, keys, stake, producer #4717, DA #4743)
@@ -998,6 +1002,33 @@ async function runDiagnostics(opts) {
             br.creditedGn === 0 ? 'Only cooperative settlements earn MinerBlockReward; verify DA submit and cooperative close completion.' : ''
           );
         }
+        const cs = d?.miner?.capacityStake;
+        if (cs && cs.registered) {
+          add(
+            'capacity_stake',
+            cs.underBonded ? 'FAIL' : cs.thinMargin ? 'WARN' : 'PASS',
+            'Capacity-Bonded Stake Margin (D-0418 / #4782)',
+            '#4782',
+            cs.underBonded
+              ? `-${Math.abs(Number(cs.marginFlop)).toFixed(4)} FLOP short`
+              : `+${Number(cs.marginFlop).toLocaleString('en-US', { maximumFractionDigits: 2 })} FLOP margin`,
+            `effective=${Number(cs.effectiveStakeFlop).toLocaleString('en-US', { maximumFractionDigits: 2 })} / floor=${Number(cs.requiredStakeFlop).toLocaleString('en-US', { maximumFractionDigits: 2 })} FLOP (self=${Number(cs.selfStakeFlop).toFixed(2)}, sponsored=${Number(cs.sponsoredStakeFlop).toFixed(2)}).`,
+            cs.topUpExtrinsicHint ? `Top up immediately: ${cs.topUpExtrinsicHint}` : ''
+          );
+        }
+        const pb = d?.miner?.peerBenchmark;
+        if (pb && pb.earningPeerCount >= 5) {
+          const pctRank = Number(pb.yourPercentileInClass ?? 0);
+          add(
+            'peer_benchmark',
+            pctRank < 35 && pb.peerMedianPeriodGn >= 50_000_000 && d?.miner?.calibration?.active ? 'WARN' : 'PASS',
+            `Same-GPU Class Benchmark (${pb.capRangeMin}-${pb.capRangeMax} G_n/s)`,
+            'benchmark',
+            pctRank >= 50 ? `Top ${Math.max(1, 100 - pctRank)}% (${pb.peerCount} peers)` : `P${pctRank} (${pb.peerCount} peers)`,
+            `Period G_n=${Number(pb.yourPeriodGn).toLocaleString('en-US')} vs median ${Number(pb.peerMedianPeriodGn).toLocaleString('en-US')} / P90 ${Number(pb.peerP90PeriodGn).toLocaleString('en-US')} (peer median escrow=${pb.peerMedianMinEscrowFlop ?? '?'} FLOP, latency=${pb.peerMedianLatencyMs ?? '?'}ms).`,
+            ''
+          );
+        }
       }
     } catch {}
   }
@@ -1123,6 +1154,39 @@ async function runV3Mode(opts) {
     if (!r.ok) throw new Error(`HTTP ${r.status} from /summary.md`);
     process.stdout.write(text);
     return 0;
+  }
+
+  if (opts.diagnose) {
+    const epQs = opts.endpoint ? `&endpoint=${encodeURIComponent(opts.endpoint.trim())}` : '';
+    const d = await fetchV3(`/api/diagnose?miner=${encodeURIComponent(opts.diagnose.trim())}${epQs}`);
+    if (opts.json) { console.log(JSON.stringify(d, null, 2)); return d.verdict === 'CRITICAL' ? 2 : d.verdict === 'DEGRADED' ? 1 : 0; }
+    const m = d.miner || {};
+    const cs = m.capacityStake;
+    const rs = m.recentSettleHealth;
+    const pb = m.peerBenchmark;
+    console.log(`\nFLOP Doctor v${VERSION} - Remote Miner Diagnostics [${d.verdict}] (${m.address})`);
+    console.log(`  Chain    : #${d.network?.headBlock?.toLocaleString?.('en-US')} | spec ${d.network?.specVersion} | gas ${d.network?.feeMultiplier}x | balance ${m.freeBalanceFlop} FLOP`);
+    console.log(`  Cap/Probe: ${m.gpuProbe?.probed ? `gpu-probe-v${m.gpuProbe.protocolVersion} (${m.gpuProbe.measuredTflops} TFLOP/s)` : `Legacy v${m.calibration?.version ?? '?'}`} | cap=${m.calibration?.capGflopsPerSec?.toLocaleString?.('en-US') ?? 0} G_n/s | ${m.calibration?.estDaysRemaining ?? '?'}d left`);
+    if (cs?.registered) {
+      console.log(`  Stake4782: ${cs.underBonded ? 'UNDER-BONDED ' : ''}${cs.marginFlop >= 0 ? '+' : ''}${Number(cs.marginFlop).toFixed(4)} FLOP margin (${Number(cs.effectiveStakeFlop).toFixed(2)} / ${Number(cs.requiredStakeFlop).toFixed(2)} FLOP)`);
+    }
+    if (rs?.indexerOk) {
+      console.log(`  Settles  : ${rs.succeededSettles}/${rs.totalSettles} ok (${rs.failedSettles} fail, ${rs.dropCapacityCount ?? 0} drops${rs.slotChurnPct != null ? `, ${rs.slotChurnPct}% churn` : ''})${rs.realizedGnPerHour ? ` | ${(rs.realizedGnPerHour / 1e6).toFixed(1)}M G_n/hr` : ''}`);
+    }
+    if (pb && pb.peerCount >= 5) {
+      const pctRank = Number(pb.yourPercentileInClass ?? 0);
+      console.log(`  Peers    : ${pctRank >= 50 ? `Top ${Math.max(1, 100 - pctRank)}%` : `P${pctRank}`} of ${pb.peerCount} peers (${pb.capRangeMin}-${pb.capRangeMax} G_n/s) | you=${(pb.yourPeriodGn / 1e6).toFixed(1)}M vs med ${(pb.peerMedianPeriodGn / 1e6).toFixed(1)}M / P90 ${(pb.peerP90PeriodGn / 1e6).toFixed(1)}M | med escrow=${pb.peerMedianMinEscrowFlop ?? '?'}F, lat=${pb.peerMedianLatencyMs ?? '?'}ms`);
+    }
+    if (Array.isArray(d.priorityActions) && d.priorityActions.length > 0) {
+      console.log(`\n  Priority Actions:`);
+      for (const pa of d.priorityActions) {
+        console.log(`  [${pa.priority}] ${pa.title} (${pa.impact})`);
+        console.log(`       -> ${pa.action}`);
+        if (pa.command) console.log(`       Call: ${pa.command}`);
+      }
+    }
+    console.log('');
+    return d.verdict === 'CRITICAL' ? 2 : d.verdict === 'DEGRADED' ? 1 : 0;
   }
 
   if (opts.incidents) {
@@ -1299,7 +1363,7 @@ if (opts.printSystemd) {
   printSystemdUnits(opts);
   process.exit(0);
 }
-if (opts.summary || opts.incidents || opts.validator || opts.oracle || opts.tips || opts.rpcHealth || opts.pick || opts.settlements || opts.wallet) {
+if (opts.summary || opts.incidents || opts.diagnose || opts.validator || opts.oracle || opts.tips || opts.rpcHealth || opts.pick || opts.settlements || opts.wallet) {
   try {
     const code = await runV3Mode(opts);
     process.exit(code ?? 0);
