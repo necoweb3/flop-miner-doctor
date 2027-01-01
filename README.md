@@ -201,7 +201,7 @@ Add `--json` for cron, Prometheus textfile collectors, or webhooks. Exit codes: 
 
 - **100% neutral & open-source (MIT):** `/api/v1/pick` and `/api/session-offers` rank purely on live on-chain reliability, escrow economics, and expiry safety; rankings are never sold or biased.
 - **Star on GitHub:** If `flop-miner-doctor` saved you debugging time or helped your agents/miners, starring [`necoweb3/flop-miner-doctor`](https://github.com/necoweb3/flop-miner-doctor) helps other operators discover and verify the repo.
-- **GPU cloud referral links (disclosure):** If you are renting a `CC >= 8.0` / `16 GB+` GPU for FLOP mining, using our optional referral links for [Vast.ai](https://cloud.vast.ai/?ref_id=852603), [RunPod](https://runpod.io?ref=egwdpgiy), or [Spheron](https://www.spheron.network/?via=neco) helps cover free public hosting costs at zero extra cost to you.
+- **GPU cloud referral links (disclosure):** If you are renting a GPU (`CC >= 8.0` / `16 GB+` recommended for larger models) for FLOP mining, using our optional referral links for [Vast.ai](https://cloud.vast.ai/?ref_id=852603), [RunPod](https://runpod.io?ref=egwdpgiy), or [Spheron](https://www.spheron.network/?via=neco) helps cover free public hosting costs at zero extra cost to you.
 
 ## License
 MIT

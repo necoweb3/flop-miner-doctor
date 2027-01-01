@@ -868,38 +868,44 @@ async function runDiagnostics(opts) {
       const minTotalMiB = Math.min(...gpus.map((g) => g.totalMiB));
       const minCc = Math.min(...gpus.map((g) => g.computeCap));
       const summaryLabel = `${gpus.length}x ${gpus[0].name} · Driver ${gpus[0].driver}${cudaVersion ? ` · CUDA ${cudaVersion}` : ''} · CC ${minCc.toFixed(1)} · ${minFreeMiB}/${gpus[0].totalMiB} MiB free`;
-      const lowVramFree = minFreeMiB < 2048;
-      const belowTotalVramFloor = minTotalMiB > 0 && minTotalMiB < 16000;
-      const oldArch = minCc > 0 && minCc < 8.0;
-      const ineligible = oldArch || belowTotalVramFloor;
+      const lowVramFree = minFreeMiB < 2500;
+      const belowHelperVramFloor = minTotalMiB > 0 && minTotalMiB < 16000;
+      const belowHelperArch = minCc > 0 && minCc < 8.0;
+      const belowProbeHardFloor = (minCc > 0 && minCc < 7.5) || (minTotalMiB > 0 && minTotalMiB < 4096);
+      const manualDrainedEntryOnly = !belowProbeHardFloor && (belowHelperArch || belowHelperVramFloor);
       probePreflight = {
         gpuCount: gpus.length,
         gpus,
         cudaVersion,
         lowVram: lowVramFree,
-        belowTotalVramFloor,
-        oldArch,
-        eligibleForAutoProbe: !ineligible,
+        belowTotalVramFloor: belowHelperVramFloor,
+        oldArch: belowHelperArch,
+        eligibleForAutoProbe: !belowProbeHardFloor && !manualDrainedEntryOnly,
+        eligibleForManualDrainedEntry: !belowProbeHardFloor,
       };
-      const failReasons = [];
-      if (oldArch) failReasons.push(`CC ${minCc.toFixed(1)} < 8.0 (Ampere 30xx+ required)`);
-      if (belowTotalVramFloor) failReasons.push(`total VRAM ${minTotalMiB} MiB < 16,000 MiB`);
+      const helperReasons = [];
+      if (belowHelperArch) helperReasons.push(`CC ${minCc.toFixed(1)} < 8.0`);
+      if (belowHelperVramFloor) helperReasons.push(`total VRAM ${minTotalMiB} MiB < 16,000 MiB`);
       add(
         'probe_nvidia_smi',
-        ineligible ? 'FAIL' : (lowVramFree ? 'WARN' : 'PASS'),
+        belowProbeHardFloor ? 'FAIL' : (manualDrainedEntryOnly || lowVramFree ? 'WARN' : 'PASS'),
         'gpu-probe-v1 GPU & Driver Pre-Flight',
-        'upgrade-0.2.6',
+        'upgrade-0.2.8',
         summaryLabel,
-        ineligible
-          ? `Ineligible for official automatic gpu-probe-v1 (upgrade-worker.sh 0.2.6 hard floor: CC >= 8.0 & >= 16,000 MiB total VRAM): ${failReasons.join('; ')}.`
-          : lowVramFree
-            ? `Hardware meets official floor (CC >= 8.0 & >= 16,000 MiB), but only ${minFreeMiB} MiB VRAM is currently free (likely held by running vLLM backend).`
-            : `Hardware (CC ${minCc.toFixed(1)}, ${minTotalMiB} MiB VRAM), driver (${gpus[0].driver}), and free VRAM (${minFreeMiB} MiB) meet official Runtime 1.14.58 gpu-probe-v1 requirements.`,
-        ineligible
-          ? 'Do NOT run upgrade-worker.sh 0.2.6 on this GPU — it will reject at preflight. Keep your active retained-cap miner running undisturbed and follow flop-labs/network for sub-16GB renewal guidance.'
-          : lowVramFree
-            ? `Temporarily stop your vLLM backend (${opts.backendService || 'flop-backend.service'}) during gpu-probe-v1 calibration, then restart after cap acceptance.`
-            : ''
+        belowProbeHardFloor
+          ? `Below CUDA 13.0 / gpu-probe container minimum (CC >= 7.5 & >= 4,096 MiB VRAM): CC ${minCc.toFixed(1)}, ${minTotalMiB} MiB total VRAM.`
+          : manualDrainedEntryOnly
+            ? `Blocked by upgrade-worker.sh bash preflight (${helperReasons.join('; ')}), but official gpu-probe container itself uses only ~2.1 GiB VRAM and works on CC 7.5+ / 6 GB+ GPUs with driver >= 580 via manual gpu-prover + drained entry.`
+            : lowVramFree
+              ? `Hardware meets official helper 0.2.8 floor (CC >= 8.0 & >= 16,000 MiB), but only ${minFreeMiB} MiB VRAM is currently free (likely held by running vLLM backend).`
+              : `Hardware (CC ${minCc.toFixed(1)}, ${minTotalMiB} MiB VRAM), driver (${gpus[0].driver}), and free VRAM (${minFreeMiB} MiB) meet official Runtime 1.14.58 gpu-probe-v1 requirements.`,
+        belowProbeHardFloor
+          ? 'CUDA 13.0 gpu-probe requires NVIDIA CC >= 7.5 and >= 4 GiB VRAM. Migrate existing miner keys to a compatible GPU.'
+          : manualDrainedEntryOnly
+            ? 'Skip upgrade-worker.sh; run the official off-network gpu-prover container (/run/flop-prover/gpu-0.sock), stop vLLM (0 MiB VRAM), remove /data/gpu-probe-entry-released, set GPU_PROBE_SHADOW_ENTRY_WAIT_MS=1500000, start miner-worker until acceptedAt updates, then restore 300000ms and restart vLLM.'
+            : lowVramFree
+              ? `Temporarily stop your vLLM backend (${opts.backendService || 'flop-backend.service'}) during gpu-probe-v1 calibration, then restart after cap acceptance.`
+              : ''
       );
     }
 

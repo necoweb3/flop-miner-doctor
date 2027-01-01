@@ -1148,9 +1148,17 @@ export async function fetchUpgradeRunbook(): Promise<UpgradeRunbook> {
       {
         id: 'hardware_floor_16gb_cc8',
         severity: 'CRITICAL',
-        title: 'Verify official GPU floor first: Compute Capability >= 8.0 & >= 16,000 MiB VRAM',
+        title: 'Helper 0.2.8 script vs. actual gpu-probe container GPU requirements',
         detail:
-          'Official upgrade helper 0.2.8 (Dec 28, pins miner-worker v0.1.891 with auto-tipped calibration txs, 64-block self-clearing fences, and 1h idle auto-remeasure) still hard-requires 1-8 whole NVIDIA GPUs with CC >= 8.0 (Ampere 30xx+) and >= 16,000 MiB total VRAM (MIG off). Sub-16 GB cards (6/8/12 GB) and Turing (CC 7.5) fail preflight: do NOT stop an active retained-cap miner to attempt it.',
+          'Official upgrade-worker.sh (helper 0.2.8) enforces a bash preflight floor of CC >= 8.0 and >= 16,000 MiB VRAM (MIG off). However, the official gpu-probe CUDA container (prover.py) itself uses only ~2.1 GiB VRAM and runs cleanly on CC >= 7.5 (Turing) and 6 GB+ GPUs with NVIDIA driver >= 580 (CUDA 13.0) when launched via manual gpu-prover container + drained-entry mode.',
+      },
+      {
+        id: 'drained_entry_renewal',
+        severity: 'IMPORTANT',
+        title: 'Drained-entry renewal steps for manual setups or expired leases (#4716)',
+        detail:
+          'If not using install.sh --remeasure: stop watchdog and vLLM (verify 0 MiB VRAM in nvidia-smi), ensure gpu-prover container and /run/flop-prover/gpu-0.sock are healthy, remove /data/gpu-probe-entry-released, set GPU_PROBE_SHADOW_ENTRY_WAIT_MS=1500000 (25 min), start only miner-worker until acceptedAt updates on-chain, then restore GPU_PROBE_SHADOW_ENTRY_WAIT_MS=300000 and restart vLLM + watchdog.',
+        ref: '#4716',
       },
       {
         id: 'nvidia_driver_580_cuda13',
@@ -2134,7 +2142,7 @@ export async function diagnoseMiner(
           detail: `No gpu-probe-v1 record yet (${gpuProbeCount?.toLocaleString('en-US') ?? '?'} miners migrated so far). Existing retained cap stays valid under Runtime 1.14.58 until block #${expiresAt?.toLocaleString('en-US')}.`,
           remediation:
             estDaysRemaining !== null && estDaysRemaining < 10
-              ? `If your GPU meets the official floor (NVIDIA CC >= 8.0 & >= 16,000 MiB VRAM), upgrade to miner-worker v${upgradeRunbook.components.minerWorker.latest} + backend v${upgradeRunbook.components.minerVllmToploc.latest} (keep same keys/dir, stop vLLM briefly for 60s probe, wait until after current BlockReward payout). Sub-16 GB / Turing GPUs: do NOT stop your active lease. Guide: ${OFFICIAL_UPGRADE_DOC_URL}`
+              ? `Upgrade to miner-worker v${upgradeRunbook.components.minerWorker.latest} + official gpu-probe container (keep same keys/dir, stop vLLM so VRAM is 0 MiB, wait until after current BlockReward payout). Helper 0.2.8 requires CC >= 8.0 & >= 16,000 MiB, while sub-16 GB / Turing (CC 7.5+) GPUs with driver >= 580 can use manual gpu-prover + drained entry (rm /data/gpu-probe-entry-released, GPU_PROBE_SHADOW_ENTRY_WAIT_MS=1500000). Guide: ${OFFICIAL_UPGRADE_DOC_URL}`
               : undefined,
         });
       } else {
