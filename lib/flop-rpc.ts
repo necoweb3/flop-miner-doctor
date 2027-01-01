@@ -1164,7 +1164,7 @@ function computePeerBenchmark(params: {
     .filter((v): v is number => v !== null && Number.isFinite(v) && v > 0)
     .sort((a, b) => a - b);
   const durations = cohort
-    .map((p) => (p.maxDurationSeconds ? Math.round(p.maxDurationSeconds / liveBlockSeconds) : null))
+    .map((p) => (p.maxDurationSeconds ? Math.round(p.maxDurationSeconds) : null))
     .filter((v): v is number => v !== null && Number.isFinite(v) && v > 0)
     .sort((a, b) => a - b);
 
@@ -1181,7 +1181,7 @@ function computePeerBenchmark(params: {
       minEscrowFlop: e.entry.minEscrowFlop,
       maxTurns: e.entry.maxTurns,
       maxDurationBlocks: e.entry.maxDurationSeconds
-        ? Math.round(e.entry.maxDurationSeconds / liveBlockSeconds)
+        ? Math.round(e.entry.maxDurationSeconds)
         : null,
       latencyMs: e.entry.latencyMs,
     }));
@@ -1209,27 +1209,33 @@ function computePeerBenchmark(params: {
 
 function buildPriorityActionsFromChecks(
   checks: DiagnosticCheck[],
-  overrides: Record<string, { priority?: 'P0' | 'P1' | 'P2'; impact?: string; command?: string | null }> = {}
+  overrides: Record<
+    string,
+    { priority?: 'P0' | 'P1' | 'P2'; order?: number; impact?: string; command?: string | null }
+  > = {}
 ): PriorityAction[] {
   const rankOrder = { P0: 0, P1: 1, P2: 2 };
-  const actions: PriorityAction[] = [];
+  const actions: Array<{ item: PriorityAction; order: number }> = [];
   for (const c of checks) {
     if (c.status === 'PASS') continue;
     const ov = overrides[c.id];
     const priority: 'P0' | 'P1' | 'P2' =
       ov?.priority ?? (c.status === 'FAIL' ? 'P0' : 'P1');
     actions.push({
-      priority,
-      checkId: c.id,
-      title: c.title,
-      impact: ov?.impact ?? c.value,
-      action: c.remediation || c.detail,
-      command: ov?.command ?? null,
-      issueRef: c.issueRef ?? null,
+      order: ov?.order ?? 50,
+      item: {
+        priority,
+        checkId: c.id,
+        title: c.title,
+        impact: ov?.impact ?? c.value,
+        action: c.remediation || c.detail,
+        command: ov?.command ?? null,
+        issueRef: c.issueRef ?? null,
+      },
     });
   }
-  actions.sort((a, b) => rankOrder[a.priority] - rankOrder[b.priority]);
-  return actions.slice(0, 3);
+  actions.sort((a, b) => rankOrder[a.item.priority] - rankOrder[b.item.priority] || a.order - b.order);
+  return actions.slice(0, 3).map((x) => x.item);
 }
 
 let faucetLimitsCache: { fetchedAt: number; data: FaucetStatusSummary } | null = null;
@@ -2543,7 +2549,7 @@ export async function diagnoseMiner(
           minEscrowFlop: dirEntry.minEscrowFlop,
           maxTurns: dirEntry.maxTurns,
           maxDurationBlocks: dirEntry.maxDurationSeconds
-            ? Math.round(dirEntry.maxDurationSeconds / liveBlockSeconds)
+            ? Math.round(dirEntry.maxDurationSeconds)
             : null,
           freeSlots: dirEntry.freeSlots,
           latencyMs: dirEntry.latencyMs,
@@ -2988,14 +2994,20 @@ export async function diagnoseMiner(
               : `Offer parameters and latency (${offerProbe.latencyMs} ms) are well-aligned for FLOP Testnet agents.`,
           });
         }
-      } else if (offerProbe.capacityFull) {
+      } else if (
+        offerProbe.capacityFull ||
+        (offerProbe.httpStatus === 503 &&
+          dirEntry?.freeSlots === 0 &&
+          activeLive >= 2 &&
+          /not ready|capacity|full|busy/i.test(offerProbe.rawError || ''))
+      ) {
         checks.push({
           id: 'offer_probe',
           status: 'PASS',
           title: 'Public POST /session/offer Probe',
           issueRef: '#3990',
           value: `HTTP 503 Full Capacity (${offerProbe.latencyMs} ms)`,
-          detail: 'Endpoint is publicly reachable; all concurrency slots are currently filled with live work.',
+          detail: `Endpoint is publicly reachable${autoTag}; all ${activeLive} active concurrency slots are currently filled with live work (directory freeSlots=0).`,
         });
       } else {
         const silentDeadlockSuspect =
@@ -3209,6 +3221,7 @@ export async function diagnoseMiner(
     const priorityActions = buildPriorityActionsFromChecks(checks, {
       capacity_stake: {
         priority: capacityStake?.underBonded ? 'P0' : 'P1',
+        order: 1,
         impact: capacityStake?.underBonded
           ? `All settlements refused (MinerUnderCapacityBonded) while gas burns (-${Math.abs(capacityStake.marginFlop).toFixed(4)} FLOP short)`
           : `Razor-thin +${(capacityStake?.marginFlop ?? 0).toFixed(4)} FLOP stake cushion above D-0418 floor`,
@@ -3216,18 +3229,22 @@ export async function diagnoseMiner(
       },
       settle_burn: {
         priority: recentSettleHealth.suspect4384Loop ? 'P0' : 'P1',
+        order: 2,
         impact: `~${recentSettleHealth.estBurnedFlop} FLOP burned on ${recentSettleHealth.failedSettles} failed settles`,
       },
       calibration: {
         priority: checks.find((c) => c.id === 'calibration')?.status === 'FAIL' ? 'P0' : 'P1',
+        order: 3,
         impact: recoveryPending || !calActive ? 'Miner cannot serve paid sessions until probed' : `Lease expires in ${estDaysRemaining}d`,
       },
       ops_balance: {
         priority: freeBalanceFlop < 15 ? 'P0' : 'P1',
+        order: 4,
         impact: `${fmtBal} FLOP (~${estRemainingSettles} settles left at ${feeMultiplier}x gas)`,
       },
       offer_probe: {
         priority: checks.find((c) => c.id === 'offer_probe')?.status === 'FAIL' ? 'P0' : 'P1',
+        order: 5,
         impact: offerProbe?.reachable ? `POST /session/offer returned HTTP ${offerProbe.httpStatus}` : 'Public /session/offer endpoint unreachable',
       },
       zombie_slots: {
@@ -3380,7 +3397,7 @@ export async function fetchHealthyMiners(): Promise<HealthyMinersResponse> {
         minEscrowFlop: item.minEscrowFlop,
         maxTurns: item.maxTurns,
         maxDurationBlocks:
-          item.maxDurationSeconds ? Math.round(item.maxDurationSeconds / liveBlockSeconds) : null,
+          item.maxDurationSeconds ? Math.round(item.maxDurationSeconds) : null,
         freeSlots: item.freeSlots,
         latencyMs: item.latencyMs,
         dirCap: item.capGflops,
