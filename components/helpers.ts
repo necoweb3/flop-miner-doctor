@@ -111,8 +111,11 @@ export function buildMinerAiPrompt(r: MinerDiagnosticReport): string {
     r.miner.blockRewards
       ? `- MinerBlockReward Period #${r.miner.blockRewards.periodIndex}: ${r.miner.blockRewards.creditedGn.toLocaleString('en-US')} coop G_n (rank #${r.miner.blockRewards.rank ?? 'unranked'}/${r.miner.blockRewards.activeEarningMiners}, est ~${r.miner.blockRewards.estPayoutFlop.toFixed(2)} FLOP)`
       : '',
+    r.miner.capacityStake?.registered
+      ? `- Capacity-Bonded Stake (D-0418 / #4782): ${r.miner.capacityStake.effectiveStakeFlop.toFixed(4)} / ${r.miner.capacityStake.requiredStakeFlop.toFixed(4)} FLOP (margin ${r.miner.capacityStake.marginFlop >= 0 ? '+' : ''}${r.miner.capacityStake.marginFlop.toFixed(4)} FLOP${r.miner.capacityStake.underBonded ? ' - UNDER-BONDED SETTLEMENTS REFUSED!' : ''})`
+      : '',
     r.miner.recentSettleHealth?.indexerOk
-      ? `- Recent Settle Health (#4384 scan): ${r.miner.recentSettleHealth.failedSettles} failed / ${r.miner.recentSettleHealth.totalSettles} settles (~${r.miner.recentSettleHealth.estBurnedFlop} FLOP burned, repeatedFailChannels=${r.miner.recentSettleHealth.repeatedFailChannels})`
+      ? `- Recent Settle Health (#4384 scan): ${r.miner.recentSettleHealth.failedSettles} failed / ${r.miner.recentSettleHealth.totalSettles} settles${r.miner.recentSettleHealth.realizedGnPerHour ? ` (${(r.miner.recentSettleHealth.realizedGnPerHour / 1e6).toFixed(1)}M G_n/hr, ${r.miner.recentSettleHealth.dropCapacityCount ?? 0} drops)` : ''} (~${r.miner.recentSettleHealth.estBurnedFlop} FLOP burned, repeatedFailChannels=${r.miner.recentSettleHealth.repeatedFailChannels})`
       : '',
     issues.length > 0 ? `\nFindings requiring attention:\n${issues.join('\n')}` : '\nAll on-chain checks passed.',
     zombies.length > 0 ? `\nExpired zombie slots to timeout:\n${zombies.join('\n')}` : '',

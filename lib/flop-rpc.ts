@@ -378,6 +378,19 @@ export interface MinerFeeEconomics {
   abandonedNoCloseRiskNote: string;
 }
 
+export interface MinerCapacityStakeSummary {
+  registered: boolean;
+  selfStakeFlop: number;
+  sponsoredStakeFlop: number;
+  effectiveStakeFlop: number;
+  requiredStakeFlop: number;
+  marginFlop: number;
+  underBonded: boolean;
+  thinMargin: boolean;
+  recommendedTopUpFlop: number;
+  topUpExtrinsicHint: string | null;
+}
+
 export interface MinerDiagnosticReport {
   checkedAt: string;
   verdict: 'HEALTHY' | 'DEGRADED' | 'CRITICAL';
@@ -399,6 +412,7 @@ export interface MinerDiagnosticReport {
     blockRewards: MinerBlockRewardsStats | null;
     gpuProbe: MinerGpuProbeRecord | null;
     recentSettleHealth: RecentSettleHealth | null;
+    capacityStake?: MinerCapacityStakeSummary | null;
     feeEconomics?: MinerFeeEconomics;
     calibration: {
       active: boolean;
@@ -1965,7 +1979,7 @@ export async function diagnoseMiner(
       ? Number(api.consts.hwCalibration.maxProbeRowErrorPpm.toString())
       : null;
 
-    const [hdr, fmRaw, accRaw, capOpt, recOpt, resRaw, infVOpt, blkVOpt, probeOpt, gpuProbeStats, rateOpt] = await Promise.all([
+    const [hdr, fmRaw, accRaw, capOpt, recOpt, resRaw, infVOpt, blkVOpt, probeOpt, gpuProbeStats, rateOpt, minerStakeOpt, sponsoredStakeRaw] = await Promise.all([
       api.rpc.chain.getHeader(),
       api.query.transactionPayment.nextFeeMultiplier(),
       api.query.system.account(address),
@@ -1980,6 +1994,12 @@ export async function diagnoseMiner(
       withTimeout(fetchGpuProbeStats(api), 8_000, gpuProbeStatsCache?.stats ?? null),
       api.query?.computeChannel?.minerCapacityReservationRate
         ? api.query.computeChannel.minerCapacityReservationRate(address).catch(() => null)
+        : Promise.resolve(null),
+      api.query?.minerStaking?.miners
+        ? api.query.minerStaking.miners(address).catch(() => null)
+        : Promise.resolve(null),
+      api.query?.minerStaking?.sponsoredStakeByMiner
+        ? api.query.minerStaking.sponsoredStakeByMiner(address).catch(() => null)
         : Promise.resolve(null),
     ]);
     const gpuProbeCount = gpuProbeStats?.count ?? null;
@@ -2597,6 +2617,98 @@ export async function diagnoseMiner(
       }
     }
 
+    // 4.6. Capacity-Bonded Stake Margin Check (D-0418 / #4782)
+    let capacityStake: MinerCapacityStakeSummary | null = null;
+    if (api.query?.minerStaking?.miners) {
+      const msJson = (minerStakeOpt as any)?.isSome ? (minerStakeOpt as any).unwrap().toJSON() : null;
+      const selfPlancks = msJson?.selfStake != null ? BigInt(String(msJson.selfStake)) : 0n;
+      const sponPlancks = sponsoredStakeRaw != null ? BigInt(sponsoredStakeRaw.toString()) : 0n;
+      const effCapForStake = gpuProbe?.effectiveCapGnPerSec ?? totalCap ?? 0;
+
+      const minSelfPlancks = api.consts?.minerStaking?.minMinerSelfStake
+        ? BigInt(api.consts.minerStaking.minMinerSelfStake.toString())
+        : 10_000n * 1_000_000_000_000_000_000n;
+      const stakePerGflop = api.consts?.minerStaking?.capacityStakePerGflop
+        ? BigInt(api.consts.minerStaking.capacityStakePerGflop.toString())
+        : 33_068_783_068n;
+      const revLatency = api.consts?.minerStaking?.revocationLatencyBlocks
+        ? BigInt(api.consts.minerStaking.revocationLatencyBlocks.toString())
+        : 604_800n;
+      const surgePpm = api.consts?.minerStaking?.surgeStakeMultiplierPpm
+        ? BigInt(api.consts.minerStaking.surgeStakeMultiplierPpm.toString())
+        : 1_250_000n;
+
+      const capComponentPlancks =
+        effCapForStake > 0
+          ? (BigInt(Math.floor(effCapForStake)) * stakePerGflop * revLatency * surgePpm) / 1_000_000n
+          : 0n;
+      const requiredPlancks = minSelfPlancks + capComponentPlancks;
+      const effectivePlancks = selfPlancks + sponPlancks;
+      const marginPlancks = effectivePlancks - requiredPlancks;
+
+      const selfStakeFlop = Number(formatPlancksFlop(selfPlancks).toFixed(6));
+      const sponsoredStakeFlop = Number(formatPlancksFlop(sponPlancks).toFixed(6));
+      const effectiveStakeFlop = Number(formatPlancksFlop(effectivePlancks).toFixed(6));
+      const requiredStakeFlop = Number(formatPlancksFlop(requiredPlancks).toFixed(6));
+      const marginFlop = Number(formatPlancksFlop(marginPlancks).toFixed(6));
+      const registered = Boolean(msJson) || sponPlancks > 0n;
+      const underBonded = registered && marginPlancks < 0n;
+      const thinMargin = registered && !underBonded && marginFlop < 2;
+      const recommendedTopUpFlop = underBonded
+        ? Math.ceil(Math.abs(marginFlop) + 5)
+        : thinMargin
+          ? 5
+          : 0;
+      const topUpExtrinsicHint =
+        recommendedTopUpFlop > 0
+          ? `minerStaking.topUpSelfStake(${(BigInt(recommendedTopUpFlop) * 1_000_000_000_000_000_000n).toString()})`
+          : null;
+
+      capacityStake = {
+        registered,
+        selfStakeFlop,
+        sponsoredStakeFlop,
+        effectiveStakeFlop,
+        requiredStakeFlop,
+        marginFlop,
+        underBonded,
+        thinMargin,
+        recommendedTopUpFlop,
+        topUpExtrinsicHint,
+      };
+
+      if (underBonded) {
+        checks.push({
+          id: 'capacity_stake',
+          status: 'FAIL',
+          title: 'Capacity-Bonded Stake Margin (D-0418)',
+          issueRef: '#4782',
+          value: `-${Math.abs(marginFlop).toFixed(4)} FLOP short (${effectiveStakeFlop.toLocaleString('en-US', { maximumFractionDigits: 2 })} / ${requiredStakeFlop.toLocaleString('en-US', { maximumFractionDigits: 2 })} FLOP)`,
+          detail: `Effective stake (self ${selfStakeFlop.toFixed(4)} + sponsored ${sponsoredStakeFlop.toFixed(4)} FLOP) is below the D-0418 capacity floor (${requiredStakeFlop.toFixed(4)} FLOP for ${effCapForStake.toLocaleString('en-US')} G_n/s). Chain refuses ALL settlements with flopPoui.MinerUnderCapacityBonded while continuing to accept sessions and burn 2.8-5.0 FLOP gas per rejected settle (#4782).`,
+          remediation: `Top up immediately with ${topUpExtrinsicHint} (+${recommendedTopUpFlop} FLOP includes >=5 FLOP slash cushion), then restart miner-worker so queued settlements clear.`,
+        });
+      } else if (thinMargin) {
+        checks.push({
+          id: 'capacity_stake',
+          status: 'WARN',
+          title: 'Capacity-Bonded Stake Margin (D-0418)',
+          issueRef: '#4782',
+          value: `+${marginFlop.toFixed(4)} FLOP margin (razor-thin)`,
+          detail: `Effective stake (${effectiveStakeFlop.toFixed(4)} / ${requiredStakeFlop.toFixed(4)} FLOP) has <2 FLOP cushion above the D-0418 floor. A single tiny slash (<0.03 FLOP) will silently halt all settlements with flopPoui.MinerUnderCapacityBonded (#4782).`,
+          remediation: `Add a small slash buffer via ${topUpExtrinsicHint} (+${recommendedTopUpFlop} FLOP) before a micro-slash blocks payouts.`,
+        });
+      } else if (registered) {
+        checks.push({
+          id: 'capacity_stake',
+          status: 'PASS',
+          title: 'Capacity-Bonded Stake Margin (D-0418)',
+          issueRef: '#4782',
+          value: `+${marginFlop.toLocaleString('en-US', { maximumFractionDigits: 2 })} FLOP margin`,
+          detail: `Effective stake (${effectiveStakeFlop.toLocaleString('en-US', { maximumFractionDigits: 2 })} FLOP: self ${selfStakeFlop.toLocaleString('en-US', { maximumFractionDigits: 2 })} + sponsored ${sponsoredStakeFlop.toLocaleString('en-US', { maximumFractionDigits: 2 })}) safely exceeds the D-0418 requirement (${requiredStakeFlop.toLocaleString('en-US', { maximumFractionDigits: 2 })} FLOP for ${effCapForStake.toLocaleString('en-US')} G_n/s).`,
+        });
+      }
+    }
+
     // 4b. Deposit-to-Turns Fee Burn & Operating Runway (#4752 / #4728)
     if (feeMultiplier >= 50 && estFullJobNetFlop < 0) {
       const urgentRunway = estRunwayFullJobs !== null && estRunwayFullJobs < 25;
@@ -2639,6 +2751,7 @@ export async function diagnoseMiner(
         blockRewards,
         gpuProbe,
         recentSettleHealth,
+        capacityStake,
         feeEconomics,
         calibration: {
           active: calActive,
