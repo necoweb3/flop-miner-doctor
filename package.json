@@ -1,9 +1,9 @@
 {
   "name": "flop-miner-doctor",
   "mcpName": "io.github.necoweb3/flop-miner-doctor",
-  "version": "4.3.0",
+  "version": "5.0.0",
   "private": false,
-  "description": "FLOP Doctor (formerly flop-miner-doctor): AI-Native FLOP Testnet Intelligence OS (runtime 1014062), 30d Telemetry History (/api/v1/history), 0-100 Health Score, Live SVG Badges (/api/badge/*), 24/7 Proactive CLI Watchdog (--watch --webhook), Auto-Extracting Error Triage (/api/v1/triage), Action Pre-Flight Gate (/api/v1/preflight), Channel Inspector (/api/v1/channel), Live worker.env Optimizer (/api/v1/optimize), GPU Economics, D-0418 Stake Radar (#4782), 5-source FLOP_INDEXER_URL, and Remote HTTP + 21-tool/6-resource/6-prompt MCP server (https://flopdoctor.xyz)",
+  "description": "FLOP Doctor v5.0 (flopdoctor.xyz): FLOP Network Protocol Observatory & AI Intelligence OS (runtime 1014062), Network-Wide Rescue Radar (/api/v1/rescue-radar), DA Custody & Consensus Observatory (/api/v1/da-health), Block-Anchored GitHub Evidence Bundles (/api/v1/evidence), Protocol Integrity & Gini (/api/v1/integrity), 30d History, 0-100 Health Score, Live SVG Badges, 24/7 CLI Watchdog, 30+ Issue Triage, Pre-Flight Gate, Channel Inspector, Live worker.env Optimizer, 5-source FLOP_INDEXER_URL & Remote HTTP + 25-tool/8-resource/6-prompt MCP server",
   "license": "MIT",
   "author": "necoweb3",
   "homepage": "https://flopdoctor.xyz",

@@ -83,6 +83,9 @@ const nextConfig = {
         '/api/v1/market',
         '/api/v1/stake-radar',
         '/api/v1/history',
+        '/api/v1/rescue-radar',
+        '/api/v1/da-health',
+        '/api/v1/integrity',
         '/api/upgrade',
         '/api/badge/:path*',
       ].map((source) => ({
@@ -100,6 +103,7 @@ const nextConfig = {
         '/api/v1/optimize',
         '/api/v1/preflight',
         '/api/v1/triage',
+        '/api/v1/evidence',
       ].map((source) => ({
         source,
         has: [{ type: 'host', value: CANONICAL_HOST }],

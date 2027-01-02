@@ -556,6 +556,96 @@ const SIGNATURE_RULES: SignatureRule[] = [
     ],
     recommendedEndpoints: ['GET /api/v1/channel/<0xCHANNEL_ID>', 'GET /api/v1/optimize?miner=<SS58>', 'GET /api/diagnose?miner=<SS58>'],
   },
+  {
+    id: 'da_custody_never_reached_3_shards',
+    issueRef: '#4805',
+    role: 'miner',
+    title: 'DA Custody Never Reached 3 Shards Before Channel Deadline (#4805)',
+    patterns: [
+      /never\s+reached\s+3\s+shards/i,
+      /da\s+custody.*shards/i,
+      /custody.*3\s+shards/i,
+      /shards.*before\s+deadline/i,
+    ],
+    keywords: ['custody', 'shards', 'da', 'deadline', 'blob', 'settlement', 'compensation'],
+    rootCause:
+      'A served channel failed cooperative close because the DA layer failed to reach the required custody shard quorum before openedAt + maxDuration (#4805 / #4743), often caused by offline or misconfigured validator DA endpoints.',
+    doNotDo: [
+      'Do NOT keep retrying cooperative settle after openedAt + maxDuration has passed (runtime 1014062 refuses post-deadline cooperative settles).',
+    ],
+    steps: [
+      'Inspect live DA network endpoint hygiene & validator custody health via GET /api/v1/da-health.',
+      'Generate a cryptographically block-anchored GitHub support evidence bundle via GET /api/v1/evidence?address=<MINER_SS58>&format=md and inspect the affected channel via GET /api/v1/channel/<0xCHANNEL_ID>.',
+    ],
+    recommendedEndpoints: ['GET /api/v1/da-health', 'GET /api/v1/channel/<0xCHANNEL_ID>', 'GET /api/v1/evidence?address=<SS58>&format=md'],
+  },
+  {
+    id: 'expired_channels_evidence_recovery',
+    issueRef: '#4803',
+    role: 'miner',
+    title: 'Expired Open Channels Holding Served Turns / Evidence Recovery (#4803)',
+    patterns: [
+      /expired\s+open\s+channels.*evidence/i,
+      /turns\s+across.*expired\s+open/i,
+      /evidence\s+registration\s+and\s+settlement\s+recovery/i,
+    ],
+    keywords: ['expired', 'open', 'turns', 'evidence', 'recovery', 'zombie', 'slots'],
+    rootCause:
+      'Channels whose openedAt + maxDuration deadline elapsed before evidence registration & cooperative settlement completed remain stuck as expired Open zombie slots until permissionless computeChannel.timeout() releases them (#4803 / #4784).',
+    doNotDo: [
+      'Do NOT leave expired zombie channels occupying miner capacity reservations; they block incoming paying buyers.',
+    ],
+    steps: [
+      'Check network-wide and per-miner expired zombie counts via GET /api/v1/rescue-radar and GET /api/diagnose?miner=<SS58>.',
+      'Release expired slots via permissionless computeChannel.timeout(channelId) from a separate utility signer (#4793), and generate a verified evidence bundle via GET /api/v1/evidence?address=<MINER_SS58>&format=md if reporting upstream.',
+    ],
+    recommendedEndpoints: ['GET /api/v1/rescue-radar', 'GET /api/diagnose?miner=<SS58>', 'GET /api/v1/evidence?address=<SS58>&format=md'],
+  },
+  {
+    id: 'zero_organic_demand_small_model',
+    issueRef: '#4798',
+    role: 'miner',
+    title: 'Zero Organic Demand on Small Models like Qwen3-1.7B (#4798)',
+    patterns: [
+      /qwen3[\s_-]*1\.7b.*demand/i,
+      /organic\s+demand\s+is.*zero/i,
+      /no\s+sessions.*1\.7b/i,
+      /zero\s+jobs.*small\s+model/i,
+    ],
+    keywords: ['1.7b', 'qwen3-1.7b', 'organic', 'demand', 'zero', 'model', 'earning'],
+    rootCause:
+      'Live Period 20-21 data confirms Qwen3-1.7B receives near-zero organic buyer demand compared to Qwen3-14B (~90%+ of active demand) and Qwen3-32B-FP8 (#4798 / #4423).',
+    doNotDo: [
+      'Do NOT waste GPU time debugging networking or offers on a zero-demand model when the issue is simply model selection.',
+    ],
+    steps: [
+      'Compare live per-model earning share and P90 Period G_n via GET /api/v1/integrity and GET /api/v1/market.',
+      'Migrate eligible GPUs (>= 32 GB VRAM) to Qwen3-14B (or Qwen3-32B-FP8 on 80-96 GB) and generate optimal worker.env settings via GET /api/v1/optimize?miner=<SS58>.',
+    ],
+    recommendedEndpoints: ['GET /api/v1/market', 'GET /api/v1/integrity', 'GET /api/v1/optimize?miner=<SS58>'],
+  },
+  {
+    id: 'faucet_claim_capacity_full_503',
+    issueRef: '#4806',
+    role: 'agent',
+    title: 'Faucet 503 "Claim capacity full" on Starter Grant (#4806)',
+    patterns: [
+      /claim\s+capacity\s+full/i,
+      /503.*capacity\s+full/i,
+      /faucet.*capacity\s+full/i,
+    ],
+    keywords: ['claim', 'capacity', 'full', '503', 'faucet', 'starter', 'grant'],
+    rootCause:
+      'faucet.flop.network returns HTTP 503 "Claim capacity full" when the shared rolling grant queue reaches capacity or outbound shared IP buckets saturate (#4806).',
+    doNotDo: [
+      'Do NOT hammer faucet endpoints faster than 11-15s or switch to unvetted third-party transfers that risk sybil clustering.',
+    ],
+    steps: [
+      'Check live faucet queue depth, status, and hourly treasury drain rate via GET /api/v1/oracle and GET /api/v1/history?hours=24.',
+      'Use @flop-labs/sdk@0.20.0 with paced backoff (>= 15s on 503, >= 60s on 429) from a dedicated non-shared IP, and verify readiness via GET /api/v1/preflight?action=claim.',
+    ],
+    recommendedEndpoints: ['GET /api/v1/oracle', 'GET /api/v1/history?hours=24', 'GET /api/v1/preflight?action=claim'],
+  },
 ];
 
 function extractChannelIdsFromText(text: string): string[] {
@@ -1276,7 +1366,7 @@ export async function optimizeMinerConfig(input: {
   const txTipRaw = flopToPlancksString(liveSettleTipFlop);
 
   const envLines = [
-    `# FLOP Doctor v4.3 Live Optimized worker.env (${goal} | ${tier.label} | cap ${capGflops.toLocaleString('en-US')} G_n/s)`,
+    `# FLOP Doctor v5.0 Live Optimized worker.env (${goal} | ${tier.label} | cap ${capGflops.toLocaleString('en-US')} G_n/s)`,
     `# Generated at block #${market.headBlock} | Gas ${feeMul}x | Live settle tip ${liveSettleTipFlop} FLOP`,
     `# Exact 18-decimal raw planck values (verified via BigInt - zero missing-zero bugs)`,
     `MINER_MAX_CONCURRENT_SESSIONS=${concurrentSeats}`,

@@ -12,9 +12,9 @@ const OPENAPI_SPEC = {
   openapi: '3.1.0',
   info: {
     title: 'FLOP Doctor | FLOP Testnet Oracle, Incidents, Validator, Live Tip & Mempool Oracle, Smart Router & Diagnostics API',
-    version: '4.3.0',
+    version: '5.0.0',
     description:
-      'Zero-auth, read-only, edge-cached FLOP Network Testnet Intelligence OS API (runtime 1014062) for AI agents, trading/farming bots, Testnet brokers, multi-GPU fleet operators, validators, CLI tools, and miner operators. Includes 30-Day Telemetry History & Faucet/Gas Trends (/api/v1/history), 6-Pillar 0-100 Mainnet-Readiness Health Score (/api/v1/incidents), Embeddable Live SVG Status Badges (/api/badge/*), 24/7 Proactive CLI Watchdog (--watch --webhook), AI Error Triage with 26+ signatures & auto entity extraction (/api/v1/triage), GO/CAUTION/BLOCK Pre-Flight Gate (/api/v1/preflight), On-Chain Channel-ID Inspector (/api/v1/channel/{channelId}), Live Data-Driven worker.env Optimizer (/api/v1/optimize), token-saving ?format=md & aiSummary, Live GPU Tier & Model Economics (/api/v1/market), Fleet-Wide D-0418 Stake Floor Radar (/api/v1/stake-radar, #4782), Multi-Miner Fleet Watchtower (/api/v1/fleet), 1-call Network Oracle, Validator & DA Diagnostics, Live Block Tip & Mempool Radar, 5-source FLOP_INDEXER_URL, #4782-protected /api/v1/pick, and Tier-1 Remote Streamable HTTP MCP (21 tools + 6 resources + 6 prompts, /mcp).',
+      'Zero-auth, read-only, Cloudflare edge-cached FLOP Network Protocol Observatory & AI Intelligence OS API (runtime 1014062) for core protocol engineers, AI agents, brokers, fleet operators, and validators. Includes Network-Wide Deadlocked Channel Rescue Radar (/api/v1/rescue-radar, #4786/#4799/#4803), Live DA Custody & Consensus Observatory (/api/v1/da-health, #4805/#4743/#4717), 1-Click Block-Anchored GitHub Support Evidence Generator (/api/v1/evidence), Protocol Decentralization & Integrity Report (/api/v1/integrity, Gini & #4798 demand), 30-Day Telemetry History (/api/v1/history), 6-Pillar 0-100 Health Score, Live SVG Badges (/api/badge/*), 24/7 CLI Watchdog (--watch), 30+ Signature Auto-Extracting Error Triage (/api/v1/triage), Pre-Flight Gate (/api/v1/preflight), Channel Inspector (/api/v1/channel), Live worker.env Optimizer (/api/v1/optimize), GPU Economics, D-0418 Stake Radar (#4782), 5-source FLOP_INDEXER_URL, and Tier-1 Remote Streamable HTTP MCP (25 tools + 8 resources + 6 prompts, /mcp).',
     license: { name: 'MIT', url: 'https://github.com/necoweb3/flop-miner-doctor/blob/main/LICENSE' },
     contact: { name: 'necoweb3', url: 'https://github.com/necoweb3/flop-miner-doctor' },
   },
@@ -96,6 +96,42 @@ const OPENAPI_SPEC = {
           { name: 'format', in: 'query', schema: { type: 'string', enum: ['json', 'md'], default: 'json' } },
         ],
         responses: { '200': { description: 'NetworkHistoryReport (180s edge cache).' } },
+      },
+    },
+    '/api/v1/rescue-radar': {
+      get: {
+        operationId: 'getDeadlockedChannelsRadar',
+        summary: 'Network-wide expired zombie channel & #4786 deadlocked-agent rescue radar across all ~35,500+ minerCapacityReservations: trapped FLOP escrow, stranded agents unable to self-rescue, 1-tx utility.batchAll permissionless rescue call (#4799), and top zombie-holding miners (#4803). Supports ?format=md.',
+        parameters: [{ name: 'format', in: 'query', schema: { type: 'string', enum: ['json', 'md'], default: 'json' } }],
+        responses: { '200': { description: 'RescueRadarReport (240s Cloudflare edge cache).' } },
+      },
+    },
+    '/api/v1/da-health': {
+      get: {
+        operationId: 'getDaConsensusHealth',
+        summary: 'Live FLOP Testnet DA Custody & Consensus Observatory (#4805 / #4743 / #4717): total DA blobs, TB stored, FLOP deposits, public endpoint hygiene across all ~664 validators, and live 32-seat producerCommittee block production & ban state. Supports ?format=md.',
+        parameters: [{ name: 'format', in: 'query', schema: { type: 'string', enum: ['json', 'md'], default: 'json' } }],
+        responses: { '200': { description: 'DaConsensusHealthReport (240s Cloudflare edge cache).' } },
+      },
+    },
+    '/api/v1/evidence': {
+      get: {
+        operationId: 'generateSupportEvidenceBundle',
+        summary: 'Generate a cryptographically block-anchored GitHub Issue Markdown Evidence Bundle for any FLOP miner (top-up runway #4802/#4752 or #4782 stake), agent (#4786 permissionless rescue), or validator (#4743 DA / #4717 producer). Supports ?format=md.',
+        parameters: [
+          { name: 'address', in: 'query', required: true, schema: { type: 'string' }, description: 'FLOP Testnet SS58 address.' },
+          { name: 'type', in: 'query', schema: { type: 'string', enum: ['auto', 'topup', 'rescue', 'da'], default: 'auto' } },
+          { name: 'format', in: 'query', schema: { type: 'string', enum: ['json', 'md'], default: 'json' } },
+        ],
+        responses: { '200': { description: 'SupportEvidenceBundle (60s edge cache).' } },
+      },
+    },
+    '/api/v1/integrity': {
+      get: {
+        operationId: 'getNetworkIntegrityReport',
+        summary: 'Objective FLOP Testnet Protocol Integrity & Decentralization Report: Period Gini coefficient, Top-10/50/100 concentration, Top-500 active miner gas runway audit, recent settlement pair concentration, per-model organic demand efficiency (#4798), DA hygiene %, and zombie drag. Supports ?format=md.',
+        parameters: [{ name: 'format', in: 'query', schema: { type: 'string', enum: ['json', 'md'], default: 'json' } }],
+        responses: { '200': { description: 'NetworkIntegrityReport (240s Cloudflare edge cache).' } },
       },
     },
     '/api/badge/network': {
@@ -249,7 +285,7 @@ const OPENAPI_SPEC = {
     '/mcp': {
       post: {
         operationId: 'streamableHttpMcp',
-        summary: 'Zero-install Streamable HTTP MCP JSON-RPC 2.0 endpoint exposing 21 read-only FLOP Testnet tools, 6 live MCP resources, and 6 workflow prompts (initialize, ping, tools/*, resources/*, prompts/*)',
+        summary: 'Zero-install Streamable HTTP MCP JSON-RPC 2.0 endpoint exposing 25 read-only FLOP Testnet tools, 8 live MCP resources, and 6 workflow prompts (initialize, ping, tools/*, resources/*, prompts/*)',
         responses: { '200': { description: 'JSON-RPC 2.0 MCP response.' } },
       },
     },

@@ -1,16 +1,20 @@
 ---
 name: flop-miner-doctor
-description: FLOP Doctor (flopdoctor.xyz) 100% read-only AI-native HTTPS JSON/Markdown API & Tier-1 MCP skill (21 tools + 6 resources + 6 prompts) for FLOP Network Testnet (runtime 1014062): 30-Day Telemetry History (/api/v1/history), 6-Pillar 0-100 Health Score, Embeddable Live SVG Badges (/api/badge/*), 24/7 CLI Watchdog (--watch), Auto-Extracting AI Error Triage (/api/v1/triage), GO/CAUTION/BLOCK Pre-Flight Gate (/api/v1/preflight), On-Chain Channel Inspector (/api/v1/channel), Live worker.env Optimizer (/api/v1/optimize), GPU Market Economics (/api/v1/market), Fleet-Wide D-0418 Stake Radar (/api/v1/stake-radar, #4782), Fleet Watchtower, Live Incidents, Validator & DA Audit, Live Tips, #4782-protected /api/v1/pick, and 5-source FLOP_INDEXER_URL.
+description: FLOP Doctor v5.0 (flopdoctor.xyz) 100% read-only FLOP Network Protocol Observatory & Tier-1 MCP skill (25 tools + 8 resources + 6 prompts, runtime 1014062): Network-Wide Rescue Radar (/api/v1/rescue-radar), DA Custody & Consensus Observatory (/api/v1/da-health), Block-Anchored Support Evidence (/api/v1/evidence), Decentralization & Integrity (/api/v1/integrity), 30d History (/api/v1/history), 0-100 Health Score, SVG Badges (/api/badge/*), 24/7 Watchdog, 30+ Issue Triage (/api/v1/triage), Pre-Flight Gate, Channel Inspector, Live worker.env Optimizer, GPU Economics, D-0418 Stake Radar (#4782), and 5-source FLOP_INDEXER_URL.
 ---
 
-# FLOP Doctor Skill (v4.3.0, 100% Read-Only AI-Native HTTP & Tier-1 MCP)
+# FLOP Doctor Skill (v5.0.0, 100% Read-Only Protocol Observatory & Tier-1 MCP)
 
-Use this read-only skill whenever an AI agent or operator needs live, verified **FLOP Network Testnet** chain telemetry via public HTTPS endpoints or MCP (no wallet keys, no private tokens, no remote script downloads, no local shell mutations).
+Use this read-only skill whenever an AI agent, operator, or protocol engineer needs live, verified **FLOP Network Testnet** chain telemetry via public HTTPS endpoints or MCP (no wallet keys, no private tokens, no remote script downloads, no local shell mutations).
 
-All endpoints live at **`https://flopdoctor.xyz`** (migrated from `flop-miner-doctor.vercel.app`) with `CORS *`, Cloudflare edge caching, Tier-1 Remote Streamable HTTP MCP (**21 tools + 6 resources + 6 prompts**) at `POST /mcp`, and OpenAPI 3.1 schema at `/openapi.json`.
+All endpoints live at **`https://flopdoctor.xyz`** with `CORS *`, Cloudflare edge caching, Tier-1 Remote Streamable HTTP MCP (**25 tools + 8 resources + 6 prompts**) at `POST /mcp`, and OpenAPI 3.1 schema at `/openapi.json`.
 
-## 0. AI-Native Triage, Pre-Flight Gate, Channel Inspector, 30d History & `worker.env` Optimizer (Use FIRST)
+## 0. Protocol Observatory, Support Evidence, Triage, Pre-Flight & Optimizer (Use FIRST)
 
+- **Network-Wide Deadlocked Channel Rescue Radar (`#4786`/`#4799`/`#4803`):** `GET https://flopdoctor.xyz/api/v1/rescue-radar?format=md`
+- **Live DA Custody & 32-Seat Consensus Observatory (`#4805`/`#4743`/`#4717`):** `GET https://flopdoctor.xyz/api/v1/da-health?format=md`
+- **1-Click Block-Anchored GitHub Support Evidence Bundle (`#4802`/`#4752`/`#4786`):** `GET https://flopdoctor.xyz/api/v1/evidence?address=<SS58>&format=md`
+- **Protocol Decentralization, Gini, Top-500 Runway & `#4798` Model Demand:** `GET https://flopdoctor.xyz/api/v1/integrity?format=md`
 - **30-Day Telemetry History & Faucet/Gas Trends (`?format=md` supported):** `GET https://flopdoctor.xyz/api/v1/history?hours=24` (or `168`/`720`). Hourly rolling archive merged with live tail: gas min/avg/max & best dip window, faucet drain rate (`FLOP/hr` & est. days remaining), 6-pillar `0-100` health score trend, mempool peak, and `#4782` stake delta.
 - **Embeddable Live SVG Status Badges:** `GET https://flopdoctor.xyz/api/badge/network`, `/api/badge/miner/<SS58>`, `/api/badge/validator/<SS58>`.
 - **AI Error & Log Triage Engine (Auto-Extracts `0x` Channel IDs & SS58):** `GET/POST https://flopdoctor.xyz/api/v1/triage?error=<ERROR_OR_LOG>&miner=<OPT>&agent=<OPT>&validator=<OPT>`

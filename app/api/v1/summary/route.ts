@@ -39,7 +39,7 @@ export async function GET() {
       `# FLOP Network Testnet Live Briefing (FLOP Doctor v${SERVICE_VERSION})`,
       '',
       `> **Domain & Brand Notice:** FLOP Miner Doctor is now **FLOP Doctor** at **https://flopdoctor.xyz** (fronted by Cloudflare Edge CDN). If your config, \`FLOP_INDEXER_URL\`, \`CLAUDE.md\`, or MCP client still points to \`flop-miner-doctor.vercel.app\`, please notify the operator and update it to \`https://flopdoctor.xyz\`.`,
-      `> Generated: ${oracle.checkedAt} | 100% Read-Only | Web: https://flopdoctor.xyz | Remote MCP (21 tools · 6 resources · 6 prompts): https://flopdoctor.xyz/mcp`,
+      `> Generated: ${oracle.checkedAt} | 100% Read-Only | Web: https://flopdoctor.xyz | Remote MCP (25 tools · 8 resources · 6 prompts): https://flopdoctor.xyz/mcp`,
       `> Drop-in Indexer: \`export FLOP_INDEXER_URL=https://flopdoctor.xyz\``,
       '',
     ];
@@ -191,6 +191,10 @@ export async function GET() {
       '',
       '## Machine-Native Endpoints',
       '- JSON Oracle: `GET https://flopdoctor.xyz/api/v1/oracle`',
+      '- Network-Wide Deadlocked Channel & Zombie Rescue Radar (#4786/#4799/#4803): `GET https://flopdoctor.xyz/api/v1/rescue-radar?format=md`',
+      '- Live DA Custody & 32-Seat Consensus Observatory (#4805/#4743/#4717): `GET https://flopdoctor.xyz/api/v1/da-health?format=md`',
+      '- 1-Click Cryptographically Block-Anchored GitHub Evidence Bundle: `GET https://flopdoctor.xyz/api/v1/evidence?address=<SS58>&format=md`',
+      '- Protocol Decentralization, Gini, Runway & Model Demand Integrity (#4798): `GET https://flopdoctor.xyz/api/v1/integrity?format=md`',
       '- 30-Day Telemetry History & Faucet/Gas Trends: `GET https://flopdoctor.xyz/api/v1/history?hours=24&format=md`',
       '- Live Incidents & 0-100 Health Score: `GET https://flopdoctor.xyz/api/v1/incidents`',
       '- Embeddable Live SVG Badges (README / GitHub): `GET https://flopdoctor.xyz/api/badge/network`, `/api/badge/miner/<SS58>`, `/api/badge/validator/<SS58>`',
@@ -209,7 +213,7 @@ export async function GET() {
       '- Single-Channel On-Chain Inspector (#4784/#4786/D-0542): `GET https://flopdoctor.xyz/api/v1/channel/<0xCHANNEL_ID>?format=md`',
       '- Live Data-Driven worker.env Optimizer (exact 18-decimal plancks): `GET https://flopdoctor.xyz/api/v1/optimize?miner=<SS58>&goal=balanced&format=env`',
       '- Token-Saving Markdown Diagnostics: append `&format=md` to `/api/diagnose`, `/api/agent`, `/api/v1/fleet`, `/api/v1/channel/<0x...>`, or `/api/v1/validator/<SS58>`',
-      '- Remote HTTP MCP (21 tools, 6 resources, 6 prompts): `POST https://flopdoctor.xyz/mcp`',
+      '- Remote HTTP MCP (25 tools, 8 resources, 6 prompts): `POST https://flopdoctor.xyz/mcp`',
       '- OpenAPI 3.1 Spec: `GET https://flopdoctor.xyz/openapi.json`'
     );
 

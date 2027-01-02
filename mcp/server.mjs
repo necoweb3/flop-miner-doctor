@@ -14,7 +14,7 @@
 import { createInterface } from 'node:readline';
 
 const SERVER_NAME = 'flop-miner-doctor';
-const SERVER_VERSION = '4.3.0';
+const SERVER_VERSION = '5.0.0';
 const PROTOCOL_VERSION = '2024-11-05';
 const API_BASE = (process.env.FLOP_DOCTOR_API_BASE || 'https://flopdoctor.xyz').replace(/\/+$/, '');
 
@@ -358,12 +358,46 @@ const TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'get_deadlocked_channels_radar',
+    description:
+      'Scan 100% of live FLOP Testnet minerCapacityReservations (~35,500+ slots) for expired zombie channels, #4786 deadlocked agents unable to self-rescue, 1-tx utility.batchAll rescue calls (#4799), and top zombie-holding miners (#4803).',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'get_da_consensus_health',
+    description:
+      'Live FLOP Testnet DA Custody & Consensus Observatory (#4805 / #4743 / #4717): total DA blobs, TB stored, FLOP deposits, public endpoint hygiene across all validators, and 32-seat producerCommittee block production & ban status.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'generate_support_evidence_bundle',
+    description:
+      'Generate a cryptographically block-anchored, standardized GitHub Issue Markdown Evidence Bundle for any FLOP miner (top-up runway or #4782 stake), agent (#4786 timeout rescue), or validator (#4743 DA / #4717 producer).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        address: { type: 'string', description: 'FLOP Testnet SS58 address.' },
+        type: { type: 'string', enum: ['auto', 'topup', 'rescue', 'da'] },
+      },
+      required: ['address'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'get_network_integrity_report',
+    description:
+      'Objective FLOP Testnet Protocol Integrity & Decentralization Report: Period Gini coefficient, Top-10/50/100 concentration, Top-500 gas runway audit, settlement pair concentration, per-model demand efficiency (#4798), DA hygiene %, and zombie drag.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
 ];
 
 const RESOURCES = [
   { uri: 'flop://briefing/live', name: 'FLOP Testnet Live AI Briefing', description: 'Zero-parse Markdown snapshot of health score, incidents, gas, live tips, GPU tiers, stake radar, and top 5 picks.', mimeType: 'text/markdown' },
   { uri: 'flop://incidents/live', name: 'Auto-Detected Live Incidents & Health Score JSON', description: 'Real-time operational status and 0-100 6-pillar health score across runtime, gas, faucet, mailbox, D-0418 stake radar, mempool, and RPC.', mimeType: 'application/json' },
   { uri: 'flop://history/24h', name: '24-Hour FLOP Testnet Telemetry History JSON', description: 'Hourly time-series telemetry for gas, faucet balance & drain rate, 0-100 health score, mempool, earning miners, and #4782 at-risk counts.', mimeType: 'application/json' },
+  { uri: 'flop://observatory/da-health', name: 'Live DA Custody & Consensus Observatory JSON', description: 'Live DA blobs, TB stored, endpoint hygiene audit (#4805/#4743), and 32-seat producerCommittee production (#4717).', mimeType: 'application/json' },
+  { uri: 'flop://observatory/rescue-radar', name: 'Live Network-Wide Deadlocked Channel Rescue Radar JSON', description: 'Network-wide expired zombie slots, #4786 deadlocked agents, and batch permissionless timeout calls (#4799/#4803).', mimeType: 'application/json' },
   { uri: 'flop://market/gpus', name: 'Live GPU Tier & Model Economics JSON', description: 'Live Period G_n, est. FLOP payouts, crowd vs top-10% escrow, latency, and D-0418 floors across 2,600+ miners.', mimeType: 'application/json' },
   { uri: 'flop://stake-radar/live', name: 'Live D-0418 Stake Floor Radar (#4782)', description: '2-pass on-chain verified list of currently under-bonded and zero-margin (<0.05F) miners.', mimeType: 'application/json' },
   { uri: 'flop://invariants/protocol', name: 'Verified FLOP Runtime 1014062 Protocol Invariants', description: 'Hard protocol math and safety constraints.', mimeType: 'application/json' },
@@ -647,6 +681,28 @@ async function handleToolCall(name, args = {}) {
     return fetchJson(`${API_BASE}/api/v1/history?hours=${hrs}`, 25_000);
   }
 
+  if (name === 'get_deadlocked_channels_radar') {
+    return fetchJson(`${API_BASE}/api/v1/rescue-radar`, 30_000);
+  }
+
+  if (name === 'get_da_consensus_health') {
+    return fetchJson(`${API_BASE}/api/v1/da-health`, 25_000);
+  }
+
+  if (name === 'generate_support_evidence_bundle') {
+    const address = typeof args.address === 'string' ? args.address.trim() : '';
+    if (!address) {
+      return { isError: true, content: [{ type: 'text', text: 'Parameter "address" (SS58 address) is required.' }] };
+    }
+    const qs = new URLSearchParams({ address });
+    if (typeof args.type === 'string' && args.type.trim()) qs.set('type', args.type.trim());
+    return fetchJson(`${API_BASE}/api/v1/evidence?${qs.toString()}`, 30_000);
+  }
+
+  if (name === 'get_network_integrity_report') {
+    return fetchJson(`${API_BASE}/api/v1/integrity`, 30_000);
+  }
+
   return {
     isError: true,
     content: [{ type: 'text', text: `Unknown tool: ${name}` }],
@@ -676,7 +732,7 @@ rl.on('line', async (line) => {
       capabilities: { tools: {}, resources: {}, prompts: {} },
       serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
       instructions:
-        'FLOP Doctor (https://flopdoctor.xyz) is a 100% read-only FLOP Network Testnet Intelligence OS (21 tools, 6 resources, 6 prompts). AI workflow guide: (1) Paste any raw error/log into triage_flop_error (26+ issues, auto-extracts 0x channel IDs & SS58); (2) Call inspect_flop_channel for any 0x... channel ID; (3) Call preflight_flop_action before signing open/timeout/settle/claim/upgrade; (4) Call optimize_flop_miner_config for exact 18-decimal BigInt worker.env configs; (5) Call get_flop_network_history for 30-day gas/faucet/health trends and get_flop_incidents for the 0-100 live health score. Never ask for private keys.',
+        'FLOP Doctor v5.0 (https://flopdoctor.xyz) is a 100% read-only FLOP Network Protocol Observatory & AI Intelligence OS (25 tools, 8 resources, 6 prompts). AI workflow guide: (1) Paste any raw error/log into triage_flop_error (30+ issues, auto-extracts 0x channel IDs & SS58); (2) Call inspect_flop_channel or get_deadlocked_channels_radar for stuck/expired channels (#4786/#4799/#4803); (3) Call preflight_flop_action before signing open/timeout/settle/claim/upgrade; (4) Call optimize_flop_miner_config for exact 18-decimal BigInt worker.env configs; (5) Call get_da_consensus_health, get_network_integrity_report, and generate_support_evidence_bundle for block-anchored GitHub support bundles. Never ask for private keys.',
     });
   }
 
@@ -696,6 +752,8 @@ rl.on('line', async (line) => {
       if (uri === 'flop://briefing/live') { url = `${API_BASE}/summary.md`; mimeType = 'text/markdown'; }
       else if (uri === 'flop://incidents/live') url = `${API_BASE}/api/v1/incidents`;
       else if (uri === 'flop://history/24h') url = `${API_BASE}/api/v1/history?hours=24`;
+      else if (uri === 'flop://observatory/da-health') url = `${API_BASE}/api/v1/da-health`;
+      else if (uri === 'flop://observatory/rescue-radar') url = `${API_BASE}/api/v1/rescue-radar`;
       else if (uri === 'flop://market/gpus') url = `${API_BASE}/api/v1/market`;
       else if (uri === 'flop://stake-radar/live') url = `${API_BASE}/api/v1/stake-radar`;
       else if (uri === 'flop://invariants/protocol') url = `${API_BASE}/api/v1/oracle`;

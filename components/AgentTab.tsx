@@ -16,6 +16,8 @@ import {
 import type { AgentDiagnosticReport, HealthyMinersResponse } from '@/lib/flop-rpc';
 import { LinkedText } from './LinkedText';
 import { PriorityActionsPanel } from './PriorityActionsPanel';
+import { CopyEvidenceButton } from './CopyEvidenceButton';
+import { RescueRadarPanel } from './RescueRadarPanel';
 import type { SavedAccount } from './useWatchlist';
 import {
   FLOP_ISSUES_URL,
@@ -330,6 +332,7 @@ export function AgentTab({
                   {copiedId === 'agent-ai' ? <Check size={13} /> : <Sparkles size={13} />}
                   <span>{copiedId === 'agent-ai' ? 'Copied Prompt' : 'Copy for AI'}</span>
                 </button>
+                <CopyEvidenceButton address={report.agent.address} type="rescue" />
                 <button
                   type="button"
                   className="btn"
@@ -933,10 +936,10 @@ export function AgentTab({
                       )}
                     </td>
                     <td className="mono" style={{ color: 'var(--text-2)' }}>
-                      {m.model ? m.model.replace(/^qwen\//i, '') : '—'}
+                      {m.model ? m.model.replace(/^qwen\//i, '') : '--'}
                     </td>
                     <td className="mono">
-                      {m.minEscrowFlop !== null ? `${m.minEscrowFlop.toFixed(2)} FLOP` : '—'}
+                      {m.minEscrowFlop !== null ? `${m.minEscrowFlop.toFixed(2)} FLOP` : '--'}
                     </td>
                     <td className="mono" style={{ color: 'var(--text-2)' }}>
                       {m.perSlotRateGn.toLocaleString('en-US')} Gₙ/s
@@ -998,6 +1001,13 @@ export function AgentTab({
           </div>
         )}
       </section>
+
+      <RescueRadarPanel
+        copiedId={copiedId}
+        onCopy={onCopy}
+        onQuickScanAgent={onQuickScan}
+        onInspectMiner={onInspectMiner}
+      />
     </>
   );
 }

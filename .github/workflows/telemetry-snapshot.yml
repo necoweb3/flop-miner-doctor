@@ -34,12 +34,14 @@ jobs:
             }
           }
           (async () => {
-            const [oracle, incidents, tips, stakeRadar, market] = await Promise.all([
+            const [oracle, incidents, tips, stakeRadar, market, daHealth, rescue] = await Promise.all([
               getJson('/api/v1/oracle'),
               getJson('/api/v1/incidents'),
               getJson('/api/v1/tips?blocks=8'),
               getJson('/api/v1/stake-radar'),
               getJson('/api/v1/market'),
+              getJson('/api/v1/da-health'),
+              getJson('/api/v1/rescue-radar'),
             ]);
             if (!oracle || !oracle.chain || typeof oracle.chain.head !== 'number') {
               console.error('Oracle snapshot failed - aborting write to keep archive clean.');
@@ -71,6 +73,9 @@ jobs:
               a6000P90Gn: a6000?.p90PeriodGn ?? null,
               healthScore: incidents?.healthScore?.score ?? null,
               overallStatus: incidents?.overallStatus ?? null,
+              expiredZombieSlots: rescue?.networkTotals?.expiredZombieSlots ?? null,
+              daTotalBlobs: daHealth?.da?.totalBlobs ?? null,
+              daHygienePct: daHealth?.da?.endpointHygienePct ?? null,
             };
             const fs = require('node:fs');
             const line = JSON.stringify(point);

@@ -50,6 +50,10 @@ Open **[flopdoctor.xyz/?tab=validator](https://flopdoctor.xyz/?tab=validator)** 
 - **DA Registry Endpoint (`#4743`):** Decodes `daRegistry.endpoints` and flags missing or private/loopback URLs before they cause `insufficient_custody` settlement failures.
 
 ### 4. Using an AI Agent (Claude, Cursor, OpenClaw, Codex)?
+- **Network-Wide Deadlocked Channel Rescue Radar (`#4786`/`#4799`/`#4803`):** `GET https://flopdoctor.xyz/api/v1/rescue-radar` scans all `~35,500+` live on-chain reservations for expired zombie slots, trapped FLOP, stranded agents unable to self-rescue, and emits a 1-tx `utility.batchAll([...])` permissionless rescue payload.
+- **Live DA Custody & 32-Seat Consensus Observatory (`#4805`/`#4743`/`#4717`):** `GET https://flopdoctor.xyz/api/v1/da-health` monitors `~148M+` DA blobs (`~2.4 TB`), audits all `~664` validator DA endpoints for private/loopback misconfigurations, and tracks live 32-seat `producerCommittee` block production.
+- **1-Click Block-Anchored GitHub Support Evidence Bundles (`#4802`/`#4752`/`#4786`):** `GET https://flopdoctor.xyz/api/v1/evidence?address=<SS58>&format=md` generates standardized, cryptographically block-anchored (`block #` + `blockHash`) Markdown support proofs for miner top-ups, agent rescues, or validator DA tickets.
+- **Protocol Decentralization, Runway & Model Demand Integrity (`#4798`):** `GET https://flopdoctor.xyz/api/v1/integrity` computes objective Period BlockReward Gini, Top-10/50/100 concentration, Top-500 active miner operating-gas runway, settlement pair concentration, and zero-demand model flags.
 - **30-Day Telemetry History & 0-100 Mainnet-Readiness Health Score:** `GET https://flopdoctor.xyz/api/v1/history?hours=24&format=md` (hourly archived gas dips, faucet drain rate & runway, 6-pillar health score trend, and `#4782` stake delta) plus `healthScore` inside `/api/v1/incidents` and `/summary.md`.
 - **Live Embeddable SVG Status Badges:** Drop `![FLOP Testnet](https://flopdoctor.xyz/api/badge/network)` or `https://flopdoctor.xyz/api/badge/miner/<SS58>` into any GitHub README or issue.
 - **24/7 Proactive Zero-Server CLI Watchdog:** `npx -y flop-miner-doctor --watch <SS58_1>,<SS58_2> --webhook <HTTPS_DISCORD_OR_SLACK_URL> --interval 300 --min-balance 50` (deduplicated alerts for `#4782` under-bonded, `#4384` burn, low balance, lease `<48h`, and zombie slots).
@@ -58,13 +62,13 @@ Open **[flopdoctor.xyz/?tab=validator](https://flopdoctor.xyz/?tab=validator)** 
 - **Token-Saving `?format=md` & `aiSummary`:** Append `&format=md` to `/api/diagnose`, `/api/agent`, `/api/v1/validator/<SS58>`, or `/api/v1/fleet` (~90% smaller LLM context)
 - **Zero-parse live briefing:** `GET https://flopdoctor.xyz/summary.md`
 - **Auto-detected live incidents feed:** `GET https://flopdoctor.xyz/api/v1/incidents`
-- **Zero-install Tier-1 Remote HTTP MCP (21 read-only tools + 6 Resources + 6 Prompts):** `POST https://flopdoctor.xyz/mcp` (manifest: `/.well-known/mcp.json`)
+- **Zero-install Tier-1 Remote HTTP MCP (25 read-only tools + 8 Resources + 6 Prompts):** `POST https://flopdoctor.xyz/mcp` (manifest: `/.well-known/mcp.json`)
 - **Install as an Agent Skill:** `npx skills add necoweb3/flop-miner-doctor`
 - **Paste once into `CLAUDE.md`, `.cursorrules`, or `AGENTS.md`:**
   ```markdown
   # FLOP Network Testnet Rules
   Before diagnosing any FLOP miner, agent, or validator, or before signing a transaction or setting a tx tip:
-  1. Connect Remote MCP https://flopdoctor.xyz/mcp (21 tools + 6 resources + 6 prompts) or read https://flopdoctor.xyz/summary.md.
+  1. Connect Remote MCP https://flopdoctor.xyz/mcp (25 tools + 8 resources + 6 prompts) or read https://flopdoctor.xyz/summary.md.
   2. Paste raw errors into /api/v1/triage?error=... and run /api/v1/preflight?action=... BEFORE signing open, timeout, settle, claim, or upgrade actions.
   3. Use ?format=md on /api/diagnose, /api/agent, /api/v1/validator/<SS58>, and /api/v1/fleet to save tokens, and /api/v1/pick for #4782-protected vetted miners.
   4. Never inspect or transmit private keys or mnemonics; FLOP Doctor (flopdoctor.xyz) is 100% read-only.

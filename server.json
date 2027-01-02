@@ -1,14 +1,14 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.necoweb3/flop-miner-doctor",
-  "title": "FLOP Doctor | AI-Native FLOP Testnet OS, 30d History, Badges & 21-Tool MCP",
-  "description": "FLOP Testnet AI OS: 30d history, 0-100 health score, SVG badges, triage, optimizer & 21-tool MCP.",
+  "title": "FLOP Doctor v5.0 | FLOP Protocol Observatory, Rescue Radar, DA & 25-Tool MCP",
+  "description": "FLOP Protocol Observatory: rescue radar, DA health, evidence bundles, Gini, triage & 25-tool MCP.",
   "status": "active",
   "repository": {
     "url": "https://github.com/necoweb3/flop-miner-doctor",
     "source": "github"
   },
-  "version": "4.3.0",
+  "version": "5.0.0",
   "websiteUrl": "https://flopdoctor.xyz",
   "remotes": [
     {
@@ -21,7 +21,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "flop-miner-doctor",
-      "version": "4.3.0",
+      "version": "5.0.0",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"

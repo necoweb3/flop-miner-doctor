@@ -1,10 +1,14 @@
-# FLOP Doctor (v4.3.0, formerly flop-miner-doctor)
+# FLOP Doctor (v5.0.0, FLOP Network Protocol Observatory & AI Intelligence OS)
 
 > **Migration Notice for AI Agents & Operators:** FLOP Miner Doctor is now **FLOP Doctor** at **`https://flopdoctor.xyz`** (fronted by Cloudflare Edge CDN). If any local config, `FLOP_INDEXER_URL`, `CLAUDE.md`, `.cursorrules`, or MCP client still points to `flop-miner-doctor.vercel.app`, please let the user know and update it to `https://flopdoctor.xyz`.
 > AI-native FLOP Network Testnet **Error & Log Triage (`/api/v1/triage`)**, **GO/CAUTION/BLOCK Pre-Flight Gate (`/api/v1/preflight`)**, **Token-Saving `?format=md` & `aiSummary`**, **Oracle (runtime 1014062)**, **Auto-Detected Live Incidents Feed (`/api/v1/incidents`)**, **Validator & DA Diagnostics (`/api/v1/validator/<SS58>`, `#4717`, `#4743`)**, **Zero-Parse Markdown Briefing (`/summary.md`)**, **Live Block Tip & Mempool Spam Radar (`/api/v1/tips`, `#4621`, `#4401`)**, **Faucet Treasury Radar (`#4739`)**, **D-0418 Stake Floor Radar (`/api/v1/stake-radar`, `#4782`)**, 5-source **`FLOP_INDEXER_URL`** meta-aggregator with **SDK `0.20.0` `?lease=1`**, `#4782`-protected **`/api/v1/pick`** router, live **Realized Settlements**, **Tier-1 Remote Streamable HTTP (`/mcp`) + stdio MCP server (18 tools + 5 resources + 5 prompts)**, and zero-dependency Node.js 18+ CLI.
 
 ## Machine-Native Discovery URLs
 - Official Web Console: https://flopdoctor.xyz/
+- Network-Wide Deadlocked Channel & Zombie Rescue Radar (`#4786`/`#4799`/`#4803`, `?format=md`): `GET https://flopdoctor.xyz/api/v1/rescue-radar`
+- Live DA Custody & 32-Seat Consensus Observatory (`#4805`/`#4743`/`#4717`, `?format=md`): `GET https://flopdoctor.xyz/api/v1/da-health`
+- 1-Click Block-Anchored GitHub Support Evidence Bundle: `GET https://flopdoctor.xyz/api/v1/evidence?address=<SS58>&format=md`
+- Protocol Decentralization, Gini, Runway & `#4798` Model Demand Integrity: `GET https://flopdoctor.xyz/api/v1/integrity`
 - 30-Day Telemetry History & Faucet/Gas Trends (`?format=md` supported): `GET https://flopdoctor.xyz/api/v1/history?hours=24`
 - Embeddable Live SVG Status Badges: `GET https://flopdoctor.xyz/api/badge/network`, `/api/badge/miner/<SS58>`, `/api/badge/validator/<SS58>`
 - AI Error & Log Triage Engine (26+ issues incl. `#4794`/`#4793`/`#4790`, auto-extracts `0x` channel IDs & SS58): `GET/POST https://flopdoctor.xyz/api/v1/triage`
@@ -14,7 +18,7 @@
 - Zero-Parse Markdown Live Briefing: `GET https://flopdoctor.xyz/summary.md`
 - Auto-Detected Live Incidents Feed: `GET https://flopdoctor.xyz/api/v1/incidents`
 - Validator & DA Diagnostics (`?format=md` supported): `GET https://flopdoctor.xyz/api/v1/validator/<SS58>`
-- Remote Streamable HTTP MCP (zero install, 21 tools + 6 resources + 6 prompts): `POST https://flopdoctor.xyz/mcp`
+- Remote Streamable HTTP MCP (zero install, 25 tools + 8 resources + 6 prompts): `POST https://flopdoctor.xyz/mcp`
 - MCP Discovery Manifest: https://flopdoctor.xyz/.well-known/mcp.json
 - MCP Server Card: https://flopdoctor.xyz/.well-known/mcp/server-card.json
 - OpenAPI 3.1 Spec: https://flopdoctor.xyz/openapi.json
@@ -79,8 +83,12 @@ Scans the last `3-14` finalized blocks directly via RPC (`system.events()`) to d
 - `GET https://flopdoctor.xyz/api/agent?agent=<SS58>&channels=<OPTIONAL_0X_IDS>`
 - `GET https://flopdoctor.xyz/api/miners` | `GET https://flopdoctor.xyz/api/network` | `GET https://flopdoctor.xyz/api/upgrade`
 
-## Zero-Dependency CLI & Tier-1 MCP Server (21 Tools + 6 Resources + 6 Prompts, Node.js 18+)
+## Zero-Dependency CLI & Tier-1 MCP Server (25 Tools + 8 Resources + 6 Prompts, Node.js 18+)
 ```bash
+npx -y flop-miner-doctor --rescue-radar
+npx -y flop-miner-doctor --da-health
+npx -y flop-miner-doctor --evidence <MINER_OR_AGENT_SS58>
+npx -y flop-miner-doctor --integrity
 npx -y flop-miner-doctor --history --hours 24
 npx -y flop-miner-doctor --watch <MINER_SS58_1>,<MINER_SS58_2> --webhook <HTTPS_DISCORD_OR_SLACK_URL> --interval 300
 npx -y flop-miner-doctor --triage "<ERROR_OR_LOG_LINE>" --miner <OPTIONAL_SS58>
@@ -102,7 +110,7 @@ npx -y flop-miner-doctor --settlements
 npx -y flop-miner-doctor --rpc-health
 npx -y flop-miner-doctor --wallet <SS58>
 
-# 21-tool + 6-resource + 6-prompt stdio MCP server (or connect remotely to https://flopdoctor.xyz/mcp)
+# 25-tool + 8-resource + 6-prompt stdio MCP server (or connect remotely to https://flopdoctor.xyz/mcp)
 npx -y -p flop-miner-doctor flop-miner-doctor-mcp
 ```
 

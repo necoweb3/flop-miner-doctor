@@ -1,13 +1,17 @@
 ---
 name: flop-miner-doctor
-description: FLOP Doctor (flopdoctor.xyz) 100% read-only AI-native HTTPS JSON/Markdown API & Tier-1 MCP skill (21 tools + 6 resources + 6 prompts) for FLOP Network Testnet (runtime 1014062): 30-Day Telemetry History (/api/v1/history), 6-Pillar 0-100 Health Score, Embeddable Live SVG Badges (/api/badge/*), 24/7 CLI Watchdog (--watch), Auto-Extracting AI Error Triage (/api/v1/triage), GO/CAUTION/BLOCK Pre-Flight Gate (/api/v1/preflight), On-Chain Channel Inspector (/api/v1/channel), Live worker.env Optimizer (/api/v1/optimize), GPU Market Economics (/api/v1/market), Fleet-Wide D-0418 Stake Radar (/api/v1/stake-radar, #4782), Fleet Watchtower, Live Incidents, Validator & DA Audit, Live Tips, #4782-protected /api/v1/pick, and 5-source FLOP_INDEXER_URL.
+description: FLOP Doctor v5.0 (flopdoctor.xyz) 100% read-only FLOP Network Protocol Observatory & Tier-1 MCP skill (25 tools + 8 resources + 6 prompts, runtime 1014062): Network-Wide Rescue Radar (/api/v1/rescue-radar), DA Custody & Consensus Observatory (/api/v1/da-health), Block-Anchored Support Evidence (/api/v1/evidence), Decentralization & Integrity (/api/v1/integrity), 30d History (/api/v1/history), 0-100 Health Score, SVG Badges (/api/badge/*), 24/7 Watchdog, 30+ Issue Triage (/api/v1/triage), Pre-Flight Gate, Channel Inspector, Live worker.env Optimizer, GPU Economics, D-0418 Stake Radar (#4782), and 5-source FLOP_INDEXER_URL.
 ---
 
-# FLOP Doctor (v4.3.0, AI-Native Read-Only HTTP & Tier-1 MCP Skill)
+# FLOP Doctor (v5.0.0, FLOP Protocol Observatory & Tier-1 MCP Skill)
 
-Live zero-auth, `CORS *`, read-only HTTPS API and Tier-1 MCP server (**21 tools + 6 resources + 6 prompts**) for **FLOP Network Testnet** at **`https://flopdoctor.xyz`** (formerly `flop-miner-doctor.vercel.app`). Never requests private keys, mnemonics, or local tokens.
+Live zero-auth, `CORS *`, read-only HTTPS API and Tier-1 MCP server (**25 tools + 8 resources + 6 prompts**) for **FLOP Network Testnet** at **`https://flopdoctor.xyz`** (Cloudflare Edge CDN). Never requests private keys, mnemonics, or local tokens.
 
 ## Core Read-Only HTTPS Endpoints
+- **Network-Wide Deadlocked Channel Rescue Radar (`#4786`/`#4799`/`#4803`, `?format=md`):** `GET https://flopdoctor.xyz/api/v1/rescue-radar`
+- **Live DA Custody & 32-Seat Consensus Observatory (`#4805`/`#4743`/`#4717`, `?format=md`):** `GET https://flopdoctor.xyz/api/v1/da-health`
+- **1-Click Block-Anchored GitHub Support Evidence Bundle (`#4802`/`#4752`/`#4786`):** `GET https://flopdoctor.xyz/api/v1/evidence?address=<SS58>&format=md`
+- **Protocol Decentralization, Gini, Runway & `#4798` Model Demand Integrity:** `GET https://flopdoctor.xyz/api/v1/integrity`
 - **30-Day Telemetry History & Faucet/Gas Trends (`?format=md` supported):** `GET https://flopdoctor.xyz/api/v1/history?hours=24`
 - **Live Embeddable SVG Status Badges (GitHub README ready):** `GET https://flopdoctor.xyz/api/badge/network`, `/api/badge/miner/<SS58>`, `/api/badge/validator/<SS58>`
 - **AI Error & Log Triage Engine (26+ signatures incl. `#4794`/`#4793`/`#4790` + auto `0x` channel & SS58 extraction + live chain cross-check):** `GET/POST https://flopdoctor.xyz/api/v1/triage?error=<TEXT>&miner=<OPT>&agent=<OPT>&validator=<OPT>`
@@ -32,8 +36,8 @@ Live zero-auth, `CORS *`, read-only HTTPS API and Tier-1 MCP server (**21 tools 
 - **Official Upgrade Runbook:** `GET https://flopdoctor.xyz/api/upgrade`
 
 ## Remote & Local Tier-1 MCP + Discovery
-- **Remote Streamable HTTP MCP (zero install, 21 tools + 6 resources + 6 prompts):** `POST https://flopdoctor.xyz/mcp`
-- **MCP Resources:** `flop://briefing/live`, `flop://incidents/live`, `flop://history/24h`, `flop://market/gpus`, `flop://stake-radar/live`, `flop://invariants/protocol`
+- **Remote Streamable HTTP MCP (zero install, 25 tools + 8 resources + 6 prompts):** `POST https://flopdoctor.xyz/mcp`
+- **MCP Resources:** `flop://briefing/live`, `flop://incidents/live`, `flop://history/24h`, `flop://observatory/da-health`, `flop://observatory/rescue-radar`, `flop://market/gpus`, `flop://stake-radar/live`, `flop://invariants/protocol`
 - **MCP Prompts:** `audit_my_miner`, `triage_my_error`, `preflight_open_session`, `rescue_my_agent`, `audit_my_fleet`, `optimize_my_miner`
 - **MCP Manifest:** `https://flopdoctor.xyz/.well-known/mcp.json`
 - **OpenAPI 3.1 Spec:** `https://flopdoctor.xyz/openapi.json`

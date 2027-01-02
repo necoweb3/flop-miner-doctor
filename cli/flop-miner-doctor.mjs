@@ -34,7 +34,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameS
 import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const VERSION = '4.3.0';
+const VERSION = '5.0.0';
 const DEFAULT_API_BASE = 'https://flopdoctor.xyz';
 const DEFAULT_RPCS = [
   'https://flop-testnet-rpc.publicnode.com',
@@ -59,6 +59,11 @@ function parseArgs(argv) {
     summary: false,
     incidents: false,
     history: false,
+    rescueRadar: false,
+    daHealth: false,
+    evidence: '',
+    evidenceType: '',
+    integrity: false,
     hours: '',
     watch: '',
     webhook: '',
@@ -115,6 +120,11 @@ function parseArgs(argv) {
     else if (k === '--summary') args.summary = true;
     else if (k === '--incidents' || k === '--status') args.incidents = true;
     else if (k === '--history') args.history = true;
+    else if (k === '--rescue-radar') args.rescueRadar = true;
+    else if (k === '--da-health' || k === '--da') args.daHealth = true;
+    else if (k === '--evidence') args.evidence = next();
+    else if (k === '--evidence-type') args.evidenceType = next();
+    else if (k === '--integrity') args.integrity = true;
     else if (k === '--hours') args.hours = next();
     else if (k === '--watch') args.watch = next();
     else if (k === '--webhook') args.webhook = next();
@@ -200,7 +210,11 @@ OPTIONS:
   --miner <SS58>             Optional miner SS58 address to include live gpu-probe-v1 & Block Rewards
   --api-base <url>           Optional API base (default: https://flopdoctor.xyz)
 
-V4.3 AI-NATIVE INTELLIGENCE OS, WATCHDOG, HISTORY, TRIAGE, PRE-FLIGHT, OPTIMIZER & ORACLE MODES:
+V5.0 PROTOCOL OBSERVATORY, WATCHDOG, HISTORY, EVIDENCE, TRIAGE, PRE-FLIGHT & ORACLE MODES:
+  --rescue-radar             Network-wide expired zombie slots, #4786 deadlocked agents & 1-tx batch rescue call (#4799/#4803)
+  --da-health                Live DA Custody & Consensus Observatory (blobs, TB, endpoint hygiene #4805/#4743, 32-seat producers #4717)
+  --evidence <SS58>          Generate block-anchored GitHub Support Evidence Bundle (--evidence-type auto|topup|rescue|da)
+  --integrity                Protocol Decentralization & Integrity Report (Gini, Top-10/50, Top-500 runway, #4798 model demand)
   --history [--hours 24]     30-day rolling Testnet telemetry history (gas dips, faucet drain rate, health score, #4782 delta)
   --watch <SS58_1,SS58_2>    24/7 read-only proactive fleet watchdog (D-0418 #4782, #4384 burn, low balance, lease expiry, zombies)
     --webhook <HTTPS_URL>    Optional Discord, Slack, Telegram, or generic HTTPS webhook URL (strict https:// only)
@@ -1401,6 +1415,50 @@ async function runV3Mode(opts) {
     return 0;
   }
 
+  if (opts.rescueRadar) {
+    const d = await fetchV3('/api/v1/rescue-radar');
+    if (opts.json) { console.log(JSON.stringify(d, null, 2)); return d.networkTotals?.deadlockedChannelCount > 0 ? 1 : 0; }
+    console.log(`\nFLOP Doctor v${VERSION} - Network-Wide Rescue Radar (#${d.headBlock}, gas ${d.feeMultiplier}x, timeout ~${d.estTotalRescueCostFlop}F)`);
+    console.log(`  Summary   : ${d.aiSummary}`);
+    for (const c of (d.deadlockedChannels || []).slice(0, 10)) {
+      console.log(`  [LOCKED]  ${c.channelId.slice(0, 14)}.. | escrow=${c.escrowFlop}F | agentFree=${c.agentFreeBalanceFlop}F | overdue=${c.estHoursOverdue}h | ${c.extrinsicHint}`);
+    }
+    if (d.batchRescueTop10Extrinsic) console.log(`\n  Batch-10  : ${d.batchRescueTop10Extrinsic}`);
+    console.log('');
+    return d.networkTotals?.deadlockedChannelCount > 0 ? 1 : 0;
+  }
+
+  if (opts.daHealth) {
+    const d = await fetchV3('/api/v1/da-health');
+    if (opts.json) { console.log(JSON.stringify(d, null, 2)); return d.status === 'CRITICAL' ? 2 : d.status === 'DEGRADED' ? 1 : 0; }
+    console.log(`\nFLOP Doctor v${VERSION} - DA Custody & Consensus Observatory [${d.status}] (#${d.headBlock}, session #${d.currentSession})`);
+    console.log(`  Summary   : ${d.aiSummary}`);
+    console.log(`  DA Volume : ${d.da?.totalBlobs?.toLocaleString?.('en-US')} blobs | ${d.da?.totalTerabytesStored} TB | ${d.da?.totalDepositsHeldFlop?.toLocaleString?.('en-US')} FLOP | rep=${d.da?.replicationFactor}`);
+    console.log(`  Endpoints : ${d.da?.validPublicEndpoints}/${d.da?.registeredEndpointsTotal} valid (${d.da?.endpointHygienePct}%) | ${d.da?.invalidOrPrivateEndpoints} private/invalid`);
+    console.log(`  Producers : ${d.consensus?.healthyProducers}/${d.consensus?.producerSeats} healthy | ${d.consensus?.underperformingProducers} underperforming | ${d.consensus?.zeroBlockProducers} zero-blk | ${d.consensus?.currentlyBannedCount} banned\n`);
+    return d.status === 'CRITICAL' ? 2 : d.status === 'DEGRADED' ? 1 : 0;
+  }
+
+  if (opts.evidence) {
+    const qs = new URLSearchParams({ address: opts.evidence.trim() });
+    if (opts.evidenceType) qs.set('type', opts.evidenceType.trim());
+    const d = await fetchV3(`/api/v1/evidence?${qs.toString()}`);
+    if (opts.json) { console.log(JSON.stringify(d, null, 2)); return 0; }
+    process.stdout.write(`${d.markdown}\n`);
+    return 0;
+  }
+
+  if (opts.integrity) {
+    const d = await fetchV3('/api/v1/integrity');
+    if (opts.json) { console.log(JSON.stringify(d, null, 2)); return 0; }
+    console.log(`\nFLOP Doctor v${VERSION} - Protocol Integrity & Decentralization Observatory (Period #${d.periodIndex}, #${d.headBlock})`);
+    console.log(`  Summary   : ${d.aiSummary}`);
+    console.log(`  Rewards   : ${d.rewardDistribution?.decentralizationVerdict} | Gini=${d.rewardDistribution?.giniCoefficient} | Top-10=${d.rewardDistribution?.top10SharePct}% | Top-50=${d.rewardDistribution?.top50SharePct}%`);
+    console.log(`  Runway500 : <500F=${d.gasRunwayAuditTop500?.below500FlopCount} | <2000F=${d.gasRunwayAuditTop500?.below2000FlopCount}`);
+    console.log(`  Settles   : ${d.settlementFlowAudit?.concentrationFlag} (max pair ${d.settlementFlowAudit?.maxSinglePairGnSharePct}% across ${d.settlementFlowAudit?.totalSettled} settles)\n`);
+    return 0;
+  }
+
   if (opts.watch) {
     const validateSafeWebhook = (raw) => {
       if (!raw) return null;
@@ -1748,7 +1806,7 @@ if (opts.printSystemd) {
   printSystemdUnits(opts);
   process.exit(0);
 }
-if (opts.summary || opts.incidents || opts.history || opts.watch || opts.triage || opts.preflight || opts.channel || opts.optimize || opts.market || opts.stakeRadar || opts.fleet || opts.diagnose || opts.validator || opts.oracle || opts.tips || opts.rpcHealth || opts.pick || opts.settlements || opts.wallet) {
+if (opts.summary || opts.incidents || opts.history || opts.rescueRadar || opts.daHealth || opts.evidence || opts.integrity || opts.watch || opts.triage || opts.preflight || opts.channel || opts.optimize || opts.market || opts.stakeRadar || opts.fleet || opts.diagnose || opts.validator || opts.oracle || opts.tips || opts.rpcHealth || opts.pick || opts.settlements || opts.wallet) {
   try {
     const code = await runV3Mode(opts);
     process.exitCode = code ?? 0;

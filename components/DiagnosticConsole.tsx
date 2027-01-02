@@ -341,7 +341,7 @@ export function DiagnosticConsole() {
                 <LogoMark />
               </span>
               <span className="brand-name">FLOP Doctor</span>
-              <span className="brand-tag mono">v4.3</span>
+              <span className="brand-tag mono">v5.0</span>
             </a>
 
             <div className="header-meta">
@@ -662,7 +662,7 @@ export function DiagnosticConsole() {
 
         <footer className="footer">
           <div className="footer-left">
-            <span className="mono">FLOP Doctor v4.3.0</span>
+            <span className="mono">FLOP Doctor v5.0.0</span>
             <span className="sep">·</span>
             <a href="https://flopdoctor.xyz" className="mono">
               flopdoctor.xyz
@@ -677,6 +677,15 @@ export function DiagnosticConsole() {
           <div className="footer-links mono">
             <a href="/summary.md" target="_blank" rel="noreferrer">
               /summary.md
+            </a>
+            <a href="/api/v1/rescue-radar" target="_blank" rel="noreferrer">
+              /v1/rescue-radar
+            </a>
+            <a href="/api/v1/da-health" target="_blank" rel="noreferrer">
+              /v1/da-health
+            </a>
+            <a href="/api/v1/integrity" target="_blank" rel="noreferrer">
+              /v1/integrity
             </a>
             <a href="/api/v1/history" target="_blank" rel="noreferrer">
               /v1/history

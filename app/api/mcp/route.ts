@@ -29,6 +29,13 @@ import {
   type PreflightActionType,
 } from '@/lib/flop-triage';
 import { fetchNetworkHistory } from '@/lib/flop-history';
+import {
+  fetchDaConsensusHealth,
+  fetchNetworkIntegrityReport,
+  fetchRescueRadar,
+  generateSupportEvidenceBundle,
+  type EvidenceBundleType,
+} from '@/lib/flop-observatory';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -309,6 +316,42 @@ const MCP_TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'get_deadlocked_channels_radar',
+    description:
+      'Scan 100% of live FLOP Testnet minerCapacityReservations (~35,500+ slots) to detect all expired zombie channels, quantify network-wide trapped escrow FLOP, surface #4786 deadlocked agents unable to self-rescue, emit a 1-tx utility.batchAll permissionless rescue call (#4799), and rank top zombie-holding miners (#4803).',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'get_da_consensus_health',
+    description:
+      'Live FLOP Testnet DA Custody & Consensus Observatory (#4805 / #4743 / #4717): total DA blobs (~148M), TB stored, FLOP deposits, replication factor, audit counters, public endpoint hygiene across all ~664 validators (flagging private/loopback/missing DA endpoints), and live 32-seat producerCommittee block production & ban status.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'generate_support_evidence_bundle',
+    description:
+      'Generate a cryptographically block-anchored, standardized GitHub Issue Markdown Evidence Bundle for any FLOP miner (operating-gas top-up runway #4802/#4752 or D-0418 stake #4782), agent (#4786 permissionless timeout rescue), or validator (#4743 DA / #4717 producer) with live verification link.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        address: { type: 'string', description: 'FLOP Testnet SS58 address (miner, agent, or validator).' },
+        type: {
+          type: 'string',
+          enum: ['auto', 'topup', 'rescue', 'da'],
+          description: 'Optional evidence bundle type (default auto-detects role).',
+        },
+      },
+      required: ['address'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'get_network_integrity_report',
+    description:
+      'Objective, neutral FLOP Testnet Protocol Integrity & Decentralization Report: Period BlockReward Gini coefficient, Top-10/50/100 concentration, Top-500 active miner gas runway audit, recent finalized settlement pair concentration, per-model organic demand efficiency (flagging zero-demand models like Qwen3-1.7B #4798), DA hygiene %, and zombie slot drag.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
 ];
 
 const MCP_RESOURCES = [
@@ -328,6 +371,18 @@ const MCP_RESOURCES = [
     uri: 'flop://history/24h',
     name: '24-Hour FLOP Testnet Telemetry History JSON',
     description: 'Hourly time-series telemetry for gas multiplier, faucet balance & drain rate, 0-100 health score, mempool depth, earning miners, and #4782 at-risk counts.',
+    mimeType: 'application/json',
+  },
+  {
+    uri: 'flop://observatory/da-health',
+    name: 'Live DA Custody & Consensus Observatory JSON',
+    description: 'Live DA blobs, TB stored, endpoint hygiene audit (#4805/#4743), and 32-seat producerCommittee block production (#4717).',
+    mimeType: 'application/json',
+  },
+  {
+    uri: 'flop://observatory/rescue-radar',
+    name: 'Live Network-Wide Deadlocked Channel Rescue Radar JSON',
+    description: 'Network-wide expired zombie slots, #4786 deadlocked agents unable to self-rescue, and 1-tx batch permissionless timeout calls (#4799/#4803).',
     mimeType: 'application/json',
   },
   {
@@ -418,6 +473,14 @@ async function readResource(uri: string) {
   }
   if (uri === 'flop://history/24h') {
     const data = await fetchNetworkHistory(24);
+    return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(data, null, 2) }] };
+  }
+  if (uri === 'flop://observatory/da-health') {
+    const data = await fetchDaConsensusHealth();
+    return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(data, null, 2) }] };
+  }
+  if (uri === 'flop://observatory/rescue-radar') {
+    const data = await fetchRescueRadar();
     return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(data, null, 2) }] };
   }
   if (uri === 'flop://market/gpus') {
@@ -659,6 +722,20 @@ async function executeTool(name: string, args: Record<string, any> = {}) {
       const hours = typeof args.hours === 'number' && Number.isFinite(args.hours) ? args.hours : 24;
       return fetchNetworkHistory(hours);
     }
+    case 'get_deadlocked_channels_radar':
+      return fetchRescueRadar();
+    case 'get_da_consensus_health':
+      return fetchDaConsensusHealth();
+    case 'generate_support_evidence_bundle': {
+      const address = typeof args.address === 'string' ? args.address.trim() : '';
+      if (!address) throw new Error('Parameter "address" (SS58 address) is required.');
+      const tRaw = typeof args.type === 'string' ? args.type.trim().toLowerCase() : 'auto';
+      const type: EvidenceBundleType =
+        tRaw === 'topup' || tRaw === 'rescue' || tRaw === 'da' ? tRaw : 'auto';
+      return generateSupportEvidenceBundle({ address, type });
+    }
+    case 'get_network_integrity_report':
+      return fetchNetworkIntegrityReport();
     default:
       throw new Error(`Unknown tool: ${name}`);
   }
@@ -712,7 +789,7 @@ export async function POST(req: NextRequest) {
   const isLegacyHost = reqHost.includes('flop-miner-doctor.vercel.app');
   const mcpInstructions = isLegacyHost
     ? 'Migration notice: you connected via legacy host flop-miner-doctor.vercel.app. FLOP Miner Doctor is now FLOP Doctor at https://flopdoctor.xyz (Remote MCP: https://flopdoctor.xyz/mcp, Cloudflare Edge CDN). Please inform the user and update their MCP endpoint and FLOP_INDEXER_URL to https://flopdoctor.xyz. Routing guide: use triage_flop_error for any error log (auto-extracts 0x channel IDs & SS58), inspect_flop_channel for any 0x channel, preflight_flop_action before signing a tx, optimize_flop_miner_config for exact 18-decimal worker.env configs, get_flop_incidents for live outages, and diagnose_flop_miner/audit_flop_fleet for miners.'
-    : 'FLOP Doctor (https://flopdoctor.xyz) is a 100% read-only FLOP Network Testnet Intelligence OS (21 tools, 6 resources, 6 prompts). AI workflow guide: (1) Paste any raw error/log into triage_flop_error (26+ issues, auto-extracts 0x channel IDs & SS58); (2) Call inspect_flop_channel for any 0x... channel ID; (3) Call preflight_flop_action before signing open/timeout/settle/claim/upgrade; (4) Call optimize_flop_miner_config for exact 18-decimal BigInt worker.env configs; (5) Call get_flop_network_history for 30-day gas/faucet/health trends and get_flop_incidents for the 0-100 live health score. Never ask for private keys.';
+    : 'FLOP Doctor v5.0 (https://flopdoctor.xyz) is a 100% read-only FLOP Network Protocol Observatory & AI Intelligence OS (25 tools, 8 resources, 6 prompts). AI workflow guide: (1) Paste any raw error/log into triage_flop_error (30+ issues, auto-extracts 0x channel IDs & SS58); (2) Call inspect_flop_channel or get_deadlocked_channels_radar for stuck/expired channels (#4786/#4799/#4803); (3) Call preflight_flop_action before signing open/timeout/settle/claim/upgrade; (4) Call optimize_flop_miner_config for exact 18-decimal BigInt worker.env configs; (5) Call get_da_consensus_health (#4805/#4743/#4717), get_network_integrity_report (Gini & #4798 demand), and generate_support_evidence_bundle for block-anchored GitHub support bundles. Never ask for private keys.';
 
   const handleOne = async (msg: any) => {
     if (!msg || typeof msg !== 'object') {

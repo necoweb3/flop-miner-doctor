@@ -4,6 +4,8 @@ import { Braces, Check, Link2, Search, Sparkles } from 'lucide-react';
 import type { ValidatorDiagnosticReport } from '@/lib/flop-rpc';
 import { LinkedText } from './LinkedText';
 import { PriorityActionsPanel } from './PriorityActionsPanel';
+import { CopyEvidenceButton } from './CopyEvidenceButton';
+import { DaObservatoryPanel } from './DaObservatoryPanel';
 import {
   FLOP_ISSUES_URL,
   SAMPLE_VALIDATOR,
@@ -143,6 +145,7 @@ export function ValidatorTab({
                   {copiedId === 'val-ai' ? <Check size={13} /> : <Sparkles size={13} />}
                   <span>{copiedId === 'val-ai' ? 'Copied Prompt' : 'Copy for AI'}</span>
                 </button>
+                <CopyEvidenceButton address={report.validator.address} type="da" />
                 <button
                   type="button"
                   className="btn"
@@ -337,6 +340,8 @@ export function ValidatorTab({
           </section>
         </>
       )}
+
+      <DaObservatoryPanel onSelectValidator={onQuickScan} />
     </>
   );
 }

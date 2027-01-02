@@ -22,9 +22,9 @@ export const metadata: Metadata = {
   alternates: {
     canonical: 'https://flopdoctor.xyz',
   },
-  title: 'FLOP Doctor | AI-Native FLOP Testnet OS, 30d History, SVG Badges & 21-Tool MCP',
+  title: 'FLOP Doctor v5.0 | FLOP Network Protocol Observatory, Rescue Radar, DA Health & 25-Tool MCP',
   description:
-    'FLOP Doctor (flopdoctor.xyz): 100% read-only AI-Native FLOP Network Testnet OS: 30-Day Telemetry History (/api/v1/history), 6-Pillar 0-100 Health Score, Embeddable Live SVG Badges (/api/badge/*), 24/7 Proactive CLI Watchdog (--watch --webhook), Auto-Extracting Error Triage (/api/v1/triage), Pre-Flight Gate (/api/v1/preflight), On-Chain Channel Inspector (/api/v1/channel), Live worker.env Optimizer (/api/v1/optimize), GPU Economics, Fleet-Wide D-0418 Stake Radar (#4782), 5-source FLOP_INDEXER_URL, and Remote HTTP + 21-tool/6-resource/6-prompt MCP.',
+    'FLOP Doctor (flopdoctor.xyz): 100% read-only FLOP Network Protocol Observatory & AI Intelligence OS: Network-Wide Deadlocked Channel Rescue Radar (/api/v1/rescue-radar), Live DA Custody & Consensus Observatory (/api/v1/da-health), Block-Anchored GitHub Evidence Bundles (/api/v1/evidence), Protocol Decentralization & Model Demand Integrity (/api/v1/integrity), 30-Day Telemetry History, 0-100 Health Score, Live SVG Badges, 24/7 Watchdog, 30+ Issue Triage, Pre-Flight Gate, Channel Inspector, Live worker.env Optimizer, and Remote HTTP + 25-tool/8-resource/6-prompt MCP.',
   keywords: [
     'FLOP Doctor',
     'flopdoctor.xyz',
@@ -47,15 +47,15 @@ export const metadata: Metadata = {
     type: 'website',
     siteName: 'FLOP Doctor',
     url: 'https://flopdoctor.xyz',
-    title: 'FLOP Doctor v4.3 | AI-Native FLOP Testnet OS, 30d History, Badges & 21-Tool MCP',
+    title: 'FLOP Doctor v5.0 | FLOP Protocol Observatory, Rescue Radar, DA Health & 25-Tool MCP',
     description:
-      '100% read-only AI-Native FLOP Testnet OS at flopdoctor.xyz: 30-Day Telemetry History, 0-100 Health Score, Live SVG Badges, 24/7 CLI Watchdog, Error Triage, Pre-Flight Gate, Channel Inspector, Live worker.env Optimizer, GPU Economics, D-0418 Stake Radar (#4782) & 21-tool/6-resource/6-prompt MCP.',
+      '100% read-only FLOP Network Protocol Observatory at flopdoctor.xyz: Network-Wide Deadlocked Channel Rescue Radar, Live DA Custody & Consensus Observatory, Block-Anchored GitHub Support Evidence, Decentralization & Integrity, 30d History, 0-100 Health Score, SVG Badges & 25-tool/8-resource/6-prompt MCP.',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'FLOP Doctor v4.3 | AI-Native FLOP Testnet OS, 30d History & 21-Tool MCP',
+    title: 'FLOP Doctor v5.0 | FLOP Protocol Observatory, Rescue Radar & 25-Tool MCP',
     description:
-      'FLOP Testnet 30d Telemetry History, 0-100 Health Score, Live SVG Badges, 24/7 CLI Watchdog, AI Error Triage, Pre-Flight Gate, Channel Inspector, Optimizer & 21-Tool MCP at flopdoctor.xyz.',
+      'FLOP Testnet Network-Wide Rescue Radar, Live DA Custody & Consensus Observatory, Block-Anchored Support Evidence, Decentralization Gini & 25-Tool MCP at flopdoctor.xyz.',
   },
 };
 
@@ -66,13 +66,13 @@ const JSON_LD = {
   alternateName: 'flop-miner-doctor',
   applicationCategory: 'DeveloperApplication',
   operatingSystem: 'Web, Linux, macOS, Windows (Node.js 18+)',
-  softwareVersion: '4.3.0',
+  softwareVersion: '5.0.0',
   license: 'https://opensource.org/licenses/MIT',
   isAccessibleForFree: true,
   url: 'https://flopdoctor.xyz',
   codeRepository: 'https://github.com/necoweb3/flop-miner-doctor',
   description:
-    'FLOP Doctor (flopdoctor.xyz): AI-native FLOP Network Testnet OS: 30-Day Telemetry History, 6-Pillar 0-100 Health Score, Live Embeddable SVG Badges, 24/7 Proactive CLI Watchdog, Auto-Extracting Error Triage, Action Pre-Flight Gate, On-Chain Channel Inspector, Live worker.env Optimizer, GPU Tier Economics, Fleet-Wide D-0418 Stake Radar (#4782), Fleet Watchtower, Validator & DA Audit, Live Tips, 5-source FLOP_INDEXER_URL, OpenAPI 3.1, Tier-1 Remote HTTP + stdio MCP server (21 tools + 6 resources + 6 prompts), and zero-dependency Node.js 18+ CLI.',
+    'FLOP Doctor (flopdoctor.xyz): 100% read-only FLOP Network Protocol Observatory & AI Intelligence OS: Network-Wide Deadlocked Channel Rescue Radar, Live DA Custody & Consensus Observatory, Block-Anchored GitHub Evidence Bundles, Decentralization & Model Demand Integrity, 30-Day Telemetry History, 6-Pillar 0-100 Health Score, Live SVG Badges, 24/7 Watchdog, 30+ Issue Triage, Pre-Flight Gate, Channel Inspector, Live worker.env Optimizer, 5-source FLOP_INDEXER_URL, OpenAPI 3.1, Tier-1 Remote HTTP + stdio MCP (25 tools + 8 resources + 6 prompts), and zero-dep Node.js 18+ CLI.',
   offers: {
     '@type': 'Offer',
     price: '0',

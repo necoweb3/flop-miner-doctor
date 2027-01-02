@@ -17,6 +17,7 @@ import type { FleetAuditReport, MinerDiagnosticReport } from '@/lib/flop-rpc';
 import { LinkedText } from './LinkedText';
 import { MarketIntelPanel } from './MarketIntelPanel';
 import { PriorityActionsPanel } from './PriorityActionsPanel';
+import { CopyEvidenceButton } from './CopyEvidenceButton';
 import type { SavedAccount } from './useWatchlist';
 import {
   FLOP_ISSUES_URL,
@@ -710,6 +711,7 @@ export function MinerTab({
                   {copiedId === 'miner-ai' ? <Check size={13} /> : <Sparkles size={13} />}
                   <span>{copiedId === 'miner-ai' ? 'Copied Prompt' : 'Copy for AI'}</span>
                 </button>
+                <CopyEvidenceButton address={report.miner.address} type="topup" />
                 <button
                   type="button"
                   className="btn"
