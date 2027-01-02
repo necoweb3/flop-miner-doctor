@@ -421,6 +421,7 @@ const RESOURCES = [
   { uri: 'flop://observatory/rescue-radar', name: 'Live Network-Wide Deadlocked Channel Rescue Radar JSON', description: 'Network-wide expired zombie slots, #4786 deadlocked agents, and batch permissionless timeout calls (#4799/#4803).', mimeType: 'application/json' },
   { uri: 'flop://market/gpus', name: 'Live GPU Tier & Model Economics JSON', description: 'Live Period G_n, est. FLOP payouts, crowd vs top-10% escrow, latency, and D-0418 floors across 2,600+ miners.', mimeType: 'application/json' },
   { uri: 'flop://stake-radar/live', name: 'Live D-0418 Stake Floor Radar (#4782)', description: '2-pass on-chain verified list of currently under-bonded and zero-margin (<0.05F) miners.', mimeType: 'application/json' },
+  { uri: 'flop://leaderboard/reliable-miners', name: '24h Verified Miner Reliability Leaderboard JSON (#4839 / #4838)', description: 'Top active miners ranked 0-100 by 24h uptime, settlements, latency, escrow, and #4838 block-time effective G_n/s cap.', mimeType: 'application/json' },
   { uri: 'flop://invariants/protocol', name: 'Verified FLOP Runtime 1014062 Protocol Invariants', description: 'Hard protocol math and safety constraints.', mimeType: 'application/json' },
 ];
 
@@ -767,7 +768,7 @@ rl.on('line', async (line) => {
       capabilities: { tools: {}, resources: {}, prompts: {} },
       serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
       instructions:
-        'FLOP Doctor v5.0 (https://flopdoctor.xyz) is a 100% read-only FLOP Network Protocol Observatory & AI Intelligence OS (25 tools, 8 resources, 6 prompts). AI workflow guide: (1) Paste any raw error/log into triage_flop_error (30+ issues, auto-extracts 0x channel IDs & SS58); (2) Call inspect_flop_channel or get_deadlocked_channels_radar for stuck/expired channels (#4786/#4799/#4803); (3) Call preflight_flop_action before signing open/timeout/settle/claim/upgrade; (4) Call optimize_flop_miner_config for exact 18-decimal BigInt worker.env configs; (5) Call get_da_consensus_health, get_network_integrity_report, and generate_support_evidence_bundle for block-anchored GitHub support bundles. Never ask for private keys.',
+        'FLOP Doctor v5.3 (https://flopdoctor.xyz) is a 100% read-only 24/7 FLOP Network Protocol Observatory & AI Intelligence OS (27 tools, 9 resources, 6 prompts). AI workflow guide: (1) Paste any raw error/log into triage_flop_error (31+ issues incl. #4838, auto-extracts 0x channel IDs & SS58); (2) Call inspect_flop_channel or get_deadlocked_channels_radar for stuck/expired channels (#4786/#4799/#4803); (3) Call preflight_flop_action before signing open/timeout/settle/claim/upgrade; (4) Call optimize_flop_miner_config for exact 18-decimal BigInt worker.env configs & #4838 block-time effective caps; (5) Call get_miner_reliability_leaderboard, get_alert_rules_and_status, get_da_consensus_health, get_network_integrity_report, and generate_support_evidence_bundle for block-anchored GitHub support bundles. Never ask for private keys.',
     });
   }
 
@@ -791,6 +792,7 @@ rl.on('line', async (line) => {
       else if (uri === 'flop://observatory/rescue-radar') url = `${API_BASE}/api/v1/rescue-radar`;
       else if (uri === 'flop://market/gpus') url = `${API_BASE}/api/v1/market`;
       else if (uri === 'flop://stake-radar/live') url = `${API_BASE}/api/v1/stake-radar`;
+      else if (uri === 'flop://leaderboard/reliable-miners') url = `${API_BASE}/api/v1/leaderboard?limit=25`;
       else if (uri === 'flop://invariants/protocol') url = `${API_BASE}/api/v1/oracle`;
       else return sendError(id, -32602, `Unknown resource URI: ${uri}`);
       const r = await fetch(url, { signal: AbortSignal.timeout(25_000) });

@@ -61,7 +61,7 @@ jobs:
               const allRO = tools.every((t) => t.annotations?.readOnlyHint === true);
               console.log(JSON.stringify({ ver, expected: pkg.version, tools: tools.length, allRO, resources: resources.length, prompts: prompts.length }));
               child.kill();
-              if (ver !== pkg.version || tools.length !== 25 || !allRO || resources.length !== 8 || prompts.length !== 6) {
+              if (ver !== pkg.version || tools.length !== 27 || !allRO || resources.length !== 9 || prompts.length !== 6) {
                 process.exitCode = 1;
               }
             }
