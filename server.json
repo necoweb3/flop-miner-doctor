@@ -8,7 +8,7 @@
     "url": "https://github.com/necoweb3/flop-miner-doctor",
     "source": "github"
   },
-  "version": "4.1.0",
+  "version": "4.1.1",
   "websiteUrl": "https://flopdoctor.xyz",
   "remotes": [
     {
@@ -21,7 +21,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "flop-miner-doctor",
-      "version": "4.1.0",
+      "version": "4.1.1",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"
