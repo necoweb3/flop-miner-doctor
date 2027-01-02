@@ -2,8 +2,8 @@
   "schemaVersion": "2025-06-18",
   "serverInfo": {
     "name": "flop-miner-doctor",
-    "title": "FLOP Doctor v5.0 | FLOP Protocol Observatory, Rescue Radar, DA & 25-Tool MCP",
-    "version": "5.2.0",
+    "title": "FLOP Doctor v5.3 | FLOP Protocol Observatory, 24h Leaderboard, Alerts & 27-Tool MCP",
+    "version": "5.3.0",
     "description": "FLOP Doctor (flopdoctor.xyz): Zero-dependency, 100% read-only FLOP Network Protocol Observatory & Tier-1 MCP server (25 tools + 8 resources + 6 prompts, Remote Streamable HTTP + stdio): Network-Wide Rescue Radar (/api/v1/rescue-radar), DA Custody & Consensus Observatory (/api/v1/da-health), Block-Anchored GitHub Support Evidence (/api/v1/evidence), Protocol Integrity & Gini (/api/v1/integrity), 30d History, 0-100 Health Score, Live SVG Badges, 24/7 Watchdog, 30+ Issue Triage, Pre-Flight Gate, Channel Inspector, Live worker.env Optimizer, and 5-source FLOP_INDEXER_URL."
   },
   "websiteUrl": "https://flopdoctor.xyz",
@@ -46,6 +46,8 @@
     "indexerEnv": "FLOP_INDEXER_URL=https://flopdoctor.xyz",
     "endpoints": [
       "GET /summary.md",
+      "GET /api/v1/leaderboard?ready=1&format=md",
+      "GET|POST|DELETE /api/v1/alerts",
       "GET /api/v1/rescue-radar?format=md",
       "GET /api/v1/da-health?format=md",
       "GET /api/v1/evidence?address=<SS58>&format=md",
@@ -87,6 +89,7 @@
     "flop://observatory/rescue-radar",
     "flop://market/gpus",
     "flop://stake-radar/live",
+    "flop://leaderboard/reliable-miners",
     "flop://invariants/protocol"
   ],
   "prompts": [

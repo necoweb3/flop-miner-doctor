@@ -14,7 +14,7 @@
 import { createInterface } from 'node:readline';
 
 const SERVER_NAME = 'flop-miner-doctor';
-const SERVER_VERSION = '5.2.0';
+const SERVER_VERSION = '5.3.0';
 const PROTOCOL_VERSION = '2024-11-05';
 const API_BASE = (process.env.FLOP_DOCTOR_API_BASE || 'https://flopdoctor.xyz').replace(/\/+$/, '');
 
@@ -387,7 +387,28 @@ const TOOLS = [
   {
     name: 'get_network_integrity_report',
     description:
-      'Objective FLOP Testnet Protocol Integrity & Decentralization Report: Period Gini coefficient, Top-10/50/100 concentration, Top-500 gas runway audit, settlement pair concentration, per-model demand efficiency (#4798), DA hygiene %, and zombie drag.',
+      'Objective FLOP Testnet Protocol Integrity & Decentralization Report: Period Gini coefficient, Top-10/50/100 concentration, Top-500 gas runway audit, settlement pair concentration, #4838 block-time cap efficiency %, per-model demand efficiency (#4798), DA hygiene %, and zombie drag.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'get_miner_reliability_leaderboard',
+    description:
+      '24h Verified Miner Reliability Leaderboard for brokers & routers (#4839 / #4838): ranks miners 0-100 by 24h uptime, settlements, latency, escrow, and block-time effective G_n/s cap.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        model: { type: 'string', description: 'Optional model filter (e.g. 14b, 32b).' },
+        maxEscrow: { type: 'number', description: 'Optional max minEscrow in FLOP.' },
+        ready: { type: 'boolean', description: 'Filter to router-ready miners.' },
+        limit: { type: 'number', description: 'Max rows (1-100, default 25).' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'get_alert_rules_and_status',
+    description:
+      'Inspect FLOP Doctor 24/7 read-only Watchdog Alerts status and supported Discord/HTTPS webhook/Telegram trigger rules.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
 ];
@@ -704,6 +725,17 @@ async function handleToolCall(name, args = {}) {
 
   if (name === 'get_network_integrity_report') {
     return fetchJson(`${API_BASE}/api/v1/integrity`, 30_000);
+  }
+  if (name === 'get_miner_reliability_leaderboard') {
+    const qs = new URLSearchParams();
+    if (args.model) qs.set('model', String(args.model));
+    if (args.maxEscrow !== undefined) qs.set('maxEscrow', String(args.maxEscrow));
+    if (args.ready) qs.set('ready', '1');
+    if (args.limit !== undefined) qs.set('limit', String(args.limit));
+    return fetchJson(`${API_BASE}/api/v1/leaderboard?${qs.toString()}`, 25_000);
+  }
+  if (name === 'get_alert_rules_and_status') {
+    return fetchJson(`${API_BASE}/api/v1/alerts`, 15_000);
   }
 
   return {

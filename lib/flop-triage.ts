@@ -1,4 +1,8 @@
 import {
+  computeBlockTimeEffectiveCap,
+  type BlockTimeCapAnalysis,
+} from './flop-persistent';
+import {
   fetchLiveTipOracle,
   fetchNetworkIncidents,
   fetchNetworkOracle,
@@ -600,6 +604,30 @@ const SIGNATURE_RULES: SignatureRule[] = [
       'Release expired slots via permissionless computeChannel.timeout(channelId) from a separate utility signer (#4793), and generate a verified evidence bundle via GET /api/v1/evidence?address=<MINER_SS58>&format=md if reporting upstream.',
     ],
     recommendedEndpoints: ['GET /api/v1/rescue-radar', 'GET /api/diagnose?miner=<SS58>', 'GET /api/v1/evidence?address=<SS58>&format=md'],
+  },
+  {
+    id: 'block_time_calibration_cap_ceiling',
+    issueRef: '#4838',
+    role: 'miner',
+    title: 'Per-Block Calibration Cap Paid at ~1.5-2.0s Block Time (#4838)',
+    patterns: [
+      /calibration\s+cap.*per\s+block/i,
+      /50%\s+of\s+(the\s+)?calibrated\s+speed/i,
+      /2[\s-]*second\s+blocks.*cap/i,
+      /block\s+time.*ceiling/i,
+      /#4838/i,
+    ],
+    keywords: ['calibration', 'cap', 'per-block', 'block time', '50%', 'ceiling', '4838'],
+    rootCause:
+      'Calibration caps are measured in G_n/sec but enforced per block; when live block cadence runs at 1.5-2.0s instead of 1.0s, realized payment ceiling scales by 1000 / avgBlockTimeMs (~50-66% of calibrated speed, #4838).',
+    doNotDo: [
+      'Do NOT assume your GPU is broken or re-probe repeatedly just because realized G_n/s sits near 55-65% of raw gpu-probe-v1 TFLOP/s.',
+    ],
+    steps: [
+      'Check live avgBlockTimeMs and exact effectiveBlockCapGnPerSec via GET /api/v1/optimize?miner=<SS58> or GET /api/v1/leaderboard.',
+      'Size concurrent seats carefully (e.g. 4 seats on A6000) so each seat keeps generous per-slot SettlementExceedsCalibrationCap headroom under 1.5-2.0s blocks.',
+    ],
+    recommendedEndpoints: ['GET /api/v1/optimize?miner=<SS58>', 'GET /api/v1/leaderboard', 'GET /api/v1/integrity'],
   },
   {
     id: 'zero_organic_demand_small_model',
@@ -1245,9 +1273,11 @@ export interface MinerOptimizeReport {
   liveNetwork: {
     headBlock: number;
     feeMultiplier: number;
+    avgBlockTimeMs: number;
     liveSettleTipFlop: number;
     liveOpenTipFlop: number;
   };
+  blockTimeEffectiveCap: BlockTimeCapAnalysis;
   recommendedSettings: {
     concurrentSeats: number;
     perSlotCapGnPerSec: number;
@@ -1306,11 +1336,13 @@ export async function optimizeMinerConfig(input: {
     input.goal === 'max_gn' || input.goal === 'flop_neutral' ? input.goal : 'balanced';
   const cleanMiner = input.miner?.trim() ? validateSs58(input.miner.trim()) : null;
 
-  const [market, tips, minerRep] = await Promise.all([
+  const [market, tips, minerRep, oracleSnap] = await Promise.all([
     fetchGpuMarketEconomics(),
     fetchLiveTipOracle(8).catch(() => null),
     cleanMiner ? diagnoseMiner(cleanMiner).catch(() => null) : Promise.resolve(null),
+    fetchNetworkOracle().catch(() => null),
   ]);
+  const avgBlockTimeMs = oracleSnap?.chain?.avgBlockTimeMs ?? 1600;
 
   let capGflops =
     typeof input.cap === 'number' && Number.isFinite(input.cap) && input.cap > 0
@@ -1362,6 +1394,7 @@ export async function optimizeMinerConfig(input: {
   else concurrentSeats = goal === 'flop_neutral' ? 6 : 8;
 
   const perSlotCapGnPerSec = Math.floor(capGflops / concurrentSeats);
+  const blockTimeEffectiveCap = computeBlockTimeEffectiveCap(capGflops, avgBlockTimeMs);
 
   const top10Escrow = tier?.topDecileMedianEscrowFlop ?? tier?.medianMinEscrowFlop ?? 2.8;
   const gasBreakEvenEscrow = Math.max(3.5, Math.ceil(feeMul * 0.065 * 2) / 2);
@@ -1411,6 +1444,9 @@ export async function optimizeMinerConfig(input: {
     );
   }
   warnings.push(
+    `Block-time effective ceiling (#4838): at live ${blockTimeEffectiveCap.avgBlockTimeMs}ms blocks, per-block cap accounting limits realized speed to ~${blockTimeEffectiveCap.effectiveCapRatioPct}% (~${blockTimeEffectiveCap.effectiveBlockCapGnPerSec.toLocaleString('en-US')} G_n/s total, ~${Math.floor(blockTimeEffectiveCap.effectiveBlockCapGnPerSec / concurrentSeats).toLocaleString('en-US')} G_n/s per seat).`
+  );
+  warnings.push(
     'Keep vLLM prefix caching OFF (prevents TOPLOC proof divergence) and accept incoming whale orders up to 14,400 blocks while signing 3,600-block offers.'
   );
 
@@ -1418,7 +1454,7 @@ export async function optimizeMinerConfig(input: {
   const txTipRaw = flopToPlancksString(liveSettleTipFlop);
 
   const envLines = [
-    `# FLOP Doctor v5.0 Live Optimized worker.env (${goal} | ${tier.label} | cap ${capGflops.toLocaleString('en-US')} G_n/s)`,
+    `# FLOP Doctor v5.3 Live Optimized worker.env (${goal} | ${tier.label} | cap ${capGflops.toLocaleString('en-US')} G_n/s | #4838 eff ${blockTimeEffectiveCap.effectiveBlockCapGnPerSec.toLocaleString('en-US')} G_n/s @ ${avgBlockTimeMs}ms blocks)`,
     `# Generated at block #${market.headBlock} | Gas ${feeMul}x | Live settle tip ${liveSettleTipFlop} FLOP`,
     `# Exact 18-decimal raw planck values (verified via BigInt - zero missing-zero bugs)`,
     `MINER_MAX_CONCURRENT_SESSIONS=${concurrentSeats}`,
@@ -1452,9 +1488,11 @@ export async function optimizeMinerConfig(input: {
     liveNetwork: {
       headBlock: market.headBlock,
       feeMultiplier: feeMul,
+      avgBlockTimeMs,
       liveSettleTipFlop,
       liveOpenTipFlop,
     },
+    blockTimeEffectiveCap,
     recommendedSettings: {
       concurrentSeats,
       perSlotCapGnPerSec,

@@ -92,6 +92,7 @@ const nextConfig = {
       // Explicit Cloudflare Edge CDN cache headers on flopdoctor.xyz (Vercel strips s-maxage before Cloudflare)
       ...[
         '/api/v1/pick',
+        '/api/v1/leaderboard',
         '/api/v1/tips',
         '/api/v1/oracle',
         '/api/v1/incidents',

@@ -89,9 +89,22 @@ export function IntegrityObservatoryPanel() {
               {sf ? `${sf.maxSinglePairGnSharePct}%` : '--'}
             </span>
             <span className="control-sub">
-              {sf ? `${sf.uniqueAgents}a / ${sf.uniqueMiners}m (${sf.totalSettled} tx)` : '12-block window'}
+              {sf
+                ? `repeat ${sf.repeatPairSharePct}% · ${sf.singleCounterpartyMinerCount} >80% single-agent · ${sf.uniqueAgents}a/${sf.uniqueMiners}m`
+                : '12-block window'}
             </span>
           </div>
+          {data?.networkFrictionSummary?.blockTimeCapEfficiencyPct != null && (
+            <div className="control-item" style={{ gridColumn: '1 / -1' }}>
+              <span className="control-k">#4838 BLOCK-TIME EFFECTIVE CAP EFFICIENCY</span>
+              <span className="control-v c-warn">
+                {data.networkFrictionSummary.blockTimeCapEfficiencyPct}% realized ceiling @ {data.networkFrictionSummary.avgBlockTimeMs}ms blocks
+              </span>
+              <span className="control-sub">
+                Per-block cap accounting scales realized G_n/s by 1000 / avgBlockTimeMs (#4838) · DA hygiene {data.networkFrictionSummary.daEndpointHygienePct ?? '?'}%
+              </span>
+            </div>
+          )}
         </div>
       </div>
 

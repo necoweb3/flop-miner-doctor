@@ -11,6 +11,7 @@ import { REPO_URL, shortSs58 } from './helpers';
 import { AiToolkitPanel } from './AiToolkitPanel';
 import { HistoryTrendsPanel } from './HistoryTrendsPanel';
 import { IntegrityObservatoryPanel } from './IntegrityObservatoryPanel';
+import { LeaderboardAlertsPanel } from './LeaderboardAlertsPanel';
 
 type SnippetKey = 'aiRules' | 'watchdog' | 'oracle' | 'indexer' | 'mcp' | 'preflight' | 'fix' | 'systemd';
 
@@ -297,6 +298,9 @@ export function CliMcpTab({ copiedId, onCopy, onInspectMiner }: CliMcpTabProps) 
 
       {/* Interactive AI Toolkit (v5.0 Playground) */}
       <AiToolkitPanel copiedId={copiedId} onCopy={onCopy} />
+
+      {/* 24h Verified Miner Reliability Leaderboard (#4839/#4838) & 24/7 Watchdog Alerts */}
+      <LeaderboardAlertsPanel onInspectMiner={(addr) => onInspectMiner?.(addr)} />
 
       {/* Protocol Decentralization, Gas Runway & Model Demand Integrity */}
       <IntegrityObservatoryPanel />

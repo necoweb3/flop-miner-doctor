@@ -29,6 +29,10 @@ export default function AboutPage() {
           <p style={{ margin: 0 }}>
             Operating decentralized AI compute infrastructure involves tight interactions across Substrate runtime fee multipliers, data-availability custody shards, 32-seat block producer committees, D-0418 capacity staking floors, and session-offer expiration margins. FLOP Doctor consolidates live RPC storage queries, finalized-block event decoding, 5-source offer meta-aggregation, and 30+ GitHub issue triage rules into sub-100ms Cloudflare-cached REST endpoints, an interactive web console, a zero-dependency Node.js CLI, and a Tier-1 Model Context Protocol (MCP) server listed on the Official MCP Registry and HOL Guard.
           </p>
+          <h2 style={{ fontSize: '14px', color: 'var(--white)', margin: '4px 0 0' }}>Live Ecosystem Impact &amp; Architecture (v5.3)</h2>
+          <p style={{ margin: 0 }}>
+            FLOP Doctor runs on a dedicated 24/7 Frankfurt persistent observatory fronted by Cloudflare Edge CDN (strict Origin ECC TLS), serving 275,000+ daily edge requests across 2,700+ tracked Testnet miners and 650+ validators. Both <code>flopdoctor.xyz</code> and <code>flopdoctor.xyz/mcp</code> score 100/100 on the public Is Agentic benchmark, and the 27-tool / 9-resource / 6-prompt MCP server is published on the Official MCP Registry and approved in the HOL Guard native catalog.
+          </p>
           <h2 style={{ fontSize: '14px', color: 'var(--white)', margin: '4px 0 0' }}>Security &amp; Neutrality Principles</h2>
           <p style={{ margin: 0 }}>
             Every tool exposed by FLOP Doctor declares <code>readOnlyHint: true</code>. All metrics such as Period reward Gini coefficients, pair concentration ratios, DA endpoint hygiene, and deadlocked escrow counts are computed objectively and reproducibly from public on-chain storage at cited block heights. Source code, SSRF and shell-injection defense tests, and automated CI checks are publicly auditable at{' '}

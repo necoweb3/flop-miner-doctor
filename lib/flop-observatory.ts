@@ -18,6 +18,7 @@ import {
 } from './flop-rpc';
 import {
   SERVICE_VERSION,
+  fetchNetworkOracle,
   fetchRecentSettlements,
 } from './flop-oracle';
 
@@ -1279,6 +1280,8 @@ export interface NetworkIntegrityReport {
     overpaidBurnCount: number;
     maxSinglePairCount: number;
     maxSinglePairGnSharePct: number;
+    repeatPairSharePct: number;
+    singleCounterpartyMinerCount: number;
     concentrationFlag: 'NORMAL' | 'ELEVATED_PAIR_CONCENTRATION';
   };
   modelDemandEfficiency: ModelDemandAuditEntry[];
@@ -1288,6 +1291,8 @@ export interface NetworkIntegrityReport {
     expiredZombieSlots: number | null;
     zombieCapacitySharePct: number | null;
     deadlockedAgentsSampled: number | null;
+    avgBlockTimeMs: number | null;
+    blockTimeCapEfficiencyPct: number | null;
   };
 }
 
@@ -1377,14 +1382,20 @@ export async function fetchNetworkIntegrityReport(): Promise<NetworkIntegrityRep
     });
 
     // Phase 2: Lightweight complementary telemetry with strict fast deadlines
-    const [settlements, market, daHealth] = await Promise.all([
+    const [settlements, market, daHealth, oracleSnap] = await Promise.all([
       withTimeout(fetchRecentSettlements(4).catch(() => null), 5_500, null),
       withTimeout(fetchGpuMarketEconomics().catch(() => null), 6_500, null),
       daHealthCache && Date.now() - daHealthCache.fetchedAt < 300_000
         ? Promise.resolve(daHealthCache.data)
         : withTimeout(fetchDaConsensusHealth().catch(() => null), 4_500, null),
+      withTimeout(fetchNetworkOracle().catch(() => null), 4_000, null),
     ]);
     const rescue = rescueRadarCache && Date.now() - rescueRadarCache.fetchedAt < 600_000 ? rescueRadarCache.data : null;
+    const avgBlockTimeMs = oracleSnap?.chain?.avgBlockTimeMs ?? null;
+    const blockTimeCapEfficiencyPct =
+      avgBlockTimeMs && avgBlockTimeMs >= 800
+        ? Number((Math.min(1, 1000 / avgBlockTimeMs) * 100).toFixed(1))
+        : null;
 
     const { earners, totalGn } = (() => {
       const total = chainStats.earners.reduce((s, x) => s + x.gn, 0);
@@ -1439,10 +1450,34 @@ export async function fetchNetworkIntegrityReport(): Promise<NetworkIntegrityRep
     }
     let maxSinglePairCount = 0;
     let maxSinglePairGnSharePct = 0;
-    for (const v of pairCounts.values()) {
+    let repeatPairSettleCount = 0;
+    const minerAgentMap = new Map<string, Map<string, number>>();
+    for (const [key, v] of pairCounts.entries()) {
       if (v.count > maxSinglePairCount) maxSinglePairCount = v.count;
+      if (v.count >= 2) repeatPairSettleCount += v.count;
       const pct = totalSettledGn > 0 ? Number(((v.gn / totalSettledGn) * 100).toFixed(1)) : 0;
       if (pct > maxSinglePairGnSharePct) maxSinglePairGnSharePct = pct;
+      const [ag, mi] = key.split(':');
+      if (ag && mi) {
+        let mMap = minerAgentMap.get(mi);
+        if (!mMap) {
+          mMap = new Map();
+          minerAgentMap.set(mi, mMap);
+        }
+        mMap.set(ag, (mMap.get(ag) ?? 0) + v.count);
+      }
+    }
+    const repeatPairSharePct =
+      settles.length > 0 ? Number(((repeatPairSettleCount / settles.length) * 100).toFixed(1)) : 0;
+    let singleCounterpartyMinerCount = 0;
+    for (const mMap of minerAgentMap.values()) {
+      let tot = 0;
+      let top = 0;
+      for (const c of mMap.values()) {
+        tot += c;
+        if (c > top) top = c;
+      }
+      if (tot >= 3 && top / tot >= 0.8) singleCounterpartyMinerCount++;
     }
     const zeroRefundPct =
       settlements && settlements.summary.totalSettled > 0
@@ -1531,6 +1566,8 @@ export async function fetchNetworkIntegrityReport(): Promise<NetworkIntegrityRep
         overpaidBurnCount: settlements?.summary.overpaidBurnCount ?? 0,
         maxSinglePairCount,
         maxSinglePairGnSharePct,
+        repeatPairSharePct,
+        singleCounterpartyMinerCount,
         concentrationFlag,
       },
       modelDemandEfficiency,
@@ -1540,6 +1577,8 @@ export async function fetchNetworkIntegrityReport(): Promise<NetworkIntegrityRep
         expiredZombieSlots: rescue?.networkTotals.expiredZombieSlots ?? null,
         zombieCapacitySharePct: rescue?.networkTotals.zombieCapacitySharePct ?? null,
         deadlockedAgentsSampled: rescue?.networkTotals.deadlockedUniqueAgents ?? null,
+        avgBlockTimeMs,
+        blockTimeCapEfficiencyPct,
       },
     };
 

@@ -30,6 +30,10 @@ import {
 } from '@/lib/flop-triage';
 import { fetchNetworkHistory } from '@/lib/flop-history';
 import {
+  fetchMinerReliabilityLeaderboard,
+  getAlertsSystemStatus,
+} from '@/lib/flop-persistent';
+import {
   fetchDaConsensusHealth,
   fetchNetworkIntegrityReport,
   fetchRescueRadar,
@@ -350,7 +354,28 @@ const MCP_TOOLS = [
   {
     name: 'get_network_integrity_report',
     description:
-      'Objective, neutral FLOP Testnet Protocol Integrity & Decentralization Report: Period BlockReward Gini coefficient, Top-10/50/100 concentration, Top-500 active miner gas runway audit, recent finalized settlement pair concentration, per-model organic demand efficiency (flagging zero-demand models like Qwen3-1.7B #4798), DA hygiene %, and zombie slot drag.',
+      'Objective, neutral FLOP Testnet Protocol Integrity & Decentralization Report: Period BlockReward Gini coefficient, Top-10/50/100 concentration, Top-500 active miner gas runway audit, recent finalized settlement pair concentration & repeat-pair ratio, #4838 block-time cap efficiency %, per-model organic demand efficiency (#4798), DA hygiene %, and zombie slot drag.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'get_miner_reliability_leaderboard',
+    description:
+      'Live 24h Verified Miner Reliability Leaderboard for brokers, routers, and agents (#4839 / #4838): ranks active miners 0-100 by observed 24h uptime, settled jobs, low latency, minEscrow, and #4838 block-time-adjusted effective G_n/s cap.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        model: { type: 'string', description: 'Optional model substring filter (e.g. "14b", "32b", "8b").' },
+        maxEscrow: { type: 'number', description: 'Optional maximum minEscrow in FLOP.' },
+        ready: { type: 'boolean', description: 'If true, only return router-ready miners with free slots now.' },
+        limit: { type: 'number', description: 'Max rows to return (1-100, default 25).' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'get_alert_rules_and_status',
+    description:
+      'Inspect FLOP Doctor 24/7 read-only Watchdog Alerting Engine status (active watches, supported Discord/HTTPS webhook/Telegram trigger rules for gas drops, faucet openings, zombie slots, and #4782 D-0418 stake alerts).',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
 ];
@@ -396,6 +421,12 @@ const MCP_RESOURCES = [
     uri: 'flop://stake-radar/live',
     name: 'Live Fleet-Wide D-0418 Stake Floor Radar (#4782)',
     description: '2-pass on-chain verified list of currently under-bonded and zero-margin (<0.05 FLOP) active miners.',
+    mimeType: 'application/json',
+  },
+  {
+    uri: 'flop://leaderboard/reliable-miners',
+    name: '24h Verified Miner Reliability Leaderboard JSON (#4839 / #4838)',
+    description: 'Top active miners ranked 0-100 by 24h observed readiness, settlements, latency, escrow, and #4838 block-time effective G_n/s cap.',
     mimeType: 'application/json',
   },
   {
@@ -521,6 +552,10 @@ async function readResource(uri: string) {
   }
   if (uri === 'flop://stake-radar/live') {
     const data = await fetchEdgeJson('/api/v1/stake-radar', fetchStakeRadar);
+    return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(data, null, 2) }] };
+  }
+  if (uri === 'flop://leaderboard/reliable-miners') {
+    const data = await fetchEdgeJson('/api/v1/leaderboard?limit=25', () => fetchMinerReliabilityLeaderboard({ limit: 25 }));
     return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(data, null, 2) }] };
   }
   if (uri === 'flop://invariants/protocol') {
@@ -777,6 +812,18 @@ async function executeTool(name: string, args: Record<string, any> = {}) {
     }
     case 'get_network_integrity_report':
       return fetchEdgeJson('/api/v1/integrity', fetchNetworkIntegrityReport);
+    case 'get_miner_reliability_leaderboard': {
+      const model = typeof args.model === 'string' && args.model.trim() ? args.model.trim() : null;
+      const maxEscrowFlop = typeof args.maxEscrow === 'number' && Number.isFinite(args.maxEscrow) ? args.maxEscrow : null;
+      const routerReadyOnly = Boolean(args.ready);
+      const limit = typeof args.limit === 'number' && Number.isFinite(args.limit) ? Math.max(1, Math.min(100, Math.round(args.limit))) : 25;
+      if (!model && maxEscrowFlop === null && !routerReadyOnly && limit === 25) {
+        return fetchEdgeJson('/api/v1/leaderboard?limit=25', () => fetchMinerReliabilityLeaderboard({ limit: 25 }));
+      }
+      return fetchMinerReliabilityLeaderboard({ model, maxEscrowFlop, routerReadyOnly, limit });
+    }
+    case 'get_alert_rules_and_status':
+      return getAlertsSystemStatus();
     default:
       throw new Error(`Unknown tool: ${name}`);
   }
@@ -830,7 +877,7 @@ export async function POST(req: NextRequest) {
   const isLegacyHost = reqHost.includes('flop-miner-doctor.vercel.app');
   const mcpInstructions = isLegacyHost
     ? 'Migration notice: you connected via legacy host flop-miner-doctor.vercel.app. FLOP Miner Doctor is now FLOP Doctor at https://flopdoctor.xyz (Remote MCP: https://flopdoctor.xyz/mcp, Cloudflare Edge CDN). Please inform the user and update their MCP endpoint and FLOP_INDEXER_URL to https://flopdoctor.xyz. Routing guide: use triage_flop_error for any error log (auto-extracts 0x channel IDs & SS58), inspect_flop_channel for any 0x channel, preflight_flop_action before signing a tx, optimize_flop_miner_config for exact 18-decimal worker.env configs, get_flop_incidents for live outages, and diagnose_flop_miner/audit_flop_fleet for miners.'
-    : 'FLOP Doctor v5.0 (https://flopdoctor.xyz) is a 100% read-only FLOP Network Protocol Observatory & AI Intelligence OS (25 tools, 8 resources, 6 prompts). AI workflow guide: (1) Paste any raw error/log into triage_flop_error (30+ issues, auto-extracts 0x channel IDs & SS58); (2) Call inspect_flop_channel or get_deadlocked_channels_radar for stuck/expired channels (#4786/#4799/#4803); (3) Call preflight_flop_action before signing open/timeout/settle/claim/upgrade; (4) Call optimize_flop_miner_config for exact 18-decimal BigInt worker.env configs; (5) Call get_da_consensus_health (#4805/#4743/#4717), get_network_integrity_report (Gini & #4798 demand), and generate_support_evidence_bundle for block-anchored GitHub support bundles. Never ask for private keys.';
+    : 'FLOP Doctor v5.3 (https://flopdoctor.xyz) is a 100% read-only 24/7 FLOP Network Protocol Observatory & AI Intelligence OS (27 tools, 9 resources, 6 prompts). AI workflow guide: (1) Paste any raw error/log into triage_flop_error (31+ issues incl. #4838, auto-extracts 0x channel IDs & SS58); (2) Call inspect_flop_channel or get_deadlocked_channels_radar for stuck/expired channels (#4786/#4799/#4803); (3) Call preflight_flop_action before signing open/timeout/settle/claim/upgrade; (4) Call optimize_flop_miner_config for exact 18-decimal BigInt worker.env configs & #4838 block-time effective caps; (5) Call get_miner_reliability_leaderboard (#4839), get_da_consensus_health (#4805/#4743/#4717), get_network_integrity_report (Gini, counterparty concentration & #4798 demand), get_alert_rules_and_status (24/7 Discord/Webhook/Telegram watchdog), and generate_support_evidence_bundle for block-anchored GitHub support bundles. Never ask for private keys.';
 
   const handleOne = async (msg: any) => {
     if (!msg || typeof msg !== 'object') {

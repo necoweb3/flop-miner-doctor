@@ -588,6 +588,60 @@ const OPENAPI_SPEC = {
         responses: jsonOp('JsonRpcResponse', 'JSON-RPC 2.0 MCP response.', true),
       },
     },
+    '/api/v1/leaderboard': {
+      get: {
+        operationId: 'getMinerReliabilityLeaderboard',
+        summary: '24h Verified Miner Reliability Leaderboard (#4839 / #4838): ranks active miners 0-100 by observed 24h uptime, settlements, latency, minEscrow, and block-time effective G_n/s cap.',
+        parameters: [
+          { name: 'model', in: 'query', schema: { type: 'string' }, description: 'Optional model filter (e.g. 14b, 32b, 8b).' },
+          { name: 'maxEscrow', in: 'query', schema: { type: 'number' }, description: 'Optional max minEscrow in FLOP.' },
+          { name: 'ready', in: 'query', schema: { type: 'string', enum: ['1', 'true', '0', 'false'] }, description: 'Filter to router-ready miners with free slots.' },
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 25 } },
+          { name: 'format', in: 'query', schema: { type: 'string', enum: ['json', 'md'], default: 'json' } },
+        ],
+        responses: mdOrJsonOp('BaseTelemetryReport', 'MinerReliabilityLeaderboard report.'),
+      },
+    },
+    '/api/v1/alerts': {
+      get: {
+        operationId: 'getAlertSystemStatus',
+        summary: 'Inspect 24/7 read-only Watchdog Alerts status, active watch counts, and supported Discord/Webhook/Telegram trigger rules.',
+        responses: jsonOp('BaseTelemetryReport', 'Alert system status.'),
+      },
+      post: {
+        operationId: 'createAlertSubscription',
+        summary: 'Subscribe a public Discord or HTTPS webhook to 24/7 read-only FLOP Testnet alerts (gas drop, faucet open, zombie slots, #4782 D-0418 stake).',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['channel', 'webhookUrl'],
+                properties: {
+                  channel: { type: 'string', enum: ['discord', 'webhook', 'telegram'] },
+                  webhookUrl: { type: 'string', format: 'uri' },
+                  address: { type: 'string', nullable: true },
+                  label: { type: 'string' },
+                  test: { type: 'boolean', default: true },
+                  rules: { type: 'object', additionalProperties: true },
+                },
+              },
+            },
+          },
+        },
+        responses: jsonOp('BaseTelemetryReport', 'Created subscription with one-time manage token and unsubscribe URL.', true),
+      },
+      delete: {
+        operationId: 'deleteAlertSubscription',
+        summary: 'Unsubscribe a watchdog alert using its subscription id and one-time manage token.',
+        parameters: [
+          { name: 'id', in: 'query', required: true, schema: { type: 'string' } },
+          { name: 'token', in: 'query', required: true, schema: { type: 'string' } },
+        ],
+        responses: jsonOp('BaseTelemetryReport', 'Deletion confirmation.', true),
+      },
+    },
     '/api/diagnose': {
       get: {
         operationId: 'diagnoseMiner',

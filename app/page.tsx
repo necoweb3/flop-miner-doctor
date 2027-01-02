@@ -10,7 +10,7 @@ export default function HomePage() {
           <main className="workspace">
             <section className="panel panel-body" style={{ display: 'grid', gap: '10px' }}>
               <div className="mono" style={{ color: 'var(--white)', fontWeight: 600 }}>
-                FLOP Doctor v5.1 - Loading Interactive Protocol Observatory...
+                FLOP Doctor v5.3 - Loading Interactive Protocol Observatory...
               </div>
               <p style={{ margin: 0, color: 'var(--text-2)', fontSize: '13px', lineHeight: 1.6 }}>
                 100% read-only diagnostics, deadlocked channel rescue radar, DA custody &amp; 32-seat producer consensus monitoring, block-anchored support evidence generator, and 25-tool Streamable HTTP MCP server for FLOP Network Testnet (runtime 1014062).
@@ -34,7 +34,7 @@ export default function HomePage() {
                 FLOP Doctor - FLOP Network Protocol Observatory &amp; AI Intelligence OS
               </h1>
               <span className="panel-meta mono">
-                Zero-auth · 100% read-only · Cloudflare Edge CDN · Runtime 1014062 · OpenAPI 3.1 &amp; 25-Tool MCP
+                Zero-auth · 100% read-only · 24/7 Frankfurt Observatory + Cloudflare Edge CDN · Runtime 1014062 · OpenAPI 3.1 &amp; 27-Tool MCP
               </span>
             </div>
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }} className="mono">

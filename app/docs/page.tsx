@@ -10,6 +10,8 @@ export const metadata: Metadata = {
 
 const ENDPOINTS = [
   ['GET /summary.md', 'Zero-parse Markdown briefing of live chain, gas, tips, faucet, RPCs, and top picks'],
+  ['GET /api/v1/leaderboard', '24h Verified Miner Reliability Leaderboard for brokers & routers (#4839) with #4838 block-time effective G_n/s cap (?format=md)'],
+  ['GET|POST|DELETE /api/v1/alerts', '24/7 read-only Watchdog Alerts for Discord, HTTPS webhooks & Telegram (gas drops, faucet open, zombie slots, #4782 stake)'],
   ['GET /api/v1/rescue-radar', 'Network-wide expired zombie capacity & #4786 deadlocked-agent rescue radar + batchAll call (?format=md)'],
   ['GET /api/v1/da-health', 'Live DA custody volume (blobs, TB, deposits), endpoint hygiene & 32-seat producer consensus (?format=md)'],
   ['GET /api/v1/evidence?address=<SS58>', 'Cryptographically block-anchored GitHub Issue Markdown support evidence bundle (?type=auto|topup|rescue|da&format=md)'],
@@ -33,7 +35,7 @@ const ENDPOINTS = [
   ['GET /api/diagnose?miner=<SS58>', 'Deep miner diagnostic with same-GPU peer benchmark, D-0418 margin & P0-P2 priority actions'],
   ['GET /api/agent?agent=<SS58>', 'Agent escrow rescue calculator, spend-gate verifier & underwater timeout guard (#4452)'],
   ['GET /api/badge/network', 'Embeddable live SVG status badges (/api/badge/network, /api/badge/miner/<SS58>, /api/badge/validator/<SS58>)'],
-  ['POST /mcp', 'Tier-1 Streamable HTTP Model Context Protocol server (25 read-only tools, 8 resources, 6 prompts)'],
+  ['POST /mcp', 'Tier-1 Streamable HTTP Model Context Protocol server (27 read-only tools, 9 resources, 6 prompts)'],
 ];
 
 export default function DocsPage() {
@@ -52,7 +54,7 @@ export default function DocsPage() {
       <section className="panel">
         <div className="panel-head">
           <div>
-            <h1 className="panel-title">FLOP Doctor API, MCP &amp; CLI Developer Portal (v5.1)</h1>
+            <h1 className="panel-title">FLOP Doctor API, MCP &amp; CLI Developer Portal (v5.3)</h1>
             <span className="panel-meta mono">Base URL: https://flopdoctor.xyz · Zero Auth · 100% Read-Only · Cloudflare Edge CDN</span>
           </div>
         </div>

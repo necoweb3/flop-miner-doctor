@@ -9,6 +9,7 @@ import {
   singleflight,
   withTimeout,
 } from './flop-rpc';
+import { readLocalMinuteHistory } from './flop-persistent';
 
 const RAW_HISTORY_URL =
   'https://raw.githubusercontent.com/necoweb3/flop-miner-doctor/telemetry-data/history.jsonl';
@@ -41,10 +42,13 @@ export interface HistoryPoint {
 export interface NetworkHistoryStats {
   pointCount: number;
   historicalCount: number;
+  localMinuteCount: number;
   spanHours: number;
   gasMin: number | null;
   gasMax: number | null;
   gasAvg: number | null;
+  pctTimeUnder25x: number | null;
+  pctTimeUnder50x: number | null;
   bestGasDipAt: string | null;
   bestGasDipMultiplier: number | null;
   faucetStartFlop: number | null;
@@ -186,7 +190,11 @@ async function buildLiveSnapshotPoint(): Promise<HistoryPoint> {
   };
 }
 
-function computeHistoryStats(points: HistoryPoint[], historicalCount: number): NetworkHistoryStats {
+function computeHistoryStats(
+  points: HistoryPoint[],
+  historicalCount: number,
+  localMinuteCount = 0
+): NetworkHistoryStats {
   const first = points[0];
   const latest = points[points.length - 1];
   const firstMs = first ? Date.parse(first.ts) : Date.now();
@@ -199,6 +207,14 @@ function computeHistoryStats(points: HistoryPoint[], historicalCount: number): N
   const gasAvg =
     gasVals.length > 0
       ? Number((gasVals.reduce((a, b) => a + b, 0) / gasVals.length).toFixed(2))
+      : null;
+  const pctTimeUnder25x =
+    gasVals.length > 0
+      ? Number(((gasVals.filter((v) => v <= 25).length / gasVals.length) * 100).toFixed(1))
+      : null;
+  const pctTimeUnder50x =
+    gasVals.length > 0
+      ? Number(((gasVals.filter((v) => v <= 50).length / gasVals.length) * 100).toFixed(1))
       : null;
 
   let bestGasDipAt: string | null = null;
@@ -244,10 +260,13 @@ function computeHistoryStats(points: HistoryPoint[], historicalCount: number): N
   return {
     pointCount: points.length,
     historicalCount,
+    localMinuteCount,
     spanHours,
     gasMin,
     gasMax,
     gasAvg,
+    pctTimeUnder25x,
+    pctTimeUnder50x,
     bestGasDipAt,
     bestGasDipMultiplier,
     faucetStartFlop,
@@ -280,16 +299,32 @@ export async function fetchNetworkHistory(rawHours = 24): Promise<NetworkHistory
       fetchArchivedHistory(),
       buildLiveSnapshotPoint(),
     ]);
+    const localMin = readLocalMinuteHistory(windowHours);
 
     const cutoffMs = Date.now() - windowHours * 3_600_000;
     const archivedInWindow = archive.points.filter((p) => Date.parse(p.ts) >= cutoffMs);
-    const lastArchived = archivedInWindow[archivedInWindow.length - 1];
+
+    // Merge GitHub hourly archive + persistent 1-minute Linode series (deduped within 45s)
+    const combinedRaw = [...archivedInWindow, ...localMin.points].sort(
+      (a, b) => Date.parse(a.ts) - Date.parse(b.ts)
+    );
+    const deduped: HistoryPoint[] = [];
+    for (const p of combinedRaw) {
+      const last = deduped[deduped.length - 1];
+      if (!last || Date.parse(p.ts) - Date.parse(last.ts) >= 45_000) {
+        deduped.push(p);
+      } else {
+        deduped[deduped.length - 1] = p;
+      }
+    }
+
+    const lastCombined = deduped[deduped.length - 1];
     const shouldAppendLive =
-      !lastArchived ||
-      Date.parse(livePoint.ts) - Date.parse(lastArchived.ts) > 120_000 ||
-      livePoint.head > lastArchived.head + 20;
-    const merged = shouldAppendLive ? [...archivedInWindow, livePoint] : archivedInWindow;
-    const stats = computeHistoryStats(merged, archivedInWindow.length);
+      !lastCombined ||
+      Date.parse(livePoint.ts) - Date.parse(lastCombined.ts) > 55_000 ||
+      livePoint.head > lastCombined.head + 15;
+    const merged = shouldAppendLive ? [...deduped, livePoint] : deduped;
+    const stats = computeHistoryStats(merged, archivedInWindow.length, localMin.points.length);
 
     const faucetDesc =
       stats.faucetLatestFlop != null
@@ -302,21 +337,23 @@ export async function fetchNetworkHistory(rawHours = 24): Promise<NetworkHistory
           }`
         : 'faucet balance N/A';
 
-    const aiSummary = `FLOP Testnet ${windowHours}h history (${stats.pointCount} points across ${stats.spanHours}h): gas min=${stats.gasMin}x / avg=${stats.gasAvg}x / max=${stats.gasMax}x (now ${livePoint.feeMultiplier}x), ${faucetDesc}, health score=${livePoint.healthScore ?? '?'}/100, active earning miners=${livePoint.activeEarningMiners?.toLocaleString('en-US') ?? '?'}${stats.earningMinersDelta != null ? ` (${stats.earningMinersDelta >= 0 ? '+' : ''}${stats.earningMinersDelta})` : ''}, D-0418 under-bonded=${livePoint.underBondedCount ?? '?'} (${livePoint.zeroMarginCount ?? '?'} zero-margin).`;
+    const aiSummary = `FLOP Testnet ${windowHours}h history (${stats.pointCount} points across ${stats.spanHours}h${localMin.available ? `, ${localMin.points.length} 1-min VPS points` : ''}): gas min=${stats.gasMin}x / avg=${stats.gasAvg}x / max=${stats.gasMax}x (now ${livePoint.feeMultiplier}x, ${stats.pctTimeUnder25x ?? 0}% <= 25x), ${faucetDesc}, health score=${livePoint.healthScore ?? '?'}/100, active earning miners=${livePoint.activeEarningMiners?.toLocaleString('en-US') ?? '?'}${stats.earningMinersDelta != null ? ` (${stats.earningMinersDelta >= 0 ? '+' : ''}${stats.earningMinersDelta})` : ''}, D-0418 under-bonded=${livePoint.underBondedCount ?? '?'} (${livePoint.zeroMarginCount ?? '?'} zero-margin).`;
 
     const report: NetworkHistoryReport = {
       checkedAt: new Date().toISOString(),
       windowHours,
       source: {
         archiveUrl: RAW_HISTORY_URL,
-        archiveAvailable: archive.available,
-        cadence: 'hourly snapshot + live tail',
-        retentionPoints: 720,
+        archiveAvailable: archive.available || localMin.available,
+        cadence: localMin.available
+          ? '1-minute persistent Linode observatory + hourly GitHub archive'
+          : 'hourly snapshot + live tail',
+        retentionPoints: localMin.available ? 10080 : 720,
       },
       aiSummary,
       stats,
       latest: livePoint,
-      points: merged,
+      points: merged.length > 360 ? merged.slice(-360) : merged,
     };
 
     if (historyReportCache.size >= 12) {
