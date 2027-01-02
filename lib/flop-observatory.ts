@@ -17,7 +17,6 @@ import {
 } from './flop-rpc';
 import {
   SERVICE_VERSION,
-  fetchNetworkIncidents,
   fetchRecentSettlements,
 } from './flop-oracle';
 
@@ -78,6 +77,22 @@ async function withSafeApi<T>(fn: (api: Awaited<ReturnType<typeof connectApi>>['
   }
 }
 
+async function chunkedMulti<T>(
+  queryFn: (keys: string[]) => Promise<T[]>,
+  keys: string[],
+  chunkSize = 75,
+  timeoutMs = 8_000,
+  label = 'chunkedMulti'
+): Promise<T[]> {
+  const out: T[] = [];
+  for (let i = 0; i < keys.length; i += chunkSize) {
+    const slice = keys.slice(i, i + chunkSize);
+    const res = await withRpcTimeout(queryFn(slice), timeoutMs, `${label}[${i}]`);
+    out.push(...res);
+  }
+  return out;
+}
+
 // ============================================================================
 // 1. Network-Wide Deadlocked Channel & Zombie Capacity Rescue Radar
 //    Solves #4786, #4799, #4803, #4775, #4777 (40%+ of FLOP support tickets)
@@ -125,6 +140,7 @@ export interface RescueRadarReport {
     zombieCapacitySharePct: number;
     minersWithZombies: number;
     sampledExpiredChannels: number;
+    sampledAlreadyClosedGhosts?: number;
     sampledLockedFlop: number;
     sampledZeroWorkCount: number;
     sampledWorkedCount: number;
@@ -209,13 +225,14 @@ export async function fetchRescueRadar(): Promise<RescueRadarReport> {
 
       zombieMiners.sort((a, b) => b.expiredSlots - a.expiredSlots || b.oldestOverdueBlocks - a.oldestOverdueBlocks);
 
-      // Inspect up to 150 oldest expired channels to discover deadlocked agents & locked escrow
+      // Inspect up to 160 oldest expired channels (in safe 80-key chunks) to discover deadlocked agents & ghost reservations
       expiredRaw.sort((a, b) => b.overdueBlocks - a.overdueBlocks);
-      const sample = expiredRaw.slice(0, 150);
+      const sample = expiredRaw.slice(0, 160);
 
       let sampledLockedFlop = 0;
       let sampledZeroWorkCount = 0;
       let sampledWorkedCount = 0;
+      let sampledAlreadyClosedGhosts = 0;
       const decoded: Array<{
         channelId: string;
         agent: string;
@@ -229,18 +246,26 @@ export async function fetchRescueRadar(): Promise<RescueRadarReport> {
       const agentSet = new Set<string>();
 
       if (sample.length > 0) {
-        const chOpts = await withRpcTimeout(
-          api.query.computeChannel.channels.multi(sample.map((s) => s.channelId)),
-          10_000,
+        const chOpts = await chunkedMulti(
+          (ids) => api.query.computeChannel.channels.multi(ids) as Promise<any[]>,
+          sample.map((s) => s.channelId),
+          80,
+          9_000,
           'rescueRadar channels.multi'
         );
         for (let i = 0; i < chOpts.length; i++) {
           const opt = chOpts[i] as any;
-          if (!opt?.isSome) continue;
+          if (!opt?.isSome) {
+            sampledAlreadyClosedGhosts++;
+            continue;
+          }
           const ch = opt.unwrap().toJSON() as Record<string, any>;
           const stObj = ch?.state ?? {};
           const stateKey = typeof stObj === 'string' ? stObj : Object.keys(stObj)[0] || 'open';
-          if (/^closed$/i.test(stateKey)) continue;
+          if (/^closed$/i.test(stateKey)) {
+            sampledAlreadyClosedGhosts++;
+            continue;
+          }
           const escrowFlop = Number(formatPlancksFlop(String(ch?.escrow ?? '0')).toFixed(4));
           const consumed = Number(ch?.lockedComputeConsumed ?? ch?.locked_compute_consumed ?? 0);
           const agent = String(ch?.agent ?? '');
@@ -271,8 +296,10 @@ export async function fetchRescueRadar(): Promise<RescueRadarReport> {
       const uniqueAgents = Array.from(agentSet);
       const agentBalMap = new Map<string, number>();
       if (uniqueAgents.length > 0) {
-        const accs = await withRpcTimeout(
-          api.query.system.account.multi(uniqueAgents),
+        const accs = await chunkedMulti(
+          (addrs) => api.query.system.account.multi(addrs) as Promise<any[]>,
+          uniqueAgents,
+          75,
           8_000,
           'rescueRadar account.multi'
         );
@@ -340,6 +367,7 @@ export async function fetchRescueRadar(): Promise<RescueRadarReport> {
           zombieCapacitySharePct,
           minersWithZombies,
           sampledExpiredChannels: decoded.length,
+          sampledAlreadyClosedGhosts,
           sampledLockedFlop: Number(sampledLockedFlop.toFixed(2)),
           sampledZeroWorkCount,
           sampledWorkedCount,
@@ -513,7 +541,7 @@ export async function fetchDaConsensusHealth(): Promise<DaConsensusHealthReport>
           api.query.producerCommittee?.sessionBlocks ? api.query.producerCommittee.sessionBlocks() : Promise.resolve(null),
           api.query.producerCommittee?.minProductionPermill ? api.query.producerCommittee.minProductionPermill() : Promise.resolve(null),
           api.query.producerCommittee?.bannedUntil?.entries ? api.query.producerCommittee.bannedUntil.entries() : Promise.resolve([]),
-          api.query.aleph?.authorities ? api.query.aleph.authorities() : Promise.resolve(null),
+          api.query.aleph?.currentCommittee ? api.query.aleph.currentCommittee().catch(() => null) : Promise.resolve(null),
         ]),
         14_000,
         'daConsensusHealth core RPC batch'
@@ -766,39 +794,51 @@ export async function generateSupportEvidenceBundle(input: {
   const address = validateSs58(input.address);
   const reqType: EvidenceBundleType = input.type ?? 'auto';
 
-  const anchor = await withSafeApi(async (api) => {
-    const [hdr, fmRaw] = await withRpcTimeout(
-      Promise.all([api.rpc.chain.getHeader(), api.query.transactionPayment.nextFeeMultiplier()]),
+  const probe = await withSafeApi(async (api) => {
+    const [hdr, fmRaw, valOpt, daEpOpt, capOpt, mStakeOpt] = await withRpcTimeout(
+      Promise.all([
+        api.rpc.chain.getHeader(),
+        api.query.transactionPayment.nextFeeMultiplier(),
+        reqType === 'auto' && api.query.validators?.validators
+          ? api.query.validators.validators(address).catch(() => null)
+          : Promise.resolve(null),
+        reqType === 'auto' && api.query.daRegistry?.endpoints
+          ? api.query.daRegistry.endpoints(address).catch(() => null)
+          : Promise.resolve(null),
+        reqType === 'auto' && api.query.hwCalibration?.benchmarkBurstCaps
+          ? api.query.hwCalibration.benchmarkBurstCaps(address).catch(() => null)
+          : Promise.resolve(null),
+        reqType === 'auto' && api.query.minerStaking?.miners
+          ? api.query.minerStaking.miners(address).catch(() => null)
+          : Promise.resolve(null),
+      ]),
       8_000,
-      'evidence anchor header'
+      'evidence anchor & role probe'
     );
     const headBlock = hdr.number.toNumber();
     const hash = await withRpcTimeout(api.rpc.chain.getBlockHash(headBlock), 4_000, 'evidence block hash');
+    const isVal = Boolean((valOpt as any)?.isSome || (daEpOpt as any)?.isSome);
+    const isMiner = Boolean((capOpt as any)?.isSome || (mStakeOpt as any)?.isSome);
     return {
-      headBlock,
-      blockHash: hash.toHex(),
-      specVersion: api.runtimeVersion.specVersion.toNumber(),
-      feeMultiplier: Number((Number(BigInt(fmRaw.toString())) / 1e18).toFixed(2)),
+      anchor: {
+        headBlock,
+        blockHash: hash.toHex(),
+        specVersion: api.runtimeVersion.specVersion.toNumber(),
+        feeMultiplier: Number((Number(BigInt(fmRaw.toString())) / 1e18).toFixed(2)),
+      },
+      autoRole: (isVal ? 'validator' : isMiner ? 'miner' : 'agent') as 'miner' | 'agent' | 'validator',
     };
   });
 
-  // Determine target role
-  let resolvedRole: 'miner' | 'agent' | 'validator' =
-    reqType === 'topup' ? 'miner' : reqType === 'rescue' ? 'agent' : reqType === 'da' ? 'validator' : 'miner';
-
-  if (reqType === 'auto') {
-    const [mRep, vRep] = await Promise.all([
-      withTimeout(diagnoseMiner(address), 12_000, null),
-      withTimeout(diagnoseValidator(address), 10_000, null),
-    ]);
-    if (vRep?.validator.registered || vRep?.validator.inSessionSet) {
-      resolvedRole = 'validator';
-    } else if (mRep?.miner.calibration.active || mRep?.miner.capacityStake?.registered) {
-      resolvedRole = 'miner';
-    } else {
-      resolvedRole = 'agent';
-    }
-  }
+  const anchor = probe.anchor;
+  const resolvedRole: 'miner' | 'agent' | 'validator' =
+    reqType === 'topup'
+      ? 'miner'
+      : reqType === 'rescue'
+        ? 'agent'
+        : reqType === 'da'
+          ? 'validator'
+          : probe.autoRole;
 
   if (resolvedRole === 'miner') {
     const m = await diagnoseMiner(address);
@@ -1066,82 +1106,88 @@ export async function fetchNetworkIntegrityReport(): Promise<NetworkIntegrityRep
       return integrityCache.data;
     }
 
-    const [chainStats, settlements, market, incidents, daHealth, rescue] = await Promise.all([
-      withSafeApi(async (api) => {
-        const [hdr, fmRaw, periodIdxRaw] = await withRpcTimeout(
-          Promise.all([
-            api.rpc.chain.getHeader(),
-            api.query.transactionPayment.nextFeeMultiplier(),
-            api.query.blockRewards.periodIndex(),
-          ]),
-          8_000,
-          'integrity header & period'
+    // Phase 1: Core chain period rewards + chunked top-500 gas runway (sequential 80-key chunks prevent RPC 503)
+    const chainStats = await withSafeApi(async (api) => {
+      const [hdr, fmRaw, periodIdxRaw] = await withRpcTimeout(
+        Promise.all([
+          api.rpc.chain.getHeader(),
+          api.query.transactionPayment.nextFeeMultiplier(),
+          api.query.blockRewards.periodIndex(),
+        ]),
+        8_000,
+        'integrity header & period'
+      );
+      const headBlock = hdr.number.toNumber();
+      const specVersion = api.runtimeVersion.specVersion.toNumber();
+      const feeMultiplier = Number((Number(BigInt(fmRaw.toString())) / 1e18).toFixed(2));
+      const periodIndex = Number(periodIdxRaw.toJSON?.() ?? 0);
+      const creditEntries = await withRpcTimeout(
+        api.query.blockRewards.periodCredit.entries(periodIndex),
+        12_000,
+        'integrity periodCredit.entries'
+      );
+      const earners = creditEntries
+        .map(([k, v]) => ({
+          miner: k.args?.[1]?.toString?.() ?? '',
+          gn: Number(v.toString()),
+        }))
+        .filter((x) => x.miner && x.gn > 0)
+        .sort((a, b) => b.gn - a.gn);
+
+      const top500 = earners.slice(0, 500);
+      const accs500 =
+        top500.length > 0
+          ? await chunkedMulti(
+              (addrs) => api.query.system.account.multi(addrs) as Promise<any[]>,
+              top500.map((e) => e.miner),
+              80,
+              7_000,
+              'integrity top500 account.multi'
+            )
+          : [];
+
+      let below500FlopCount = 0;
+      let below2000FlopCount = 0;
+      const lowList: Array<{ rank: number; miner: string; periodGnM: number; freeBalanceFlop: number }> = [];
+      top500.forEach((e, i) => {
+        const free = Number(
+          formatPlancksFlop(String((accs500[i] as any)?.toJSON?.()?.data?.free ?? '0')).toFixed(2)
         );
-        const headBlock = hdr.number.toNumber();
-        const specVersion = api.runtimeVersion.specVersion.toNumber();
-        const feeMultiplier = Number((Number(BigInt(fmRaw.toString())) / 1e18).toFixed(2));
-        const periodIndex = Number(periodIdxRaw.toJSON?.() ?? 0);
-        const creditEntries = await withRpcTimeout(
-          api.query.blockRewards.periodCredit.entries(periodIndex),
-          10_000,
-          'integrity periodCredit.entries'
-        );
-        const earners = creditEntries
-          .map(([k, v]) => ({
-            miner: k.args?.[1]?.toString?.() ?? '',
-            gn: Number(v.toString()),
-          }))
-          .filter((x) => x.miner && x.gn > 0)
-          .sort((a, b) => b.gn - a.gn);
+        if (free < 500) below500FlopCount++;
+        if (free < 2000) {
+          below2000FlopCount++;
+          lowList.push({
+            rank: i + 1,
+            miner: e.miner,
+            periodGnM: Number((e.gn / 1e6).toFixed(1)),
+            freeBalanceFlop: free,
+          });
+        }
+      });
+      lowList.sort((a, b) => a.freeBalanceFlop - b.freeBalanceFlop);
 
-        const top500 = earners.slice(0, 500);
-        const accs500 =
-          top500.length > 0
-            ? await withRpcTimeout(
-                api.query.system.account.multi(top500.map((e) => e.miner)),
-                8_000,
-                'integrity top500 account.multi'
-              )
-            : [];
+      return {
+        headBlock,
+        specVersion,
+        feeMultiplier,
+        periodIndex,
+        earners,
+        scannedTopEarners: top500.length,
+        below500FlopCount,
+        below2000FlopCount,
+        lowestRunwayMiners: lowList.slice(0, 12),
+      };
+    });
 
-        let below500FlopCount = 0;
-        let below2000FlopCount = 0;
-        const lowList: Array<{ rank: number; miner: string; periodGnM: number; freeBalanceFlop: number }> = [];
-        top500.forEach((e, i) => {
-          const free = Number(
-            formatPlancksFlop(String((accs500[i] as any)?.toJSON?.()?.data?.free ?? '0')).toFixed(2)
-          );
-          if (free < 500) below500FlopCount++;
-          if (free < 2000) {
-            below2000FlopCount++;
-            lowList.push({
-              rank: i + 1,
-              miner: e.miner,
-              periodGnM: Number((e.gn / 1e6).toFixed(1)),
-              freeBalanceFlop: free,
-            });
-          }
-        });
-        lowList.sort((a, b) => a.freeBalanceFlop - b.freeBalanceFlop);
-
-        return {
-          headBlock,
-          specVersion,
-          feeMultiplier,
-          periodIndex,
-          earners,
-          scannedTopEarners: top500.length,
-          below500FlopCount,
-          below2000FlopCount,
-          lowestRunwayMiners: lowList.slice(0, 12),
-        };
-      }),
-      withTimeout(fetchRecentSettlements(12), 10_000, null),
-      withTimeout(fetchGpuMarketEconomics(), 8_000, null),
-      withTimeout(fetchNetworkIncidents(), 6_000, null),
-      withTimeout(fetchDaConsensusHealth(), 6_000, null),
-      withTimeout(fetchRescueRadar(), 8_000, null),
+    // Phase 2: Lightweight complementary telemetry (avoid launching redundant heavy scans concurrently)
+    const [settlements, market, daHealth] = await Promise.all([
+      withTimeout(fetchRecentSettlements(6).catch(() => null), 7_000, null),
+      withTimeout(fetchGpuMarketEconomics().catch(() => null), 8_000, null),
+      daHealthCache && Date.now() - daHealthCache.fetchedAt < 300_000
+        ? Promise.resolve(daHealthCache.data)
+        : withTimeout(fetchDaConsensusHealth().catch(() => null), 5_000, null),
     ]);
+    const rescue = rescueRadarCache && Date.now() - rescueRadarCache.fetchedAt < 600_000 ? rescueRadarCache.data : null;
 
     const { earners, totalGn } = (() => {
       const total = chainStats.earners.reduce((s, x) => s + x.gn, 0);
@@ -1238,14 +1284,30 @@ export async function fetchNetworkIntegrityReport(): Promise<NetworkIntegrityRep
 
     const aiSummary = `FLOP Testnet Integrity Observatory (Period #${chainStats.periodIndex}, #${chainStats.headBlock.toLocaleString('en-US')}): ${decentralizationVerdict} (Gini=${giniCoefficient}, Top-10=${top10SharePct}%, Top-50=${top50SharePct}% across ${earners.length.toLocaleString('en-US')} earning miners). Top-500 gas runway: ${chainStats.below500FlopCount} miners <500 FLOP, ${chainStats.below2000FlopCount} <2,000 FLOP at ${chainStats.feeMultiplier}x gas. Settlement pair concentration: ${concentrationFlag} (max pair ${maxSinglePairGnSharePct}% of ${settles.length} recent settles).${zeroDemandModels.length > 0 ? ` Zero-demand models (#4798): ${zeroDemandModels.join(', ')}.` : ''}`;
 
+    const computedScore = Math.max(
+      0,
+      Math.min(
+        100,
+        100 -
+          (chainStats.feeMultiplier >= 50 ? 20 : chainStats.feeMultiplier >= 10 ? 10 : 0) -
+          (daHealth && daHealth.consensus.zeroBlockProducers >= 2 ? 8 : 0) -
+          (daHealth && daHealth.finalityLagBlocks > 6 ? 10 : 0) -
+          (chainStats.below500FlopCount >= 10 ? 6 : 0) -
+          (concentrationFlag === 'ELEVATED_PAIR_CONCENTRATION' ? 6 : 0) -
+          (zeroDemandModels.length > 0 ? 4 : 0)
+      )
+    );
+    const computedGrade =
+      computedScore >= 85 ? 'A' : computedScore >= 70 ? 'B' : computedScore >= 55 ? 'C' : computedScore >= 40 ? 'D' : 'F';
+
     const report: NetworkIntegrityReport = {
       checkedAt: new Date().toISOString(),
       headBlock: chainStats.headBlock,
       specVersion: chainStats.specVersion,
       feeMultiplier: chainStats.feeMultiplier,
       periodIndex: chainStats.periodIndex,
-      healthScore: incidents?.healthScore?.score ?? null,
-      healthGrade: incidents?.healthScore?.grade ?? null,
+      healthScore: computedScore,
+      healthGrade: computedGrade,
       aiSummary,
       rewardDistribution: {
         activeEarningMiners: earners.length,
