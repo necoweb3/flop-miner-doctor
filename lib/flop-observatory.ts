@@ -225,9 +225,11 @@ export async function fetchRescueRadar(): Promise<RescueRadarReport> {
 
       zombieMiners.sort((a, b) => b.expiredSlots - a.expiredSlots || b.oldestOverdueBlocks - a.oldestOverdueBlocks);
 
-      // Inspect up to 100 oldest expired channels (single fast multi query) to discover deadlocked agents & ghost reservations
-      expiredRaw.sort((a, b) => b.overdueBlocks - a.overdueBlocks);
-      const sample = expiredRaw.slice(0, 100);
+      // Inspect up to 100 expired channels (75 most-recently-expired live #4786 victims + 25 oldest chronic zombies) in 1 fast multi query
+      expiredRaw.sort((a, b) => a.overdueBlocks - b.overdueBlocks);
+      const recentExpired = expiredRaw.slice(0, 75);
+      const oldestExpired = expiredRaw.length > 75 ? expiredRaw.slice(-Math.min(25, expiredRaw.length - 75)) : [];
+      const sample = [...recentExpired, ...oldestExpired];
 
       let sampledLockedFlop = 0;
       let sampledZeroWorkCount = 0;
@@ -348,7 +350,7 @@ export async function fetchRescueRadar(): Promise<RescueRadarReport> {
         ((expiredZombieSlots / Math.max(1, totalReservedSlots)) * 100).toFixed(2)
       );
 
-      const aiSummary = `Network-wide Rescue Radar at #${headBlock.toLocaleString('en-US')} (${feeMultiplier}x gas, timeout ~${estTotalRescueCostFlop} FLOP): ${expiredZombieSlots.toLocaleString('en-US')} expired zombie slots across ${minersWithZombies.toLocaleString('en-US')} miners (${zombieCapacitySharePct}% of ${totalReservedSlots.toLocaleString('en-US')} total slots). In the oldest ${decoded.length} expired channels, ${sampledLockedFlop.toFixed(1)} FLOP is trapped, including ${deadlockedAll.length} #4786-deadlocked channels (${deadlockedUniqueAgents} stranded agents, ${deadlockedLockedFlop} FLOP unable to self-rescue).`;
+      const aiSummary = `Network-wide Rescue Radar at #${headBlock.toLocaleString('en-US')} (${feeMultiplier}x gas, timeout ~${estTotalRescueCostFlop} FLOP): ${expiredZombieSlots.toLocaleString('en-US')} expired zombie slots across ${minersWithZombies.toLocaleString('en-US')} miners (${zombieCapacitySharePct}% of ${totalReservedSlots.toLocaleString('en-US')} total slots). Across ${decoded.length} active-open expired channels in the live sample (${sampledAlreadyClosedGhosts} closed-ghost reservations), ${sampledLockedFlop.toFixed(1)} FLOP is trapped, including ${deadlockedAll.length} #4786-deadlocked channels (${deadlockedUniqueAgents} stranded agents, ${deadlockedLockedFlop} FLOP unable to self-rescue).`;
 
       return {
         checkedAt: new Date().toISOString(),
