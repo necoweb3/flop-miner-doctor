@@ -1,10 +1,14 @@
 #!/usr/bin/env node
 /**
- * FLOP Doctor v3.8.0 (flopdoctor.xyz, formerly flop-miner-doctor) - Zero-dependency FLOP Testnet Oracle,
- * Live Incidents Feed, Same-GPU Peer Benchmark & D-0418 Stake Margin (#4782), Validator & DA Diagnostics,
- * Live Tip Oracle, Smart Router, Realized Settlements, Archive RPC Health, and Miner/Agent Diagnostics CLI.
+ * FLOP Doctor v4.0.0 (flopdoctor.xyz, formerly flop-miner-doctor) - Zero-dependency FLOP Testnet Intelligence OS:
+ * GPU Tier & Model Economics, Fleet-Wide D-0418 Stake Radar (#4782), Multi-Miner Fleet Watchtower,
+ * Live Incidents Feed, Same-GPU Peer Benchmark, Validator & DA Diagnostics, Live Tip Oracle, Smart Router,
+ * Realized Settlements, Archive RPC Health, and Miner/Agent Diagnostics CLI.
  *
- * Read-only by default. Instant v3.8 machine-native query modes:
+ * Read-only by default. Instant v4.0 machine-native query modes:
+ *   --market           Live GPU Tier & Model Economics across 2,600+ miners (median/P90 G_n, payouts, crowd vs top-10% escrow)
+ *   --stake-radar      Live Fleet-Wide D-0418 Stake Floor Radar (#4782: under-bonded & zero-margin miners)
+ *   --fleet <SS58,...> Multi-Miner Fleet Watchtower (batch audit up to 16 miners in 1 call)
  *   --diagnose <SS58>  Remote read-only Miner Audit (Priority Actions, D-0418 stake #4782, realized G_n/hr, Same-GPU Peer Benchmark)
  *   --summary          Zero-parse Markdown AI briefing (incidents, gas, live tips, archive RPC, top 5 picks)
  *   --incidents        Auto-detected live FLOP Testnet status & incidents feed (runtime, gas, faucet, mailbox, mempool, RPC)
@@ -30,7 +34,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameS
 import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const VERSION = '3.8.0';
+const VERSION = '4.0.0';
 const DEFAULT_API_BASE = 'https://flopdoctor.xyz';
 const DEFAULT_RPCS = [
   'https://flop-testnet-rpc.publicnode.com',
@@ -54,6 +58,9 @@ function parseArgs(argv) {
     apiBase: process.env.FLOP_DOCTOR_API_BASE || DEFAULT_API_BASE,
     summary: false,
     incidents: false,
+    market: false,
+    stakeRadar: false,
+    fleet: '',
     diagnose: '',
     validator: '',
     oracle: false,
@@ -88,6 +95,9 @@ function parseArgs(argv) {
     else if (k === '--json') args.json = true;
     else if (k === '--summary') args.summary = true;
     else if (k === '--incidents' || k === '--status') args.incidents = true;
+    else if (k === '--market' || k === '--gpu-market') args.market = true;
+    else if (k === '--stake-radar' || k === '--underbonded') args.stakeRadar = true;
+    else if (k === '--fleet') args.fleet = next();
     else if (k === '--diagnose' || k === '--miner-report') args.diagnose = next();
     else if (k === '--validator') args.validator = next();
     else if (k === '--oracle') args.oracle = true;
@@ -152,7 +162,10 @@ OPTIONS:
   --miner <SS58>             Optional miner SS58 address to include live gpu-probe-v1 & Block Rewards
   --api-base <url>           Optional API base (default: https://flopdoctor.xyz)
 
-V3.8 ORACLE, REMOTE MINER AUDIT, INCIDENTS, VALIDATOR, TIP & MEMPOOL RADAR, ARCHIVE RPC, ROUTER & WALLET MODES:
+V4.0 INTELLIGENCE OS, GPU MARKET, STAKE RADAR, FLEET WATCHTOWER, ORACLE, INCIDENTS, VALIDATOR, ROUTER & WALLET MODES:
+  --market                   Live GPU Tier & Model Economics across 2,600+ miners (median/P90 payouts, crowd vs top-10% escrow)
+  --stake-radar              Live Fleet-Wide D-0418 Stake Floor Radar (#4782: under-bonded & zero-margin miners)
+  --fleet <SS58_1,SS58_2>    Multi-Miner Fleet Watchtower (batch audit up to 16 miners in 1 call)
   --diagnose <SS58>          Remote read-only Miner Audit (Priority Actions, D-0418 stake #4782, realized G_n/hr, Same-GPU Peer Benchmark)
   --summary                  Zero-parse Markdown AI briefing (incidents, gas, live tips, archive RPC, top 5 picks)
   --incidents                Auto-detected live FLOP Testnet status & incidents feed (exit 0/1/2)
@@ -1156,6 +1169,44 @@ async function runV3Mode(opts) {
     return 0;
   }
 
+  if (opts.market) {
+    const d = await fetchV3('/api/v1/market');
+    if (opts.json) { console.log(JSON.stringify(d, null, 2)); return 0; }
+    console.log(`\nFLOP Doctor v${VERSION} - Live GPU Tier & Model Economics (Period #${d.periodIndex ?? '?'}, ${d.totalDirectoryMiners} directory miners, gas ${d.feeMultiplier}x)`);
+    for (const t of d.tiers || []) {
+      if (!t.totalMiners) continue;
+      console.log(`  ${t.label.padEnd(23)} earning=${String(t.earningMiners + '/' + t.totalMiners).padEnd(9)} med=${(t.medianPeriodGn / 1e6).toFixed(0)}M (~${t.medianEstPayoutFlop.toFixed(0)}F) | P90=${(t.p90PeriodGn / 1e6).toFixed(0)}M (~${t.p90EstPayoutFlop.toFixed(0)}F) | esc=${t.medianMinEscrowFlop ?? '?'}F/top10%=${t.topDecileMedianEscrowFlop ?? '?'}F | D0418=${t.minD0418StakeFlop}F`);
+    }
+    console.log('');
+    return 0;
+  }
+
+  if (opts.stakeRadar) {
+    const d = await fetchV3('/api/v1/stake-radar');
+    if (opts.json) { console.log(JSON.stringify(d, null, 2)); return d.underBondedCount > 0 ? 2 : d.zeroMarginCount > 0 ? 1 : 0; }
+    console.log(`\nFLOP Doctor v${VERSION} - Live D-0418 Stake Floor Radar (#4782, ${d.scannedMiners} miners verified on-chain)`);
+    console.log(`  Summary : underBonded=${d.underBondedCount} | zeroMargin(<0.05F)=${d.zeroMarginCount} | razorThin(<2F)=${d.razorThinCount} | atRisk=${d.atRiskPct}%`);
+    for (const u of (d.underBondedMiners || []).slice(0, 15)) {
+      console.log(`  [UNDER] ${u.address} | cap=${u.capGflopsPerSec} | margin=${u.marginFlop.toFixed(4)}F | Period=${(u.periodGn / 1e6).toFixed(1)}M | ${u.topUpExtrinsicHint}`);
+    }
+    console.log('');
+    return d.underBondedCount > 0 ? 2 : d.zeroMarginCount > 0 ? 1 : 0;
+  }
+
+  if (opts.fleet) {
+    const d = await fetchV3(`/api/v1/fleet?miners=${encodeURIComponent(opts.fleet.trim())}`);
+    if (opts.json) { console.log(JSON.stringify(d, null, 2)); return d.criticalCount > 0 ? 2 : d.degradedCount > 0 ? 1 : 0; }
+    console.log(`\nFLOP Doctor v${VERSION} - Multi-Miner Fleet Watchtower (${d.totalMiners} miners: ${d.healthyCount} ok, ${d.degradedCount} warn, ${d.criticalCount} crit, ${d.underBondedCount} under-bonded)`);
+    console.log(`  Totals  : Period=${(d.totalPeriodGn / 1e6).toFixed(1)}M G_n (~${d.totalEstPayoutFlop} FLOP) | Cap=${d.totalCapGnPerSec.toLocaleString('en-US')} G_n/s | Ops=${d.totalFreeBalanceFlop} FLOP`);
+    console.log(`  Share   : ${d.shareableUrl}`);
+    for (const m of d.miners || []) {
+      const stk = m.stakeMarginFlop != null ? `${m.stakeMarginFlop >= 0 ? '+' : ''}${m.stakeMarginFlop.toFixed(1)}F` : '-';
+      console.log(`  [${m.verdict.padEnd(8)}] ${m.address.slice(0, 12)}.. | cap=${m.capGflopsPerSec} | P_Gn=${(m.periodGn / 1e6).toFixed(1)}M | stake=${stk} | bal=${m.freeBalanceFlop}F`);
+    }
+    console.log('');
+    return d.criticalCount > 0 ? 2 : d.degradedCount > 0 ? 1 : 0;
+  }
+
   if (opts.diagnose) {
     const epQs = opts.endpoint ? `&endpoint=${encodeURIComponent(opts.endpoint.trim())}` : '';
     const d = await fetchV3(`/api/diagnose?miner=${encodeURIComponent(opts.diagnose.trim())}${epQs}`);
@@ -1363,7 +1414,7 @@ if (opts.printSystemd) {
   printSystemdUnits(opts);
   process.exit(0);
 }
-if (opts.summary || opts.incidents || opts.diagnose || opts.validator || opts.oracle || opts.tips || opts.rpcHealth || opts.pick || opts.settlements || opts.wallet) {
+if (opts.summary || opts.incidents || opts.market || opts.stakeRadar || opts.fleet || opts.diagnose || opts.validator || opts.oracle || opts.tips || opts.rpcHealth || opts.pick || opts.settlements || opts.wallet) {
   try {
     const code = await runV3Mode(opts);
     process.exit(code ?? 0);

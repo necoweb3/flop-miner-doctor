@@ -13,8 +13,9 @@ import {
   Star,
   X,
 } from 'lucide-react';
-import type { MinerDiagnosticReport } from '@/lib/flop-rpc';
+import type { FleetAuditReport, MinerDiagnosticReport } from '@/lib/flop-rpc';
 import { LinkedText } from './LinkedText';
+import { MarketIntelPanel } from './MarketIntelPanel';
 import { PriorityActionsPanel } from './PriorityActionsPanel';
 import type { SavedAccount } from './useWatchlist';
 import {
@@ -53,7 +54,7 @@ interface MinerTabProps {
   onToggleSave: () => void;
   onRemoveSaved: (addr: string) => void;
   fleetLoading: boolean;
-  fleetReports: MinerDiagnosticReport[];
+  fleetAudit: FleetAuditReport | null;
   fleetError: string | null;
   onFleetScan: () => void;
   onClearFleet: () => void;
@@ -87,7 +88,7 @@ export function MinerTab({
   onToggleSave,
   onRemoveSaved,
   fleetLoading,
-  fleetReports,
+  fleetAudit,
   fleetError,
   onFleetScan,
   onClearFleet,
@@ -331,25 +332,85 @@ export function MinerTab({
         </div>
       )}
 
-      {/* Saved Fleet Summary Table (when "Scan All" has been triggered) */}
-      {fleetReports.length > 0 && (
-        <section className="panel" aria-label="Saved fleet health overview">
+      {/* Multi-Miner Fleet Watchtower (via 1-call /api/v1/fleet or ?fleet=...) */}
+      {fleetAudit && fleetAudit.miners.length > 0 && (
+        <section className="panel" aria-label="Multi-miner fleet watchtower">
           <div className="panel-head">
-            <h2 className="panel-title">Saved Fleet Overview ({fleetReports.length})</h2>
+            <div>
+              <h2 className="panel-title">Fleet Watchtower ({fleetAudit.totalMiners} Miners)</h2>
+              <span className="panel-meta mono">
+                {fleetAudit.healthyCount} healthy · {fleetAudit.degradedCount} degraded ·{' '}
+                {fleetAudit.criticalCount} critical
+                {fleetAudit.underBondedCount > 0
+                  ? ` · ${fleetAudit.underBondedCount} under-bonded (#4782)`
+                  : ''}
+              </span>
+            </div>
             <div className="btn-group">
+              <button
+                type="button"
+                className="btn btn-xs btn-subtle"
+                onClick={() => onCopy('fleet-url', fleetAudit.shareableUrl)}
+              >
+                {copiedId === 'fleet-url' ? <Check size={12} /> : <Link2 size={12} />}
+                <span>{copiedId === 'fleet-url' ? 'Copied URL' : 'Share Fleet URL'}</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-xs"
+                onClick={() => onCopy('fleet-json', JSON.stringify(fleetAudit, null, 2))}
+              >
+                {copiedId === 'fleet-json' ? <Check size={12} /> : <Braces size={12} />}
+                <span>{copiedId === 'fleet-json' ? 'Copied' : 'JSON'}</span>
+              </button>
               <button
                 type="button"
                 className="btn btn-xs"
                 disabled={fleetLoading}
                 onClick={onFleetScan}
               >
-                {fleetLoading ? 'Refreshing…' : 'Refresh All'}
+                {fleetLoading ? 'Refreshing…' : 'Refresh'}
               </button>
               <button type="button" className="btn btn-xs" onClick={onClearFleet}>
                 Clear
               </button>
             </div>
           </div>
+
+          <div className="control-strip control-strip-4 mono" style={{ borderRadius: 0, borderLeft: 'none', borderRight: 'none', borderTop: 'none' }}>
+            <div className="control-item">
+              <span className="control-k">FLEET PERIOD</span>
+              <span className="control-v c-ok">{formatCompactGn(fleetAudit.totalPeriodGn)} Gₙ</span>
+              <span className="control-sub">~{formatFlop(fleetAudit.totalEstPayoutFlop, 1)} FLOP est.</span>
+            </div>
+            <div className="control-item">
+              <span className="control-k">FLEET CAP</span>
+              <span className="control-v">{formatCompactGn(fleetAudit.totalCapGnPerSec)} Gₙ/s</span>
+              <span className="control-sub">
+                {fleetAudit.totalRealizedGnPerHour > 0
+                  ? `${formatCompactGn(fleetAudit.totalRealizedGnPerHour)}/hr realized`
+                  : `${fleetAudit.totalMiners} rigs`}
+              </span>
+            </div>
+            <div className="control-item">
+              <span className="control-k">OPS RESERVE</span>
+              <span className="control-v">{formatFlop(fleetAudit.totalFreeBalanceFlop, 1)} FLOP</span>
+              <span className="control-sub">
+                {fleetAudit.totalExpiredZombies} exp slots · {fleetAudit.totalFailedSettles} fail
+              </span>
+            </div>
+            <div className="control-item">
+              <span className="control-k">D-0418 STAKE</span>
+              <span className={`control-v ${fleetAudit.underBondedCount > 0 ? 'c-fail' : 'c-ok'}`}>
+                <span className={`dot-xs ${fleetAudit.underBondedCount > 0 ? 'dot-fail' : 'dot-ok'}`} />
+                {fleetAudit.underBondedCount > 0
+                  ? `${fleetAudit.underBondedCount} UNDER-BONDED`
+                  : 'ALL BONDED'}
+              </span>
+              <span className="control-sub">#4782 settlement floor</span>
+            </div>
+          </div>
+
           <div className="table-wrap">
             <table className="data-table">
               <thead>
@@ -359,69 +420,67 @@ export function MinerTab({
                   <th>Cap</th>
                   <th>D-0418 Stake</th>
                   <th>Period Gₙ</th>
+                  <th>Realized Gₙ/hr</th>
                   <th>Balance</th>
-                  <th>#4384 Fails</th>
                   <th style={{ textAlign: 'right' }}>Action</th>
                 </tr>
               </thead>
               <tbody>
-                {fleetReports.map((fr) => {
-                  const fSettle = fr.miner.recentSettleHealth;
-                  const fStake = fr.miner.capacityStake;
-                  return (
-                    <tr key={fr.miner.address}>
-                      <td className="mono" title={fr.miner.address}>
-                        {shortSs58(fr.miner.address)}
-                      </td>
-                      <td>
-                        <span className={`${statusColorClass(fr.verdict)} mono`}>
-                          <span className={statusDotClass(fr.verdict)} />
-                          {fr.verdict}
+                {fleetAudit.miners.map((fm) => (
+                  <tr key={fm.address}>
+                    <td className="mono" title={fm.address}>
+                      {shortSs58(fm.address)}
+                      {fm.model && (
+                        <span style={{ color: 'var(--text-3)', marginLeft: '6px' }}>
+                          {fm.model.replace(/^Qwen\//i, '')}
                         </span>
-                      </td>
-                      <td className="mono">
-                        {fr.miner.calibration.capGflopsPerSec?.toLocaleString('en-US') ?? '0'} Gₙ/s
-                      </td>
-                      <td
-                        className={`mono ${
-                          fStake?.underBonded ? 'val-fail' : fStake?.thinMargin ? 'val-warn' : 'val-ok'
-                        }`}
+                      )}
+                    </td>
+                    <td>
+                      <span
+                        className={`${
+                          fm.verdict === 'ERROR' ? 'tag tag-fail' : statusColorClass(fm.verdict)
+                        } mono`}
                       >
-                        {fStake?.registered
-                          ? `${fStake.marginFlop >= 0 ? '+' : ''}${formatCompactGn(fStake.marginFlop)} F`
-                          : '-'}
-                      </td>
-                      <td className="mono">
-                        {fr.miner.blockRewards
-                          ? `${formatCompactGn(fr.miner.blockRewards.creditedGn)} (#${fr.miner.blockRewards.rank ?? '-'})`
-                          : '-'}
-                      </td>
-                      <td className="mono">{formatFlop(fr.miner.freeBalanceFlop, 1)} FLOP</td>
-                      <td
-                        className="mono"
-                        style={{
-                          color:
-                            fSettle && fSettle.failedSettles > 0
-                              ? 'var(--fail-text)'
-                              : 'var(--text-2)',
-                        }}
+                        <span
+                          className={
+                            fm.verdict === 'ERROR'
+                              ? 'status-dot status-dot-fail'
+                              : statusDotClass(fm.verdict)
+                          }
+                        />
+                        {fm.verdict}
+                      </span>
+                    </td>
+                    <td className="mono">{fm.capGflopsPerSec.toLocaleString('en-US')} Gₙ/s</td>
+                    <td
+                      className={`mono ${
+                        fm.underBonded ? 'val-fail' : fm.thinStakeMargin ? 'val-warn' : 'val-ok'
+                      }`}
+                    >
+                      {fm.stakeMarginFlop !== null
+                        ? `${fm.stakeMarginFlop >= 0 ? '+' : ''}${formatCompactGn(fm.stakeMarginFlop)} F`
+                        : '-'}
+                    </td>
+                    <td className="mono">
+                      {formatCompactGn(fm.periodGn)}
+                      {fm.periodRank ? ` (#${fm.periodRank})` : ''}
+                    </td>
+                    <td className="mono" style={{ color: 'var(--text-2)' }}>
+                      {fm.realizedGnPerHour ? `${formatCompactGn(fm.realizedGnPerHour)}/hr` : '-'}
+                    </td>
+                    <td className="mono">{formatFlop(fm.freeBalanceFlop, 1)} FLOP</td>
+                    <td style={{ textAlign: 'right' }}>
+                      <button
+                        type="button"
+                        className="btn btn-xs"
+                        onClick={() => onQuickScan(fm.address)}
                       >
-                        {fSettle?.indexerOk
-                          ? `${fSettle.failedSettles}/${fSettle.totalSettles}`
-                          : '-'}
-                      </td>
-                      <td style={{ textAlign: 'right' }}>
-                        <button
-                          type="button"
-                          className="btn btn-xs"
-                          onClick={() => onQuickScan(fr.miner.address)}
-                        >
-                          Inspect
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
+                        Inspect
+                      </button>
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
@@ -521,6 +580,14 @@ export function MinerTab({
               </div>
             </section>
           )}
+
+          {/* Live GPU Tier & Model Economics + Live D-0418 Stake Floor Radar */}
+          <MarketIntelPanel
+            loading={loading}
+            copiedId={copiedId}
+            onCopy={onCopy}
+            onQuickScan={onQuickScan}
+          />
 
           {/* Live Period Top-10 Leaderboard */}
           {topMiners.length > 0 && network?.blockRewards && (

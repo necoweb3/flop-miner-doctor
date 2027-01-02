@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { ArrowUpRight, Check, Copy, Sparkles } from 'lucide-react';
 import type { NetworkSummary } from './helpers';
 import { FLOP_ISSUES_URL, buildUpgradeAiPrompt } from './helpers';
@@ -57,7 +57,13 @@ export function ProbeTab({
   copiedId,
   onCopy,
 }: ProbeTabProps) {
+  const [simSeats, setSimSeats] = useState(4);
+  const [simEscrow, setSimEscrow] = useState(2.8);
+  const [simMaxTurns, setSimMaxTurns] = useState(32);
+  const [simMaxDur, setSimMaxDur] = useState(3600);
+
   const stats = network?.gpuProbeStats ?? null;
+  const liveFeeMul = network?.feeMultiplier ?? 100;
   const calc = useMemo(() => {
     const kappa = stats?.kappaFactor ?? 1158.41;
     const raw = Number(tflopsInput);
@@ -90,6 +96,48 @@ export function ProbeTab({
       p90Pct: logPct(stats?.p90Tflops ?? 542, minV, maxV),
     };
   }, [stats, tflopsInput]);
+
+  const seatEcon = useMemo(() => {
+    const cap = calc.effectiveCap;
+    const perSlotCap = Math.max(1, Math.floor(cap / Math.max(1, simSeats)));
+    const channelCeilingGn = perSlotCap * simMaxDur;
+    const d0418RequiredFlop = Math.ceil(10_000 + 0.025 * cap);
+    const d0418SafeTargetFlop = d0418RequiredFlop + 10;
+    const tipFlop = liveFeeMul >= 3 ? 0.1 : 0;
+    const evidencePerTurn = Number((liveFeeMul * 0.0117 + tipFlop).toFixed(3));
+    const settleFee = Number((liveFeeMul * 0.025 + tipFlop).toFixed(2));
+    const minerPayout = Number((simEscrow * 0.85).toFixed(3));
+    const fullJobGas = Number((simMaxTurns * evidencePerTurn + settleFee).toFixed(2));
+    // Include #4728 ~10% unclosed buyer drag on expected net FLOP per job
+    const netPerJob = Number((minerPayout * 0.9 - fullJobGas).toFixed(2));
+    const breakEvenTurns =
+      evidencePerTurn > 0
+        ? Math.max(0, Math.floor((minerPayout - settleFee) / evidencePerTurn))
+        : simMaxTurns;
+    const ceilingHealthy = channelCeilingGn >= 25_000_000;
+    const envSnippet = [
+      `# Suggested FLOP miner worker.env tuning (${calc.tflops} TFLOP/s, ${cap.toLocaleString('en-US')} G_n/s)`,
+      `MINER_MAX_CONCURRENT_SESSIONS=${simSeats}`,
+      `SESSION_OFFER_MIN_ESCROW_FLOP=${simEscrow}`,
+      `SESSION_OFFER_MAX_TURNS=${simMaxTurns}`,
+      `SESSION_OFFER_MAX_DURATION_BLOCKS=${simMaxDur}`,
+      `MINER_TX_TIP_RAW=${liveFeeMul >= 3 ? '100000000000000000' : '0'}`,
+      `# D-0418 (#4782) slash-safe stake target: >= ${d0418SafeTargetFlop.toLocaleString('en-US')} FLOP (floor ${d0418RequiredFlop.toLocaleString('en-US')} FLOP)`,
+    ].join('\n');
+    return {
+      perSlotCap,
+      channelCeilingGn,
+      d0418RequiredFlop,
+      d0418SafeTargetFlop,
+      evidencePerTurn,
+      settleFee,
+      fullJobGas,
+      netPerJob,
+      breakEvenTurns,
+      ceilingHealthy,
+      envSnippet,
+    };
+  }, [calc.effectiveCap, calc.tflops, simSeats, simEscrow, simMaxTurns, simMaxDur, liveFeeMul]);
 
   const rb = network?.upgradeRunbook ?? null;
   const preFlightCopy =
@@ -344,6 +392,141 @@ export function ProbeTab({
                   <ArrowUpRight size={11} />
                 </a>
               ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Interactive Miner Seat, D-0418 Stake & 100x Gas Economics Simulator */}
+      <section className="panel" aria-label="Miner seat, D-0418 stake and gas simulator">
+        <div className="panel-head">
+          <div>
+            <h2 className="panel-title">Miner Seat, D-0418 Stake &amp; Gas Simulator</h2>
+            <span className="panel-meta mono">
+              Live {liveFeeMul.toFixed(1)}× gas · #4782 stake floor · #4384 per-channel ceiling · #4728 10% unclosed drag
+            </span>
+          </div>
+          <button
+            type="button"
+            className="btn btn-xs btn-subtle"
+            onClick={() => onCopy('sim-env', seatEcon.envSnippet)}
+          >
+            {copiedId === 'sim-env' ? <Check size={12} /> : <Copy size={12} />}
+            <span>{copiedId === 'sim-env' ? 'Copied worker.env' : 'Copy worker.env'}</span>
+          </button>
+        </div>
+
+        <div className="panel-body">
+          <div className="sim-controls-grid">
+            <div className="field">
+              <span className="field-label">Concurrent Seats</span>
+              <div className="chip-row">
+                {[2, 3, 4, 6, 8].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    className={`chip-btn mono ${simSeats === n ? 'chip-btn-active' : ''}`}
+                    onClick={() => setSimSeats(n)}
+                  >
+                    {n}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="field">
+              <span className="field-label">Signed minEscrow (FLOP)</span>
+              <div className="chip-row">
+                {[1.0, 2.0, 2.8, 6.0].map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    className={`chip-btn mono ${simEscrow === v ? 'chip-btn-active' : ''}`}
+                    onClick={() => setSimEscrow(v)}
+                  >
+                    {v.toFixed(1)}F
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="field">
+              <span className="field-label">Max Turns</span>
+              <div className="chip-row">
+                {[15, 20, 32, 48].map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    className={`chip-btn mono ${simMaxTurns === t ? 'chip-btn-active' : ''}`}
+                    onClick={() => setSimMaxTurns(t)}
+                  >
+                    {t}t
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="field">
+              <span className="field-label">Offer Window (blocks)</span>
+              <div className="chip-row">
+                {[3600, 7200, 14400].map((w) => (
+                  <button
+                    key={w}
+                    type="button"
+                    className={`chip-btn mono ${simMaxDur === w ? 'chip-btn-active' : ''}`}
+                    onClick={() => setSimMaxDur(w)}
+                  >
+                    {(w / 1000).toFixed(1)}k
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="calc-results-4">
+            <div className="calc-stat">
+              <span className="metric-label">D-0418 Stake Floor (#4782)</span>
+              <span className="metric-val mono">
+                {seatEcon.d0418RequiredFlop.toLocaleString('en-US')}
+                <span className="metric-unit"> F</span>
+              </span>
+              <span className="metric-sub mono">
+                Slash-safe (+10F): {seatEcon.d0418SafeTargetFlop.toLocaleString('en-US')} F
+              </span>
+            </div>
+
+            <div className="calc-stat">
+              <span className="metric-label">Per-Slot / Channel Cap</span>
+              <span className={`metric-val mono ${seatEcon.ceilingHealthy ? 'val-ok' : 'val-warn'}`}>
+                {(seatEcon.channelCeilingGn / 1e6).toFixed(1)}M
+                <span className="metric-unit"> Gₙ</span>
+              </span>
+              <span className="metric-sub mono">
+                {seatEcon.perSlotCap.toLocaleString('en-US')} Gₙ/s/seat · {seatEcon.ceilingHealthy ? '#4384 safe' : 'tight ceiling'}
+              </span>
+            </div>
+
+            <div className="calc-stat">
+              <span className="metric-label">Full-Turn Gas Cost</span>
+              <span className="metric-val mono">
+                ~{seatEcon.fullJobGas.toFixed(1)}
+                <span className="metric-unit"> FLOP</span>
+              </span>
+              <span className="metric-sub mono">
+                ~{seatEcon.evidencePerTurn}F/turn + ~{seatEcon.settleFee}F settle
+              </span>
+            </div>
+
+            <div className="calc-stat">
+              <span className="metric-label">Est. Net / Job (incl. #4728)</span>
+              <span className={`metric-val mono ${seatEcon.netPerJob >= 0 ? 'val-ok' : 'val-warn'}`}>
+                {seatEcon.netPerJob >= 0 ? '+' : ''}
+                {seatEcon.netPerJob.toFixed(1)}
+                <span className="metric-unit"> F</span>
+              </span>
+              <span className="metric-sub mono">
+                Break-even: {seatEcon.breakEvenTurns} turns at {liveFeeMul.toFixed(0)}×
+              </span>
             </div>
           </div>
         </div>

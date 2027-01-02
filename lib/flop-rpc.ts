@@ -1642,9 +1642,9 @@ export async function fetchUpgradeRunbook(): Promise<UpgradeRunbook> {
       {
         id: 'v01929_recovery_renewal_4762',
         severity: 'IMPORTANT',
-        title: 'Drain stale channels before upgrading to miner-worker v0.1.929 (#4762)',
+        title: 'Drain stale channels before upgrading to miner-worker v0.1.929+ (#4762, #4787, #4784)',
         detail:
-          'Upgrading directly to miner-worker v0.1.929 while stale channels or signer fences remain can trigger hwCalibration.requestRecoveryRenewal and leave visibleOffers=0 for hours behind a 6h retry cooldown (#4762). Clear expired slots and fences first, and verify visibleOffers > 0 immediately after restart.',
+          'Upgrading while stale channels or signer fences remain can trigger hwCalibration.requestRecoveryRenewal and leave visibleOffers=0 behind a 6h retry cooldown (#4762). Also note: concurrent /session/turn requests on the same channel in v0.1.926-v0.1.935 assign duplicate turn numbers and block cooperative close ("incomplete or mismatched pending close TOPLOC metadata", #4787), and large queued activation backlogs can miss close deadlines (#4784). Clear expired slots and fences first, and verify visibleOffers > 0 after restart.',
         ref: '#4762',
       },
       {
@@ -4092,6 +4092,663 @@ export async function diagnoseValidator(rawAddress: string): Promise<ValidatorDi
     };
 
     setBoundedCache(validatorDiagCache, address, report, 150);
+    return report;
+  });
+}
+
+// ============================================================================
+// v4.0.0 Fleet Intelligence: GPU Market Economics, D-0418 Stake Radar, Fleet Watchtower
+// ============================================================================
+
+export interface GpuTierEconomics {
+  id: 'entry' | 'mid' | 'workstation' | 'highend' | 'datacenter';
+  label: string;
+  examples: string;
+  capMinGnPerSec: number;
+  capMaxGnPerSec: number | null;
+  totalMiners: number;
+  readyMiners: number;
+  earningMiners: number;
+  medianCapGflops: number;
+  minD0418StakeFlop: number;
+  medianPeriodGn: number;
+  p75PeriodGn: number;
+  p90PeriodGn: number;
+  medianEstPayoutFlop: number;
+  p90EstPayoutFlop: number;
+  medianMinEscrowFlop: number | null;
+  topDecileMedianEscrowFlop: number | null;
+  medianMaxTurns: number | null;
+  medianMaxDurationBlocks: number | null;
+  medianLatencyMs: number | null;
+  dominantModel: string | null;
+  dominantModelPct: number | null;
+}
+
+export interface ModelMarketEconomics {
+  model: string;
+  totalMiners: number;
+  readyMiners: number;
+  earningMiners: number;
+  shareOfFleetPct: number;
+  medianCapGflops: number;
+  medianPeriodGn: number;
+  p90PeriodGn: number;
+  medianEstPayoutFlop: number;
+  p90EstPayoutFlop: number;
+  medianMinEscrowFlop: number | null;
+  topDecileMedianEscrowFlop: number | null;
+  medianLatencyMs: number | null;
+}
+
+export interface GpuMarketEconomicsReport {
+  checkedAt: string;
+  headBlock: number;
+  specVersion: number;
+  feeMultiplier: number;
+  periodIndex: number | null;
+  periodPoolFlop: number | null;
+  totalPeriodGn: number | null;
+  estHoursRemaining: number | null;
+  totalDirectoryMiners: number;
+  totalReadyMiners: number;
+  totalEarningDirectoryMiners: number;
+  tiers: GpuTierEconomics[];
+  models: ModelMarketEconomics[];
+}
+
+export interface StakeRadarEntry {
+  address: string;
+  model: string | null;
+  capGflopsPerSec: number;
+  selfStakeFlop: number;
+  sponsoredStakeFlop: number;
+  effectiveStakeFlop: number;
+  requiredStakeFlop: number;
+  marginFlop: number;
+  recommendedTopUpFlop: number;
+  topUpExtrinsicHint: string;
+  periodGn: number;
+  periodRank: number | null;
+  estPayoutFlop: number;
+  inspectUrl: string;
+}
+
+export interface StakeRadarReport {
+  checkedAt: string;
+  headBlock: number;
+  specVersion: number;
+  formula: string;
+  scannedMiners: number;
+  registeredMiners: number;
+  underBondedCount: number;
+  zeroMarginCount: number;
+  razorThinCount: number;
+  atRiskPct: number;
+  underBondedMiners: StakeRadarEntry[];
+  zeroMarginSample: StakeRadarEntry[];
+}
+
+export interface FleetMinerSnapshot {
+  address: string;
+  verdict: 'HEALTHY' | 'DEGRADED' | 'CRITICAL' | 'ERROR';
+  error?: string;
+  model: string | null;
+  capGflopsPerSec: number;
+  leaseDaysRemaining: number | null;
+  freeBalanceFlop: number;
+  stakeMarginFlop: number | null;
+  underBonded: boolean;
+  thinStakeMargin: boolean;
+  periodGn: number;
+  periodRank: number | null;
+  estPayoutFlop: number;
+  realizedGnPerHour: number | null;
+  failedSettles: number;
+  totalSettles: number;
+  slotChurnPct: number | null;
+  activeLiveSlots: number;
+  expiredZombies: number;
+  peerPercentile: number | null;
+  topPriorityAction: PriorityAction | null;
+}
+
+export interface FleetAuditReport {
+  checkedAt: string;
+  headBlock: number | null;
+  specVersion: number | null;
+  feeMultiplier: number | null;
+  totalMiners: number;
+  healthyCount: number;
+  degradedCount: number;
+  criticalCount: number;
+  errorCount: number;
+  underBondedCount: number;
+  totalCapGnPerSec: number;
+  totalPeriodGn: number;
+  totalEstPayoutFlop: number;
+  totalFreeBalanceFlop: number;
+  totalRealizedGnPerHour: number;
+  totalExpiredZombies: number;
+  totalFailedSettles: number;
+  shareableUrl: string;
+  miners: FleetMinerSnapshot[];
+}
+
+let gpuMarketCache: { fetchedAt: number; data: GpuMarketEconomicsReport } | null = null;
+const GPU_MARKET_TTL_MS = 180_000;
+
+let stakeRadarCache: { fetchedAt: number; data: StakeRadarReport } | null = null;
+const STAKE_RADAR_TTL_MS = 300_000;
+
+const fleetAuditCache = new Map<string, { fetchedAt: number; data: FleetAuditReport }>();
+const FLEET_CACHE_TTL_MS = 30_000;
+
+const GPU_TIERS: Array<{
+  id: GpuTierEconomics['id'];
+  label: string;
+  examples: string;
+  min: number;
+  max: number | null;
+}> = [
+  { id: 'entry', label: 'Entry / Sub-16GB', examples: '1660S, 3060, 4060, T4', min: 1, max: 30_000 },
+  { id: 'mid', label: 'Mid / 24GB', examples: '3090, L4, A5000', min: 30_000, max: 95_000 },
+  { id: 'workstation', label: 'Workstation / 48GB', examples: 'RTX A6000, 4090, L40S', min: 95_000, max: 180_000 },
+  { id: 'highend', label: 'High-End / 80-96GB', examples: 'RTX 5090, PRO 6000, A100', min: 180_000, max: 400_000 },
+  { id: 'datacenter', label: 'Datacenter / Multi-GPU', examples: 'H100, H200, B200, 2-8x', min: 400_000, max: null },
+];
+
+export async function fetchGpuMarketEconomics(): Promise<GpuMarketEconomicsReport> {
+  if (gpuMarketCache && Date.now() - gpuMarketCache.fetchedAt < GPU_MARKET_TTL_MS) {
+    return gpuMarketCache.data;
+  }
+  return singleflight('gpuMarketEconomics', async () => {
+    if (gpuMarketCache && Date.now() - gpuMarketCache.fetchedAt < GPU_MARKET_TTL_MS) {
+      return gpuMarketCache.data;
+    }
+    const [conn, dirSnap] = await Promise.all([
+      connectApi(10_000),
+      fetchFlopmeshDirectory(),
+    ]);
+    const api = conn.api;
+    const [hdr, fmRaw] = await withRpcTimeout(
+      Promise.all([
+        api.rpc.chain.getHeader(),
+        api.query.transactionPayment.nextFeeMultiplier(),
+      ]),
+      7_000,
+      'gpuMarket header'
+    );
+    const headBlock = hdr.number.toNumber();
+    const specVersion = api.runtimeVersion.specVersion.toNumber();
+    const feeMultiplier = Number((Number(BigInt(fmRaw.toString())) / 1e18).toFixed(2));
+    const brCtx = await withTimeout(fetchBlockRewardsContext(api, headBlock), 8_000, null);
+    const brSum = brCtx?.summary ?? null;
+    const rankMap = periodCache?.rankByMiner ?? new Map<string, { rank: number; gn: number }>();
+    const totalPoolGn = Math.max(1, brSum?.totalPeriodGn ?? periodCache?.totalPeriodGn ?? 1);
+    const poolFlop = brSum?.periodPoolFlop ?? 0;
+
+    const estFlop = (gn: number) =>
+      poolFlop > 0 && gn > 0 ? Number(((gn / totalPoolGn) * poolFlop).toFixed(2)) : 0;
+
+    const enriched = dirSnap.rows.map((r) => {
+      const pInfo = rankMap.get(r.miner);
+      return {
+        row: r,
+        periodGn: pInfo?.gn ?? 0,
+      };
+    });
+
+    const summarizeGroup = (items: typeof enriched) => {
+      const readyMiners = items.filter((x) => x.row.ready && !x.row.gasPaused).length;
+      const earning = items.filter((x) => x.periodGn > 0);
+      const earningGns = earning.map((x) => x.periodGn).sort((a, b) => a - b);
+      const caps = items
+        .map((x) => x.row.capGflops)
+        .filter((v) => v > 0)
+        .sort((a, b) => a - b);
+      const escrows = items
+        .map((x) => x.row.minEscrowFlop)
+        .filter((v): v is number => v !== null && v > 0)
+        .sort((a, b) => a - b);
+      const p90Threshold = earningGns.length > 0 ? numericPercentile(earningGns, 0.9) : 0;
+      const topDecileEscrows = earning
+        .filter((x) => x.periodGn >= p90Threshold && x.row.minEscrowFlop !== null && x.row.minEscrowFlop > 0)
+        .map((x) => x.row.minEscrowFlop as number)
+        .sort((a, b) => a - b);
+      const turns = items
+        .map((x) => x.row.maxTurns)
+        .filter((v): v is number => v !== null && v > 0)
+        .sort((a, b) => a - b);
+      const durs = items
+        .map((x) => (x.row.maxDurationSeconds ? Math.round(x.row.maxDurationSeconds) : null))
+        .filter((v): v is number => v !== null && v > 0)
+        .sort((a, b) => a - b);
+      const lats = items
+        .map((x) => x.row.latencyMs)
+        .filter((v): v is number => v !== null && v > 0)
+        .sort((a, b) => a - b);
+
+      const modelCounts = new Map<string, { label: string; count: number }>();
+      let withModel = 0;
+      for (const x of items) {
+        if (!x.row.model) continue;
+        const k = normalizeModelKey(x.row.model);
+        if (!k) continue;
+        withModel++;
+        const cur = modelCounts.get(k);
+        if (cur) cur.count++;
+        else modelCounts.set(k, { label: x.row.model.replace(/^Qwen\//i, ''), count: 1 });
+      }
+      let dominantModel: string | null = null;
+      let domCnt = 0;
+      for (const v of modelCounts.values()) {
+        if (v.count > domCnt) {
+          domCnt = v.count;
+          dominantModel = v.label;
+        }
+      }
+      const medianCapGflops = caps.length > 0 ? Math.round(numericPercentile(caps, 0.5)) : 0;
+      const medianPeriodGn = earningGns.length > 0 ? Math.round(numericPercentile(earningGns, 0.5)) : 0;
+      const p75PeriodGn = earningGns.length > 0 ? Math.round(numericPercentile(earningGns, 0.75)) : 0;
+      const p90PeriodGn = earningGns.length > 0 ? Math.round(numericPercentile(earningGns, 0.9)) : 0;
+
+      return {
+        totalMiners: items.length,
+        readyMiners,
+        earningMiners: earning.length,
+        medianCapGflops,
+        minD0418StakeFlop: Math.round(10_000 + 0.025 * medianCapGflops),
+        medianPeriodGn,
+        p75PeriodGn,
+        p90PeriodGn,
+        medianEstPayoutFlop: estFlop(medianPeriodGn),
+        p90EstPayoutFlop: estFlop(p90PeriodGn),
+        medianMinEscrowFlop: escrows.length > 0 ? Number(numericPercentile(escrows, 0.5).toFixed(2)) : null,
+        topDecileMedianEscrowFlop:
+          topDecileEscrows.length > 0 ? Number(numericPercentile(topDecileEscrows, 0.5).toFixed(2)) : null,
+        medianMaxTurns: turns.length > 0 ? Math.round(numericPercentile(turns, 0.5)) : null,
+        medianMaxDurationBlocks: durs.length > 0 ? Math.round(numericPercentile(durs, 0.5)) : null,
+        medianLatencyMs: lats.length > 0 ? Math.round(numericPercentile(lats, 0.5)) : null,
+        dominantModel,
+        dominantModelPct: withModel > 0 && domCnt > 0 ? Math.round((domCnt / withModel) * 100) : null,
+      };
+    };
+
+    const tiers: GpuTierEconomics[] = GPU_TIERS.map((t) => {
+      const members = enriched.filter((x) => {
+        const c = x.row.capGflops;
+        if (c < t.min) return false;
+        if (t.max !== null && c >= t.max) return false;
+        return true;
+      });
+      return {
+        id: t.id,
+        label: t.label,
+        examples: t.examples,
+        capMinGnPerSec: t.min,
+        capMaxGnPerSec: t.max,
+        ...summarizeGroup(members),
+      };
+    });
+
+    const byModel = new Map<string, { label: string; items: typeof enriched }>();
+    for (const x of enriched) {
+      if (!x.row.model) continue;
+      const k = normalizeModelKey(x.row.model);
+      if (!k) continue;
+      const cur = byModel.get(k);
+      if (cur) cur.items.push(x);
+      else byModel.set(k, { label: x.row.model.replace(/^Qwen\//i, ''), items: [x] });
+    }
+    const totalDir = Math.max(1, enriched.length);
+    const models: ModelMarketEconomics[] = Array.from(byModel.values())
+      .filter((g) => g.items.length >= 10)
+      .sort((a, b) => b.items.length - a.items.length)
+      .slice(0, 10)
+      .map((g) => {
+        const s = summarizeGroup(g.items);
+        return {
+          model: g.label,
+          totalMiners: s.totalMiners,
+          readyMiners: s.readyMiners,
+          earningMiners: s.earningMiners,
+          shareOfFleetPct: Number(((s.totalMiners / totalDir) * 100).toFixed(1)),
+          medianCapGflops: s.medianCapGflops,
+          medianPeriodGn: s.medianPeriodGn,
+          p90PeriodGn: s.p90PeriodGn,
+          medianEstPayoutFlop: s.medianEstPayoutFlop,
+          p90EstPayoutFlop: s.p90EstPayoutFlop,
+          medianMinEscrowFlop: s.medianMinEscrowFlop,
+          topDecileMedianEscrowFlop: s.topDecileMedianEscrowFlop,
+          medianLatencyMs: s.medianLatencyMs,
+        };
+      });
+
+    const report: GpuMarketEconomicsReport = {
+      checkedAt: new Date().toISOString(),
+      headBlock,
+      specVersion,
+      feeMultiplier,
+      periodIndex: brSum?.periodIndex ?? null,
+      periodPoolFlop: brSum?.periodPoolFlop ?? null,
+      totalPeriodGn: brSum?.totalPeriodGn ?? null,
+      estHoursRemaining: brSum?.estHoursRemaining ?? null,
+      totalDirectoryMiners: enriched.length,
+      totalReadyMiners: enriched.filter((x) => x.row.ready && !x.row.gasPaused).length,
+      totalEarningDirectoryMiners: enriched.filter((x) => x.periodGn > 0).length,
+      tiers,
+      models,
+    };
+    gpuMarketCache = { fetchedAt: Date.now(), data: report };
+    return report;
+  });
+}
+
+export async function fetchStakeRadar(): Promise<StakeRadarReport> {
+  if (stakeRadarCache && Date.now() - stakeRadarCache.fetchedAt < STAKE_RADAR_TTL_MS) {
+    return stakeRadarCache.data;
+  }
+  return singleflight('stakeRadar', async () => {
+    if (stakeRadarCache && Date.now() - stakeRadarCache.fetchedAt < STAKE_RADAR_TTL_MS) {
+      return stakeRadarCache.data;
+    }
+    const [conn, dirSnap] = await Promise.all([
+      connectApi(10_000),
+      fetchFlopmeshDirectory(),
+    ]);
+    const api = conn.api;
+    const hdr = await withRpcTimeout(api.rpc.chain.getHeader(), 6_000, 'stakeRadar header');
+    const headBlock = hdr.number.toNumber();
+    const specVersion = api.runtimeVersion.specVersion.toNumber();
+    const brCtx = await withTimeout(fetchBlockRewardsContext(api, headBlock), 7_000, null);
+    const brSum = brCtx?.summary ?? null;
+    const rankMap = periodCache?.rankByMiner ?? new Map<string, { rank: number; gn: number }>();
+    const totalPoolGn = Math.max(1, brSum?.totalPeriodGn ?? periodCache?.totalPeriodGn ?? 1);
+    const poolFlop = brSum?.periodPoolFlop ?? 0;
+
+    const leaseBlocks = Number(
+      api.consts?.hwCalibration?.calibrationLeaseBlocks?.toString?.() ?? '604800'
+    );
+    const minSelfPlancks = api.consts?.minerStaking?.minMinerSelfStake
+      ? BigInt(api.consts.minerStaking.minMinerSelfStake.toString())
+      : 10_000n * 1_000_000_000_000_000_000n;
+    const stakePerGflop = api.consts?.minerStaking?.capacityStakePerGflop
+      ? BigInt(api.consts.minerStaking.capacityStakePerGflop.toString())
+      : 33_068_783_068n;
+    const revLatency = api.consts?.minerStaking?.revocationLatencyBlocks
+      ? BigInt(api.consts.minerStaking.revocationLatencyBlocks.toString())
+      : 604_800n;
+    const surgePpm = api.consts?.minerStaking?.surgeStakeMultiplierPpm
+      ? BigInt(api.consts.minerStaking.surgeStakeMultiplierPpm.toString())
+      : 1_250_000n;
+
+    // Scan all directory miners with positive cap (2,200+) in fast batched multi() chunks of 350
+    const targets = dirSnap.rows
+      .filter((r) => r.capGflops > 0)
+      .sort((a, b) => (rankMap.get(b.miner)?.gn ?? 0) - (rankMap.get(a.miner)?.gn ?? 0) || b.capGflops - a.capGflops);
+
+    const selfAll: any[] = [];
+    const sponAll: any[] = [];
+    const CHUNK = 350;
+    for (let i = 0; i < targets.length; i += CHUNK) {
+      const addrs = targets.slice(i, i + CHUNK).map((t) => t.miner);
+      const [s1, s2] = await withRpcTimeout(
+        Promise.all([
+          api.query.minerStaking.miners.multi(addrs),
+          api.query.minerStaking.sponsoredStakeByMiner.multi(addrs),
+        ]),
+        8_000,
+        `stakeRadar multi chunk ${i}`
+      );
+      selfAll.push(...s1);
+      sponAll.push(...s2);
+    }
+
+    let registeredMiners = 0;
+    const flaggedCandidates: Array<{
+      entry: FlopmeshDirectoryEntry;
+      selfP: bigint;
+      sponP: bigint;
+    }> = [];
+
+    for (let i = 0; i < targets.length; i++) {
+      const entry = targets[i];
+      const mOpt = selfAll[i];
+      const spVal = sponAll[i];
+      const mJson = mOpt?.isSome ? mOpt.unwrap().toJSON() : null;
+      const selfP = mJson?.selfStake != null ? BigInt(String(mJson.selfStake)) : 0n;
+      const sponP = spVal != null ? BigInt(spVal.toString()) : 0n;
+      if (!mJson && sponP === 0n) continue;
+      registeredMiners++;
+      const req =
+        minSelfPlancks +
+        (BigInt(Math.floor(entry.capGflops)) * stakePerGflop * revLatency * surgePpm) / 1_000_000n;
+      const marginFlop = Number((selfP + sponP - req) / 10n ** 14n) / 10000;
+      if (marginFlop < 2) {
+        flaggedCandidates.push({ entry, selfP, sponP });
+      }
+    }
+
+    // Pass 2: verify exact live on-chain benchmarkBurstCaps for every candidate < 2 FLOP margin -> 0 false positives!
+    const capOpts: any[] = [];
+    for (let i = 0; i < flaggedCandidates.length; i += CHUNK) {
+      const addrs = flaggedCandidates.slice(i, i + CHUNK).map((c) => c.entry.miner);
+      const res = await withRpcTimeout(
+        api.query.hwCalibration.benchmarkBurstCaps.multi(addrs),
+        8_000,
+        `stakeRadar cap verify ${i}`
+      );
+      capOpts.push(...res);
+    }
+
+    const underBondedMiners: StakeRadarEntry[] = [];
+    const zeroMarginAll: StakeRadarEntry[] = [];
+    let razorThinCount = 0;
+
+    for (let i = 0; i < flaggedCandidates.length; i++) {
+      const { entry, selfP, sponP } = flaggedCandidates[i];
+      const capJson = capOpts[i]?.isSome ? capOpts[i].unwrap().toJSON() : null;
+      if (!capJson) continue;
+      const acceptedAt = Number(capJson.acceptedAt ?? 0);
+      if (acceptedAt + leaseBlocks <= headBlock) continue;
+      const liveCap = Number(capJson.capGflopsPerSec ?? 0);
+      if (liveCap <= 0) continue;
+
+      const reqPlancks =
+        minSelfPlancks +
+        (BigInt(Math.floor(liveCap)) * stakePerGflop * revLatency * surgePpm) / 1_000_000n;
+      const effPlancks = selfP + sponP;
+      const marginPlancks = effPlancks - reqPlancks;
+      const marginFlop = Number(marginPlancks / 10n ** 14n) / 10000;
+
+      if (marginFlop >= 2) continue;
+      if (marginPlancks >= 0n && marginFlop >= 0.05) {
+        razorThinCount++;
+        continue;
+      }
+
+      const selfStakeFlop = Number(formatPlancksFlop(selfP).toFixed(4));
+      const sponsoredStakeFlop = Number(formatPlancksFlop(sponP).toFixed(4));
+      const effectiveStakeFlop = Number(formatPlancksFlop(effPlancks).toFixed(4));
+      const requiredStakeFlop = Number(formatPlancksFlop(reqPlancks).toFixed(4));
+      const recommendedTopUpFlop = marginPlancks < 0n ? Math.ceil(Math.abs(marginFlop) + 5) : 5;
+      const pInfo = rankMap.get(entry.miner);
+      const periodGn = pInfo?.gn ?? 0;
+      const item: StakeRadarEntry = {
+        address: entry.miner,
+        model: entry.model,
+        capGflopsPerSec: liveCap,
+        selfStakeFlop,
+        sponsoredStakeFlop,
+        effectiveStakeFlop,
+        requiredStakeFlop,
+        marginFlop: Number(marginFlop.toFixed(4)),
+        recommendedTopUpFlop,
+        topUpExtrinsicHint: `minerStaking.topUpSelfStake(${(BigInt(recommendedTopUpFlop) * 1_000_000_000_000_000_000n).toString()})`,
+        periodGn,
+        periodRank: pInfo?.rank ?? null,
+        estPayoutFlop: poolFlop > 0 && periodGn > 0 ? Number(((periodGn / totalPoolGn) * poolFlop).toFixed(2)) : 0,
+        inspectUrl: `https://flopdoctor.xyz/?miner=${entry.miner}`,
+      };
+
+      if (marginPlancks < 0n) underBondedMiners.push(item);
+      else zeroMarginAll.push(item);
+    }
+
+    underBondedMiners.sort((a, b) => b.periodGn - a.periodGn || a.marginFlop - b.marginFlop);
+    zeroMarginAll.sort((a, b) => b.periodGn - a.periodGn || b.capGflopsPerSec - a.capGflopsPerSec);
+
+    const totalAtRisk = underBondedMiners.length + zeroMarginAll.length + razorThinCount;
+    const atRiskPct =
+      registeredMiners > 0 ? Number(((totalAtRisk / registeredMiners) * 100).toFixed(1)) : 0;
+
+    const report: StakeRadarReport = {
+      checkedAt: new Date().toISOString(),
+      headBlock,
+      specVersion,
+      formula: 'requiredStake = 10,000 FLOP + 0.025 FLOP * capGflopsPerSec (D-0418 / #4782)',
+      scannedMiners: targets.length,
+      registeredMiners,
+      underBondedCount: underBondedMiners.length,
+      zeroMarginCount: zeroMarginAll.length,
+      razorThinCount,
+      atRiskPct,
+      underBondedMiners,
+      zeroMarginSample: zeroMarginAll.slice(0, 15),
+    };
+    stakeRadarCache = { fetchedAt: Date.now(), data: report };
+    return report;
+  });
+}
+
+export async function auditMinerFleet(rawAddresses: string[]): Promise<FleetAuditReport> {
+  const uniqueAddrs: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of rawAddresses) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const valid = validateSs58(trimmed);
+    if (!seen.has(valid)) {
+      seen.add(valid);
+      uniqueAddrs.push(valid);
+    }
+    if (uniqueAddrs.length >= 16) break;
+  }
+  if (uniqueAddrs.length === 0) {
+    throw new Error('At least one valid miner SS58 address is required.');
+  }
+
+  const cacheKey = [...uniqueAddrs].sort().join(',');
+  const cached = fleetAuditCache.get(cacheKey);
+  if (cached && Date.now() - cached.fetchedAt < FLEET_CACHE_TTL_MS) {
+    return cached.data;
+  }
+
+  return singleflight(`fleetAudit:${cacheKey}`, async () => {
+    const cachedAgain = fleetAuditCache.get(cacheKey);
+    if (cachedAgain && Date.now() - cachedAgain.fetchedAt < FLEET_CACHE_TTL_MS) {
+      return cachedAgain.data;
+    }
+
+    const results: FleetMinerSnapshot[] = new Array(uniqueAddrs.length);
+    let headBlock: number | null = null;
+    let specVersion: number | null = null;
+    let feeMultiplier: number | null = null;
+
+    // Bounded concurrency of 4 to stay gentle on RPC
+    const CONCURRENCY = 4;
+    let cursor = 0;
+    await Promise.all(
+      Array.from({ length: Math.min(CONCURRENCY, uniqueAddrs.length) }).map(async () => {
+        while (cursor < uniqueAddrs.length) {
+          const idx = cursor++;
+          const addr = uniqueAddrs[idx];
+          try {
+            const rep = await diagnoseMiner(addr);
+            if (headBlock === null) {
+              headBlock = rep.network.headBlock;
+              specVersion = rep.network.specVersion;
+              feeMultiplier = rep.network.feeMultiplier;
+            }
+            results[idx] = {
+              address: addr,
+              verdict: rep.verdict,
+              model: rep.miner.directoryProfile?.model ?? null,
+              capGflopsPerSec:
+                rep.miner.gpuProbe?.effectiveCapGnPerSec ??
+                rep.miner.calibration.capGflopsPerSec ??
+                0,
+              leaseDaysRemaining: rep.miner.calibration.estDaysRemaining ?? null,
+              freeBalanceFlop: rep.miner.freeBalanceFlop,
+              stakeMarginFlop: rep.miner.capacityStake?.registered
+                ? rep.miner.capacityStake.marginFlop
+                : null,
+              underBonded: Boolean(rep.miner.capacityStake?.underBonded),
+              thinStakeMargin: Boolean(rep.miner.capacityStake?.thinMargin),
+              periodGn: rep.miner.blockRewards?.creditedGn ?? 0,
+              periodRank: rep.miner.blockRewards?.rank ?? null,
+              estPayoutFlop: rep.miner.blockRewards?.estPayoutFlop ?? 0,
+              realizedGnPerHour: rep.miner.recentSettleHealth?.realizedGnPerHour ?? null,
+              failedSettles: rep.miner.recentSettleHealth?.failedSettles ?? 0,
+              totalSettles: rep.miner.recentSettleHealth?.totalSettles ?? 0,
+              slotChurnPct: rep.miner.recentSettleHealth?.slotChurnPct ?? null,
+              activeLiveSlots: rep.miner.reservations.activeLive,
+              expiredZombies: rep.miner.reservations.expiredZombies,
+              peerPercentile: rep.miner.peerBenchmark?.yourPercentileInClass ?? null,
+              topPriorityAction: rep.priorityActions?.[0] ?? null,
+            };
+          } catch (err: unknown) {
+            results[idx] = {
+              address: addr,
+              verdict: 'ERROR',
+              error: err instanceof Error ? err.message : 'Scan failed',
+              model: null,
+              capGflopsPerSec: 0,
+              leaseDaysRemaining: null,
+              freeBalanceFlop: 0,
+              stakeMarginFlop: null,
+              underBonded: false,
+              thinStakeMargin: false,
+              periodGn: 0,
+              periodRank: null,
+              estPayoutFlop: 0,
+              realizedGnPerHour: null,
+              failedSettles: 0,
+              totalSettles: 0,
+              slotChurnPct: null,
+              activeLiveSlots: 0,
+              expiredZombies: 0,
+              peerPercentile: null,
+              topPriorityAction: null,
+            };
+          }
+        }
+      })
+    );
+
+    const report: FleetAuditReport = {
+      checkedAt: new Date().toISOString(),
+      headBlock,
+      specVersion,
+      feeMultiplier,
+      totalMiners: results.length,
+      healthyCount: results.filter((r) => r.verdict === 'HEALTHY').length,
+      degradedCount: results.filter((r) => r.verdict === 'DEGRADED').length,
+      criticalCount: results.filter((r) => r.verdict === 'CRITICAL').length,
+      errorCount: results.filter((r) => r.verdict === 'ERROR').length,
+      underBondedCount: results.filter((r) => r.underBonded).length,
+      totalCapGnPerSec: results.reduce((s, r) => s + r.capGflopsPerSec, 0),
+      totalPeriodGn: results.reduce((s, r) => s + r.periodGn, 0),
+      totalEstPayoutFlop: Number(results.reduce((s, r) => s + r.estPayoutFlop, 0).toFixed(2)),
+      totalFreeBalanceFlop: Number(results.reduce((s, r) => s + r.freeBalanceFlop, 0).toFixed(2)),
+      totalRealizedGnPerHour: results.reduce((s, r) => s + (r.realizedGnPerHour ?? 0), 0),
+      totalExpiredZombies: results.reduce((s, r) => s + r.expiredZombies, 0),
+      totalFailedSettles: results.reduce((s, r) => s + r.failedSettles, 0),
+      shareableUrl: `https://flopdoctor.xyz/?fleet=${uniqueAddrs.join(',')}`,
+      miners: results,
+    };
+    setBoundedCache(fleetAuditCache, cacheKey, report, 80);
     return report;
   });
 }

@@ -168,6 +168,43 @@ export function buildAgentAiPrompt(a: AgentDiagnosticReport): string {
     .join('\n');
 }
 
+export function buildAgentRescueIssueDraft(a: AgentDiagnosticReport): {
+  title: string;
+  body: string;
+  githubUrl: string;
+} {
+  const stuck = a.agent.channels.filter(
+    (c) =>
+      c.isRecoverable &&
+      (c.profitVerdict === 'WAIT_LOWER_GAS' || c.profitVerdict === 'INSUFFICIENT_BALANCE')
+  );
+  const totalEscrow = Number(stuck.reduce((s, c) => s + c.escrowFlop, 0).toFixed(4));
+  const title = `access: permissionless computeChannel.timeout request for ${stuck.length} expired channel(s) (${totalEscrow} FLOP escrow)`;
+  const rows = stuck.map(
+    (c) =>
+      `| \`${c.channelId}\` | \`${c.state}\` | ${c.escrowFlop.toFixed(4)} FLOP | ~${(c.estTotalReclaimFeeFlop ?? c.estFeeFlop ?? a.network.estTimeoutFeeFlop).toFixed(3)} FLOP | \`${c.extrinsicHint ?? `computeChannel.timeout("${c.channelId}")`}\` |`
+  );
+  const body = [
+    `### Agent Permissionless Channel Rescue Request`,
+    ``,
+    `- **Agent SS58:** \`${a.agent.address}\``,
+    `- **Snapshot Block:** #${a.network.headBlock.toLocaleString('en-US')} (Runtime ${a.network.specVersion}, feeMultiplier ${a.network.feeMultiplier}x)`,
+    `- **Free Balance:** ${a.agent.freeBalanceFlop.toFixed(4)} FLOP`,
+    `- **Stuck Recoverable Escrow:** ${totalEscrow} FLOP across ${stuck.length} expired channel(s)`,
+    `- **Reason:** Current timeout fee (~${a.network.estTimeoutFeeFlop} FLOP + tip at ${a.network.feeMultiplier}x gas) exceeds remaining balance or per-channel escrow.`,
+    `- **Live Read-Only Verification:** https://flopdoctor.xyz/?tab=agent&agent=${a.agent.address}`,
+    ``,
+    `### Expired Channels`,
+    `| Channel ID | State | Escrow | Est. Reclaim Fee | Extrinsic |`,
+    `|---|---|---:|---:|---|`,
+    ...rows,
+    ``,
+    `Requesting permissionless \`timeout()\` / \`expireForceOpen()\` (or temporary gas top-up) so locked escrow can be returned to the agent wallet. Generated via FLOP Doctor.`,
+  ].join('\n');
+  const githubUrl = `https://github.com/flop-labs/network/issues/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
+  return { title, body, githubUrl };
+}
+
 export function buildUpgradeAiPrompt(rb: UpgradeRunbook): string {
   return [
     `Help me safely upgrade my FLOP Network Testnet miner to Runtime 1.14.58 (gpu-probe-v1) without losing my calibration cap or account.`,

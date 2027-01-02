@@ -22,9 +22,9 @@ export const metadata: Metadata = {
   alternates: {
     canonical: 'https://flopdoctor.xyz',
   },
-  title: 'FLOP Doctor | FLOP Testnet Oracle, Incidents, Validator Audit, Tips & MCP',
+  title: 'FLOP Doctor | FLOP Testnet Intelligence OS, GPU Economics, Stake Radar & 16-Tool MCP',
   description:
-    'FLOP Doctor (flopdoctor.xyz): 100% read-only FLOP Network Testnet Oracle, Auto-Detected Incidents Feed (/api/v1/incidents), Validator & DA Diagnostics, live finalized-block Tip & Mempool Radar (/api/v1/tips), 5-source SDK 0.20.0 ?lease=1 FLOP_INDEXER_URL meta-aggregator, smart /api/v1/pick router, Remote HTTP + 13-tool stdio MCP server, and miner/agent diagnostics.',
+    'FLOP Doctor (flopdoctor.xyz): 100% read-only FLOP Network Testnet Intelligence OS: Live GPU Tier & Model Economics (/api/v1/market), Fleet-Wide D-0418 Stake Floor Radar (#4782), Multi-Miner Fleet Watchtower (/api/v1/fleet), Same-GPU Peer Benchmarks, Auto-Detected Incidents, Validator & DA Diagnostics, Live Tip & Mempool Radar, 5-source SDK 0.20.0 FLOP_INDEXER_URL, and Remote HTTP + 16-tool stdio MCP.',
   keywords: [
     'FLOP Doctor',
     'flopdoctor.xyz',
@@ -47,15 +47,15 @@ export const metadata: Metadata = {
     type: 'website',
     siteName: 'FLOP Doctor',
     url: 'https://flopdoctor.xyz',
-    title: 'FLOP Doctor v3.8 | FLOP Testnet Oracle, Peer Benchmark, Incidents & 13-Tool MCP',
+    title: 'FLOP Doctor v4.0 | FLOP Testnet Intelligence OS, GPU Market, Stake Radar & 16-Tool MCP',
     description:
-      '100% read-only FLOP Testnet infrastructure at flopdoctor.xyz: 1-call Oracle, Auto-Detected Incidents, Same-GPU Peer Benchmark & D-0418 Stake Margin (#4782), Validator & DA Audit, Live Tips & Mempool Radar, 5-source FLOP_INDEXER_URL, smart /pick router, Remote HTTP + 13-tool stdio MCP & zero-dep CLI.',
+      '100% read-only FLOP Testnet Intelligence OS at flopdoctor.xyz: Live GPU Tier & Model Economics, Fleet-Wide D-0418 Stake Radar (#4782), Multi-Miner Fleet Watchtower, Same-GPU Peer Benchmarks, Auto-Detected Incidents, Validator & DA Audit, Live Tips, 5-source FLOP_INDEXER_URL & Remote HTTP + 16-tool MCP.',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'FLOP Doctor v3.8 | FLOP Testnet Oracle, Peer Benchmark, Incidents & MCP',
+    title: 'FLOP Doctor v4.0 | FLOP Testnet Intelligence OS, GPU Market & 16-Tool MCP',
     description:
-      'FLOP Testnet machine-native Oracle, Auto-Detected Incidents, Same-GPU Peer Benchmark, D-0418 Stake Margin (#4782), Validator & DA Audit, live winning tips (/api/v1/tips), 5-source FLOP_INDEXER_URL, Remote HTTP MCP & Miner Doctor at flopdoctor.xyz.',
+      'FLOP Testnet GPU Tier & Model Economics (/api/v1/market), D-0418 Stake Floor Radar (#4782), Fleet Watchtower (/api/v1/fleet), Same-GPU Peer Benchmarks, Incidents, Live Tips, 5-source FLOP_INDEXER_URL & 16-Tool MCP at flopdoctor.xyz.',
   },
 };
 
@@ -66,7 +66,7 @@ const JSON_LD = {
   alternateName: 'flop-miner-doctor',
   applicationCategory: 'DeveloperApplication',
   operatingSystem: 'Web, Linux, macOS, Windows (Node.js 18+)',
-  softwareVersion: '3.8.0',
+  softwareVersion: '4.0.0',
   license: 'https://opensource.org/licenses/MIT',
   isAccessibleForFree: true,
   url: 'https://flopdoctor.xyz',

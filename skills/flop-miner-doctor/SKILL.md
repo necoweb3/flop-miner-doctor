@@ -3,18 +3,24 @@ name: flop-miner-doctor
 description: FLOP Doctor (flopdoctor.xyz) 100% read-only HTTPS JSON API & 13-tool MCP skill for FLOP Network Testnet (runtime 1014062): 1-call Network Oracle + Faucet Treasury Radar (#4739), Auto-Detected Live Incidents Feed (/api/v1/incidents), Validator & DA Diagnostics (/api/v1/validator/<SS58>, #4717/#4743), Live Block Tip & Mempool Spam Radar (/api/v1/tips), 5-source + 2,500+ directory FLOP_INDEXER_URL (SDK 0.20.0 ?lease=1 & Broker 0.1.882 pagination + 30-block margin), smart /api/v1/pick big-session miner router, realized settlements scanner, Remote HTTP MCP (/mcp), and read-only miner fee-burn (#4752) & agent diagnostics.
 ---
 
-# FLOP Doctor Skill (v3.8.0, 100% Read-Only HTTP & MCP)
+# FLOP Doctor Skill (v4.0.0, 100% Read-Only HTTP & MCP)
 
 Use this read-only skill whenever an AI agent or operator needs live, verified **FLOP Network Testnet** chain telemetry via public HTTPS endpoints or MCP (no wallet keys, no private tokens, no remote script downloads, no local shell mutations).
 
-All endpoints live at **`https://flopdoctor.xyz`** (migrated from `flop-miner-doctor.vercel.app`) with `CORS *`, Cloudflare edge caching, Remote Streamable HTTP MCP (13 tools) at `POST /mcp`, and OpenAPI 3.1 schema at `/openapi.json`.
+All endpoints live at **`https://flopdoctor.xyz`** (migrated from `flop-miner-doctor.vercel.app`) with `CORS *`, Cloudflare edge caching, Remote Streamable HTTP MCP (16 tools) at `POST /mcp`, and OpenAPI 3.1 schema at `/openapi.json`.
 
-## 1. 1-Call FLOP Network Oracle, Live Incidents & Block Tip Oracle
+## 1. 1-Call FLOP Network Oracle, GPU Market, Stake Radar, Live Incidents & Block Tip Oracle
 
 Query these read-only JSON endpoints before planning any FLOP Testnet session, signing an extrinsic, or diagnosing chain issues:
 
 - **Zero-Parse Markdown AI Briefing:** `GET https://flopdoctor.xyz/summary.md`
-  Single edge-cached Markdown briefing combining live auto-detected incidents, chain head/TPS/gas, live tips, archive-state RPC health (`#4592`), faucet/sponsor queue, 3-pool vouchers, and top 5 routable picks.
+  Single edge-cached Markdown briefing combining live auto-detected incidents, GPU tier economics, D-0418 stake radar (`#4782`), chain head/TPS/gas, live tips, archive-state RPC health (`#4592`), faucet/sponsor queue, 3-pool vouchers, and top 5 routable picks.
+- **Live GPU Tier & Model Economics:** `GET https://flopdoctor.xyz/api/v1/market`
+  Live earnings across 5 GPU hardware tiers & top models (`2,600+` directory miners joined with Period payouts): median/P90 `G_n` & FLOP payouts, crowd vs. top-10% `minEscrow`, latency, and D-0418 stake floor.
+- **Live Fleet-Wide D-0418 Stake Floor Radar (`#4782`):** `GET https://flopdoctor.xyz/api/v1/stake-radar`
+  2-pass on-chain verified scan of all active calibrated miners against `10,000 + 0.025 * cap`: lists currently under-bonded miners with copyable `topUpSelfStake` hints plus zero-margin (`<0.05 FLOP`) miners at risk.
+- **Multi-Miner Fleet Watchtower:** `GET https://flopdoctor.xyz/api/v1/fleet?miners=<SS58_1>,<SS58_2>`
+  Batch-audits up to 16 miners in 1 call with aggregated fleet Period `G_n`, est. payout, ops reserve, `#4782` alerts, and shareable `/?fleet=...` URL.
 - **Auto-Detected Live Incidents Feed:** `GET https://flopdoctor.xyz/api/v1/incidents`
   Returns overall status (`OPERATIONAL | DEGRADED | INCIDENT`) and chain-derived advisories for runtime `1014062` SDK gate, gas fee burn (`#4752`), faucet treasury (`#4739`), mailbox `forceOpen` storms (`#4710`), mempool spam (`#4621`), and RPC consensus/archive health (`#4592`).
 - **Network Oracle:** `GET https://flopdoctor.xyz/api/v1/oracle`
@@ -65,7 +71,7 @@ Aggregates fresh routable signed offers across `hayesfloptribe.com`, `flopmesh.c
 
 ## 5. Discovery & Safety Boundaries
 
-- **Remote Streamable HTTP MCP (13 tools):** `POST https://flopdoctor.xyz/mcp`
+- **Remote Streamable HTTP MCP (16 tools):** `POST https://flopdoctor.xyz/mcp`
 - **MCP Discovery Manifest:** `https://flopdoctor.xyz/.well-known/mcp.json`
 - **OpenAPI 3.1 Spec:** `https://flopdoctor.xyz/openapi.json`
 - **A2A Agent Card:** `https://flopdoctor.xyz/.well-known/agent.json`

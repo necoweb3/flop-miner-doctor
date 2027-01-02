@@ -11,6 +11,7 @@ import {
   fetchBlockRewardsContext,
   fetchFaucetStatus,
   fetchLiveBlockCadence,
+  fetchStakeRadar,
   formatPlancksFlop,
   isRateLimitRpcError,
   recommendedTipForMultiplier,
@@ -29,7 +30,7 @@ import {
   sanitizeSs58Miner,
 } from './feed-sanitize';
 
-export const SERVICE_VERSION = '3.8.0';
+export const SERVICE_VERSION = '4.0.0';
 export const FLOP_TESTNET_GENESIS =
   '0x918abd58fb16306b30ef3886514cfaebffecb4de43e82b6f8ec4795c43cfd800';
 export const EPOCH_PRICE_PER_GFLOP_FLOP = 2e-8;
@@ -563,7 +564,7 @@ export interface UnifiedWalletReport {
 export interface NetworkIncidentItem {
   id: string;
   severity: 'CRITICAL' | 'WARNING' | 'ADVISORY' | 'OK';
-  category: 'runtime' | 'gas' | 'faucet' | 'mailbox' | 'mempool' | 'rpc';
+  category: 'runtime' | 'gas' | 'faucet' | 'mailbox' | 'mempool' | 'rpc' | 'staking';
   title: string;
   status: string;
   summary: string;
@@ -2709,11 +2710,12 @@ export async function fetchNetworkIncidents(): Promise<NetworkIncidentsReport> {
       return incidentsCache.data;
     }
 
-    const [oracle, tips, rpc, mailboxProbe] = await Promise.all([
+    const [oracle, tips, rpc, mailboxProbe, stakeRadar] = await Promise.all([
       fetchNetworkOracle(),
       fetchLiveTipOracle(8).catch(() => null),
       fetchRpcHealth().catch(() => null),
       probeOfficialMailboxHealth(),
+      withTimeout(fetchStakeRadar(), 4_500, null),
     ]);
 
     const incidents: NetworkIncidentItem[] = [];
@@ -2988,6 +2990,47 @@ export async function fetchNetworkIncidents(): Promise<NetworkIncidentsReport> {
           summary: `Public RPCs synced within ${rpc.maxHeadSkewBlocks} blk(s); fastest=${rpc.fastestWss}, archive(-40k)=${rpc.fastestArchiveWss}.`,
           impact: 'Healthy real-time and historical state access.',
           action: `Use ${rpc.fastestWss} for live txs and ${rpc.fastestArchiveWss} for historical queries.`,
+          issueRef: null,
+        });
+      }
+    }
+
+    // 7. Fleet-Wide D-0418 Capacity-Bonded Stake Floor Radar (#4782)
+    if (stakeRadar && stakeRadar.registeredMiners > 0) {
+      if (stakeRadar.underBondedCount > 0) {
+        incidents.push({
+          id: 'd0418_stake_radar',
+          severity: 'WARNING',
+          category: 'staking',
+          title: `D-0418 Stake Floor: ${stakeRadar.underBondedCount} Under-Bonded · ${stakeRadar.zeroMarginCount} Zero-Margin Miners`,
+          status: 'UNDER_BONDED_DETECTED',
+          summary: `Scanned ${stakeRadar.scannedMiners.toLocaleString('en-US')} active miners: ${stakeRadar.underBondedCount} currently below D-0418 floor (all settlements refused with MinerUnderCapacityBonded) and ${stakeRadar.zeroMarginCount} sitting at <0.05 FLOP margin (${stakeRadar.atRiskPct}% at risk, #4782).`,
+          impact: 'Under-bonded miners have every settlement refused while burning 2.8-5 FLOP gas per attempt; zero-margin miners halt on a single <0.03 FLOP micro-slash.',
+          action: 'Check GET /api/v1/stake-radar or inspect your miner at flopdoctor.xyz and add a >=5-10 FLOP cushion via minerStaking.topUpSelfStake.',
+          issueRef: '#4782',
+        });
+      } else if (stakeRadar.zeroMarginCount >= 20) {
+        incidents.push({
+          id: 'd0418_stake_radar',
+          severity: 'ADVISORY',
+          category: 'staking',
+          title: `D-0418 Stake Floor: 0 Under-Bonded · ${stakeRadar.zeroMarginCount} Zero-Margin Miners`,
+          status: 'ZERO_MARGIN_RISK',
+          summary: `0 active miners currently under-bonded, but ${stakeRadar.zeroMarginCount} of ${stakeRadar.registeredMiners.toLocaleString('en-US')} registered miners (${stakeRadar.atRiskPct}%) have <0.05 FLOP cushion above the D-0418 floor (#4782).`,
+          impact: 'Any tiny slash (<0.03 FLOP) will immediately halt settlements for zero-margin miners.',
+          action: 'Audit your miner stake margin via /api/diagnose or /api/v1/stake-radar and top up >=5 FLOP buffer.',
+          issueRef: '#4782',
+        });
+      } else {
+        incidents.push({
+          id: 'd0418_stake_radar',
+          severity: 'OK',
+          category: 'staking',
+          title: `D-0418 Capacity Stake Floor Healthy (${stakeRadar.registeredMiners.toLocaleString('en-US')} Scanned)`,
+          status: 'HEALTHY',
+          summary: `0 active miners currently under-bonded (${stakeRadar.zeroMarginCount} zero-margin).`,
+          impact: 'Normal settlement eligibility across monitored miners.',
+          action: 'Maintain >=5 FLOP cushion above 10,000 + 0.025 * cap.',
           issueRef: null,
         });
       }

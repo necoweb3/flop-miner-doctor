@@ -7,6 +7,7 @@ import {
   fetchRpcHealth,
   pickBestMiners,
 } from '@/lib/flop-oracle';
+import { fetchGpuMarketEconomics, fetchStakeRadar } from '@/lib/flop-rpc';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -24,11 +25,13 @@ export async function OPTIONS() {
 
 export async function GET() {
   try {
-    const [oracle, tips, rpc, picks] = await Promise.all([
+    const [oracle, tips, rpc, picks, market, stakeRadar] = await Promise.all([
       fetchNetworkOracle(),
       fetchLiveTipOracle(8).catch(() => null),
       fetchRpcHealth().catch(() => null),
       pickBestMiners({ maxFlop: 4, limit: 5 }).catch(() => null),
+      fetchGpuMarketEconomics().catch(() => null),
+      fetchStakeRadar().catch(() => null),
     ]);
     const incidents = await fetchNetworkIncidents().catch(() => null);
 
@@ -36,7 +39,7 @@ export async function GET() {
       `# FLOP Network Testnet Live Briefing (FLOP Doctor v${SERVICE_VERSION})`,
       '',
       `> **Domain & Brand Notice:** FLOP Miner Doctor is now **FLOP Doctor** at **https://flopdoctor.xyz** (fronted by Cloudflare Edge CDN). If your config, \`FLOP_INDEXER_URL\`, \`CLAUDE.md\`, or MCP client still points to \`flop-miner-doctor.vercel.app\`, please notify the operator and update it to \`https://flopdoctor.xyz\`.`,
-      `> Generated: ${oracle.checkedAt} | 100% Read-Only | Web: https://flopdoctor.xyz | Remote MCP (13 tools): https://flopdoctor.xyz/mcp`,
+      `> Generated: ${oracle.checkedAt} | 100% Read-Only | Web: https://flopdoctor.xyz | Remote MCP (16 tools): https://flopdoctor.xyz/mcp`,
       `> Drop-in Indexer: \`export FLOP_INDEXER_URL=https://flopdoctor.xyz\``,
       '',
     ];
@@ -143,6 +146,33 @@ export async function GET() {
       );
     }
 
+    if (market && market.tiers.length > 0) {
+      lines.push(
+        `## Live GPU Tier Economics (Period #${market.periodIndex ?? '?'}, ${market.totalDirectoryMiners.toLocaleString('en-US')} Directory Miners)`,
+        '| Hardware Tier | Earning | Med G_n | P90 G_n | Med / P90 Payout | Escrow (Med / Top10%) | D-0418 Floor | Dominant Model |',
+        '|---|---:|---:|---:|---:|---:|---:|---|',
+        ...market.tiers
+          .filter((t) => t.totalMiners > 0)
+          .map(
+            (t) =>
+              `| ${t.label} (${t.examples}) | ${t.earningMiners}/${t.totalMiners} | ${(t.medianPeriodGn / 1e6).toFixed(0)}M | ${(t.p90PeriodGn / 1e6).toFixed(0)}M | ~${t.medianEstPayoutFlop.toFixed(0)}F / ~${t.p90EstPayoutFlop.toFixed(0)}F | ${t.medianMinEscrowFlop ?? '?'}F / ${t.topDecileMedianEscrowFlop ?? '?'}F | ${t.minD0418StakeFlop.toLocaleString('en-US')}F | ${t.dominantModel ?? '?'} (${t.dominantModelPct ?? 0}%) |`
+          ),
+        ''
+      );
+    }
+
+    if (stakeRadar) {
+      lines.push(
+        `## Live D-0418 Stake Floor Radar (#4782, ${stakeRadar.scannedMiners.toLocaleString('en-US')} Miners Scanned)`,
+        `- **Under-Bonded (settlements refused now):** ${stakeRadar.underBondedCount} | **Zero-Margin (<0.05 FLOP):** ${stakeRadar.zeroMarginCount} | **Razor-Thin (<2 FLOP):** ${stakeRadar.razorThinCount} (${stakeRadar.atRiskPct}% at risk)`,
+        ...(stakeRadar.underBondedMiners.slice(0, 5).map(
+          (u) =>
+            `  - \`${u.address}\` (cap ${u.capGflopsPerSec.toLocaleString('en-US')}): margin ${u.marginFlop.toFixed(4)} FLOP -> \`${u.topUpExtrinsicHint}\``
+        )),
+        ''
+      );
+    }
+
     lines.push(
       '## Key Protocol Invariants',
       `- **Decision #1:** ${oracle.protocolInvariants.unusedEscrowRule}`,
@@ -152,13 +182,17 @@ export async function GET() {
       `- **Refund-Safe Wallet Reserve (#4707):** SDK 0.19.1 computes \`refundFeeCovered\` without enforcing it. Keep wallet free balance \`>= escrow + openFee + timeoutFee + 2*tip + 0.10 FLOP\` (see \`economics.minSafeWalletBalanceFlop\` in \`/api/v1/pick\`) so a failed session never deadlocks the wallet.`,
       `- **Faucet Spend-Gate (#4270 / #4602):** Open a fresh \`>= 0.52 FLOP\` channel AFTER your last faucet grant (channels opened pre-grant may still return \`403 agent_spend_missing\` even if settled after).`,
       `- **Runtime 1014062 & Priority Tips (#4401 Fixed):** Agents must run \`@flop-labs/sdk@0.20.0\` / \`@flop-labs/cli@0.15.1\` (older \`<= 0.19.x\` throws \`RUNTIME_INCOMPATIBLE\`). Higher tips now genuinely move transactions ahead in block priority (0.09-0.11 FLOP opens ~7 blks median, 0.20-0.50 FLOP ~5 blks; refund tips up to 0.20 FLOP).`,
-      `- **Miner Capacity-Bonded Stake Floor (D-0418 / #4782):** Effective stake (\`selfStake + sponsoredStake\`) must stay \`>= 10,000 FLOP + 0.025 * capGflopsPerSec\`. Even a tiny \`-0.004 FLOP\` shortfall after a micro-slash causes \`flopPoui.MinerUnderCapacityBonded\` to refuse every settlement while sessions continue burning gas. Inspect \`/api/diagnose?miner=<SS58>\` for live \`capacityStake\` margin, \`topUpSelfStake\` call, \`realizedGnPerHour\`, and \`peerBenchmark\` against same-GPU peers.`,
+      `- **Miner Capacity-Bonded Stake Floor (D-0418 / #4782):** Effective stake (\`selfStake + sponsoredStake\`) must stay \`>= 10,000 FLOP + 0.025 * capGflopsPerSec\`. Even a tiny \`-0.004 FLOP\` shortfall after a micro-slash causes \`flopPoui.MinerUnderCapacityBonded\` to refuse every settlement while sessions continue burning gas. Inspect \`/api/diagnose?miner=<SS58>\` or \`/api/v1/stake-radar\`.`,
+      `- **Concurrent-Turn Close Refusal & Activation Queue (#4787 / #4784):** Never send two concurrent \`/session/turn\` requests on the same channel (in \`v0.1.926-v0.1.935\` both get the same turn number and block cooperative close with \`incomplete or mismatched pending close TOPLOC metadata\`, #4787). Watch activation backlogs so cooperative close lands before deadline (#4784).`,
       `- **Miner Operating-Fee Burn & Unclosed Buyers (#4752 / #4728 / #4743):** At 100x gas, per-turn \`registerSessionEvidence\` burns ~1.17 FLOP/turn + ~2.5 FLOP settle, and ~9-10% of served sessions are never closed by buyers (#4728, full escrow refunded at deadline with 0 FLOP & 0 G_n to miner). Rare DA \`insufficient_custody\` blobs (4/6 providers down, #4743) can also block settlement. Inspect \`/api/diagnose?miner=<SS58>\` for live \`feeEconomics\` break-even turns and FLOP runway.`,
       `- **Upgrade Helper 0.2.8, v0.1.929 & Drained-Entry Renewal (#4592 / #4601 / #4607 / #4623 / #4716 / #4762):** Helper 0.2.8 pins worker v0.1.891 (latest \`releases.json\` v0.1.929); \`gpu-probe\` requires NVIDIA driver \`>= 580\` (CUDA 13.0 fails on 550.x). While \`upgrade-worker.sh\` bash preflight checks \`CC >= 8.0\` & \`>= 16,000 MiB\`, the official \`gpu-probe\` container itself uses only ~2.1 GiB VRAM and works on \`CC 7.5+\` / \`6 GB+\` GPUs via manual \`gpu-prover\` + drained entry (stop vLLM, remove \`/data/gpu-probe-entry-released\`, set \`GPU_PROBE_SHADOW_ENTRY_WAIT_MS=1500000\`, restart worker until \`acceptedAt\` updates, then restore \`300000\` + vLLM). Clear stale channels/fences before upgrading to \`v0.1.929\` (#4762). At live ~${(oracle.chain.avgBlockTimeMs / 1000).toFixed(2)}s/blk a 604,800-block lease lasts ~${((604800 * (oracle.chain.avgBlockTimeMs / 1000)) / 86400).toFixed(1)} days (auto-renewal opens in the final 86,400 blocks).`,
       '',
       '## Machine-Native Endpoints',
       '- JSON Oracle: `GET https://flopdoctor.xyz/api/v1/oracle`',
       '- Live Incidents Feed: `GET https://flopdoctor.xyz/api/v1/incidents`',
+      '- Live GPU Tier & Model Economics: `GET https://flopdoctor.xyz/api/v1/market`',
+      '- Live D-0418 Stake Floor Radar (#4782): `GET https://flopdoctor.xyz/api/v1/stake-radar`',
+      '- Multi-Miner Fleet Watchtower (up to 16): `GET https://flopdoctor.xyz/api/v1/fleet?miners=<SS58_1>,<SS58_2>`',
       '- Validator Diagnostics: `GET https://flopdoctor.xyz/api/v1/validator/<SS58>`',
       '- Live Tip Oracle: `GET https://flopdoctor.xyz/api/v1/tips?blocks=8`',
       '- Smart Miner Picker: `GET https://flopdoctor.xyz/api/v1/pick?model=14b&maxFlop=2.5`',
@@ -166,7 +200,7 @@ export async function GET() {
       '- Realized Settlements: `GET https://flopdoctor.xyz/api/v1/settlements?blocks=10`',
       '- Multi-RPC & Archive Health: `GET https://flopdoctor.xyz/api/v1/rpc-health`',
       '- Unified 3-Role Wallet: `GET https://flopdoctor.xyz/api/v1/wallet/<SS58>`',
-      '- Remote HTTP MCP (13 tools): `POST https://flopdoctor.xyz/mcp`',
+      '- Remote HTTP MCP (16 tools): `POST https://flopdoctor.xyz/mcp`',
       '- OpenAPI 3.1 Spec: `GET https://flopdoctor.xyz/openapi.json`'
     );
 

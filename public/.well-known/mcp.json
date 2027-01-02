@@ -3,8 +3,8 @@
   "serverInfo": {
     "name": "flop-miner-doctor",
     "title": "FLOP Doctor | FLOP Testnet Oracle, Incidents, Validator Audit, Tips & Diagnostics",
-    "version": "3.8.0",
-    "description": "FLOP Doctor (flopdoctor.xyz, formerly flop-miner-doctor): Zero-dependency, 100% read-only 13-tool MCP server (Remote Streamable HTTP + stdio), OpenAPI 3.1 REST Oracle (runtime 1014062), Auto-Detected Live Incidents Feed (/api/v1/incidents), Same-GPU Peer Benchmark & D-0418 Stake Margin (#4782), Validator & DA Diagnostics (/api/v1/validator/<SS58>, #4717/#4743), Live Block Tip & Mempool Radar, Faucet Treasury Radar (#4739), Archive-State RPC Probe (#4592), Markdown /summary.md briefing, 5-source SDK 0.20.0 ?lease=1 FLOP_INDEXER_URL meta-aggregator (Broker 0.1.882 compatible), and miner fee-burn (#4752) diagnostic CLI for FLOP Network Testnet."
+    "version": "4.0.0",
+    "description": "FLOP Doctor (flopdoctor.xyz, formerly flop-miner-doctor): Zero-dependency, 100% read-only 16-tool MCP server (Remote Streamable HTTP + stdio), OpenAPI 3.1 REST Intelligence OS (runtime 1014062), Live GPU Tier & Model Economics (/api/v1/market), Fleet-Wide D-0418 Stake Floor Radar (/api/v1/stake-radar, #4782), Multi-Miner Fleet Watchtower (/api/v1/fleet), Auto-Detected Live Incidents Feed, Same-GPU Peer Benchmark, Validator & DA Diagnostics (#4717/#4743), Live Tip & Mempool Radar, 5-source SDK 0.20.0 ?lease=1 FLOP_INDEXER_URL, and zero-dep diagnostic CLI for FLOP Network Testnet."
   },
   "websiteUrl": "https://flopdoctor.xyz",
   "repository": "https://github.com/necoweb3/flop-miner-doctor",
@@ -46,6 +46,9 @@
     "get_healthy_flop_miners",
     "get_flop_upgrade_runbook",
     "diagnose_flop_validator",
-    "get_flop_incidents"
+    "get_flop_incidents",
+    "get_gpu_market_economics",
+    "get_underbonded_miners_radar",
+    "audit_flop_fleet"
   ]
 }

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  ArrowUpRight,
   Braces,
   Check,
   Copy,
@@ -20,6 +21,7 @@ import {
   FLOP_ISSUES_URL,
   SAMPLE_AGENT,
   buildAgentAiPrompt,
+  buildAgentRescueIssueDraft,
   formatCompactGn,
   formatFlop,
   formatVoucherDisplay,
@@ -472,10 +474,47 @@ export function AgentTab({
 
           <section className="panel" aria-label="Agent channels">
             <div className="panel-head">
-              <h2 className="panel-title">Non-Closed Channels ({report.agent.channels.length})</h2>
-              <span className="panel-meta mono">
-                {report.agent.scannedCandidates} scanned · {report.agent.closedRecentCount} closed
-              </span>
+              <div>
+                <h2 className="panel-title">Non-Closed Channels ({report.agent.channels.length})</h2>
+                <span className="panel-meta mono">
+                  {report.agent.scannedCandidates} scanned · {report.agent.closedRecentCount} closed
+                </span>
+              </div>
+              {(() => {
+                const stuckCount = report.agent.channels.filter(
+                  (c) =>
+                    c.isRecoverable &&
+                    (c.profitVerdict === 'WAIT_LOWER_GAS' ||
+                      c.profitVerdict === 'INSUFFICIENT_BALANCE')
+                ).length;
+                if (stuckCount === 0) return null;
+                const draft = buildAgentRescueIssueDraft(report);
+                return (
+                  <div className="btn-group">
+                    <button
+                      type="button"
+                      className="btn btn-xs btn-subtle"
+                      onClick={() => onCopy('agent-rescue-issue', draft.body)}
+                    >
+                      {copiedId === 'agent-rescue-issue' ? <Check size={12} /> : <Copy size={12} />}
+                      <span>
+                        {copiedId === 'agent-rescue-issue'
+                          ? 'Copied Draft'
+                          : 'Copy Rescue Issue'}
+                      </span>
+                    </button>
+                    <a
+                      href={draft.githubUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="btn btn-xs"
+                    >
+                      <span>Open GitHub Rescue</span>
+                      <ArrowUpRight size={12} />
+                    </a>
+                  </div>
+                );
+              })()}
             </div>
 
             {report.agent.channels.length === 0 ? (

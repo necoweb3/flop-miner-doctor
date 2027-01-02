@@ -12,9 +12,9 @@ const OPENAPI_SPEC = {
   openapi: '3.1.0',
   info: {
     title: 'FLOP Doctor | FLOP Testnet Oracle, Incidents, Validator, Live Tip & Mempool Oracle, Smart Router & Diagnostics API',
-    version: '3.8.0',
+    version: '4.0.0',
     description:
-      'Zero-auth, read-only, edge-cached FLOP Network Testnet machine-native infrastructure API (runtime 1014062) for AI agents, trading/farming bots, Testnet brokers, validators, CLI tools, and miner operators. Includes 1-call Network Oracle + Faucet Treasury Radar (#4739), Auto-Detected Live Incidents Feed (/api/v1/incidents), Read-Only Validator & DA Diagnostics (/api/v1/validator/{address}, #4717/#4743), zero-parse Markdown AI Briefing (/summary.md), Live Block Tip & Mempool Spam Radar (/api/v1/tips, #4621, linear priority tips), 5-source SDK 0.20.0 ?lease=1 FLOP_INDEXER_URL meta-aggregator (/api/session-offers with X-Flop-Offer-Lease #4624 + #4641 + Broker pagination + 30-block margin #4566), smart /api/v1/pick miner router with #4603 0-work answered-turn scoring & Decision #1 filters, live realized settlement tape (/api/v1/settlements), multi-RPC consensus & -40k block archive-state health (/api/v1/rpc-health, #4592), unified 3-role 3-pool voucher wallet lookup (/api/v1/wallet/{address}), remote Streamable HTTP MCP (13 tools, /mcp), and deep miner/agent diagnostics (Same-GPU Class Peer Benchmark, auto-discovered /session/offer probe, D-0418 capacity-bonded stake margin #4782, realized G_n/hr & slot churn, ranked P0-P2 priorityActions, #4752/#4728 fee-burn runway, real block-time lease/renewal ETA #4623, NVIDIA 580+ pre-check #4607, tip-inclusive agent rescue #4452).',
+      'Zero-auth, read-only, edge-cached FLOP Network Testnet Intelligence OS API (runtime 1014062) for AI agents, trading/farming bots, Testnet brokers, multi-GPU fleet operators, validators, CLI tools, and miner operators. Includes Live GPU Tier & Model Economics (/api/v1/market), Fleet-Wide D-0418 Stake Floor Radar (/api/v1/stake-radar, #4782), Multi-Miner Fleet Watchtower (/api/v1/fleet), 1-call Network Oracle + Faucet Treasury Radar (#4739), Auto-Detected Live Incidents Feed (/api/v1/incidents), Read-Only Validator & DA Diagnostics (/api/v1/validator/{address}, #4717/#4743), zero-parse Markdown AI Briefing (/summary.md), Live Block Tip & Mempool Spam Radar (/api/v1/tips), 5-source SDK 0.20.0 ?lease=1 FLOP_INDEXER_URL meta-aggregator, smart /api/v1/pick router, live realized settlements, multi-RPC archive health (#4592), unified 3-role wallet lookup, Remote Streamable HTTP MCP (16 tools, /mcp), and deep miner/agent diagnostics (Same-GPU Peer Benchmark, auto-probed /session/offer, ranked P0-P2 priorityActions).',
     license: { name: 'MIT', url: 'https://github.com/necoweb3/flop-miner-doctor/blob/main/LICENSE' },
     contact: { name: 'necoweb3', url: 'https://github.com/necoweb3/flop-miner-doctor' },
   },
@@ -32,6 +32,30 @@ const OPENAPI_SPEC = {
         operationId: 'getNetworkOracle',
         summary: '1-call FLOP Testnet Network Oracle (gas, live tip telemetry, faucet/sponsor queue, 3-pool voucher supplies, Period pool, fastest RPC, protocol invariants)',
         responses: { '200': { description: 'Live FLOP Testnet oracle snapshot (20s cache).' } },
+      },
+    },
+    '/api/v1/market': {
+      get: {
+        operationId: 'getGpuMarketEconomics',
+        summary: 'Live GPU Tier & Model Economics across 2,600+ active miners joined with Period MinerBlockReward payouts: median & P90 G_n, est. FLOP payout, crowd vs. top-10% minEscrow, latency & D-0418 stake floor',
+        responses: { '200': { description: 'Live GPU tier and model economics snapshot (180s edge cache).' } },
+      },
+    },
+    '/api/v1/stake-radar': {
+      get: {
+        operationId: 'getUnderbondedMinersRadar',
+        summary: 'Fleet-wide D-0418 capacity-bonded stake floor radar (#4782): 2-pass on-chain verified under-bonded and zero-margin (<0.05 FLOP) active miners with exact topUpSelfStake hints',
+        responses: { '200': { description: 'Live D-0418 stake floor radar report (300s edge cache).' } },
+      },
+    },
+    '/api/v1/fleet': {
+      get: {
+        operationId: 'auditMinerFleet',
+        summary: 'Batch-audit up to 16 FLOP Testnet miners in 1 call: aggregated Period G_n, est. payout, ops reserve, D-0418 under-bonded alerts, shareable ?fleet= URL & per-miner snapshots',
+        parameters: [
+          { name: 'miners', in: 'query', required: true, schema: { type: 'string' }, description: 'Comma-separated list of 1-16 FLOP Testnet miner SS58 addresses.' },
+        ],
+        responses: { '200': { description: 'FleetAuditReport.' }, '400': { description: 'Invalid or missing miner SS58 addresses.' } },
       },
     },
     '/api/v1/incidents': {
@@ -130,7 +154,7 @@ const OPENAPI_SPEC = {
     '/mcp': {
       post: {
         operationId: 'streamableHttpMcp',
-        summary: 'Zero-install Streamable HTTP MCP JSON-RPC 2.0 endpoint exposing all 13 read-only FLOP Testnet tools (initialize, ping, tools/list, tools/call)',
+        summary: 'Zero-install Streamable HTTP MCP JSON-RPC 2.0 endpoint exposing all 16 read-only FLOP Testnet tools (initialize, ping, tools/list, tools/call)',
         responses: { '200': { description: 'JSON-RPC 2.0 MCP response.' } },
       },
     },

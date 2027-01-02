@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowUpRight, ChevronDown, ChevronUp, ShieldCheck } from 'lucide-react';
 import type {
   AgentDiagnosticReport,
+  FleetAuditReport,
   MinerDiagnosticReport,
   ValidatorDiagnosticReport,
 } from '@/lib/flop-rpc';
@@ -32,6 +33,7 @@ export function DiagnosticConsole() {
   const initialChannels = searchParams.get('channels') ?? '';
   const initialValidator =
     searchParams.get('validator') ?? (initialTabParam === 'validator' ? sharedAddr : '');
+  const initialFleet = searchParams.get('fleet') ?? '';
 
   const resolvedInitialTab: ActiveTab =
     initialTabParam === 'agent' || (!initialTabParam && initialAgent)
@@ -69,9 +71,9 @@ export function DiagnosticConsole() {
   const [compareError, setCompareError] = useState<string | null>(null);
   const [compareReport, setCompareReport] = useState<MinerDiagnosticReport | null>(null);
 
-  // Saved Fleet "Scan All" state
+  // Multi-Miner Fleet Watchtower state (/api/v1/fleet + ?fleet=...)
   const [fleetLoading, setFleetLoading] = useState(false);
-  const [fleetReports, setFleetReports] = useState<MinerDiagnosticReport[]>([]);
+  const [fleetAudit, setFleetAudit] = useState<FleetAuditReport | null>(null);
   const [fleetError, setFleetError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -195,44 +197,37 @@ export function DiagnosticConsole() {
     [watchlist]
   );
 
-  const runFleetScan = useCallback(async () => {
-    const targets = watchlist.savedMiners.slice(0, 8);
-    if (targets.length === 0) return;
-    setFleetLoading(true);
-    setFleetError(null);
-    try {
-      const settled = await Promise.allSettled(
-        targets.map(async (item) => {
-          const qs = new URLSearchParams({ miner: item.address });
-          if (item.endpoint) qs.set('endpoint', item.endpoint);
-          const res = await fetch(`/api/diagnose?${qs.toString()}`);
-          const data = await res.json();
-          if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
-          return data as MinerDiagnosticReport;
-        })
-      );
-      const okReports: MinerDiagnosticReport[] = [];
-      let failed = 0;
-      for (const r of settled) {
-        if (r.status === 'fulfilled') {
-          okReports.push(r.value);
-          watchlist.recordMinerScan(r.value.miner.address, r.value.verdict);
-        } else {
-          failed += 1;
+  const runFleetAuditAddresses = useCallback(
+    async (addrs: string[]) => {
+      const clean = addrs.map((a) => a.trim()).filter(Boolean).slice(0, 16);
+      if (clean.length === 0) return;
+      setFleetLoading(true);
+      setFleetError(null);
+      try {
+        const res = await fetch(`/api/v1/fleet?miners=${encodeURIComponent(clean.join(','))}`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data?.error || `Fleet audit failed (HTTP ${res.status}).`);
+        const typed = data as FleetAuditReport;
+        setFleetAudit(typed);
+        for (const m of typed.miners) {
+          if (m.verdict !== 'ERROR') watchlist.recordMinerScan(m.address, m.verdict);
         }
+      } catch (err: unknown) {
+        setFleetError(err instanceof Error ? err.message : 'Fleet audit failed.');
+      } finally {
+        setFleetLoading(false);
       }
-      setFleetReports(okReports);
-      if (failed > 0 && okReports.length === 0) {
-        setFleetError('All saved miner scans failed. Please try again.');
-      } else if (failed > 0) {
-        setFleetError(`${okReports.length} scanned, ${failed} failed to respond.`);
-      }
-    } catch (err: unknown) {
-      setFleetError(err instanceof Error ? err.message : 'Fleet scan failed.');
-    } finally {
-      setFleetLoading(false);
-    }
-  }, [watchlist]);
+    },
+    [watchlist]
+  );
+
+  const runFleetScan = useCallback(async () => {
+    const targets =
+      fleetAudit && fleetAudit.miners.length > 0 && watchlist.savedMiners.length < 2
+        ? fleetAudit.miners.map((m) => m.address)
+        : watchlist.savedMiners.slice(0, 16).map((m) => m.address);
+    await runFleetAuditAddresses(targets);
+  }, [fleetAudit, watchlist.savedMiners, runFleetAuditAddresses]);
 
   const runAgentScan = useCallback(
     async (addr: string, chs: string, pushUrl = true) => {
@@ -319,6 +314,8 @@ export function DiagnosticConsole() {
       runValidatorScan(initialValidator, false);
     } else if (resolvedInitialTab === 'miner' && initialMiner.trim()) {
       runScan(initialMiner, initialEndpoint, false);
+    } else if (resolvedInitialTab === 'miner' && initialFleet.trim()) {
+      runFleetAuditAddresses(initialFleet.split(/[\s,;]+/));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -344,7 +341,7 @@ export function DiagnosticConsole() {
                 <LogoMark />
               </span>
               <span className="brand-name">FLOP Doctor</span>
-              <span className="brand-tag mono">v3.8</span>
+              <span className="brand-tag mono">v4.0</span>
             </a>
 
             <div className="header-meta">
@@ -525,11 +522,11 @@ export function DiagnosticConsole() {
             }
             onRemoveSaved={watchlist.removeMiner}
             fleetLoading={fleetLoading}
-            fleetReports={fleetReports}
+            fleetAudit={fleetAudit}
             fleetError={fleetError}
             onFleetScan={runFleetScan}
             onClearFleet={() => {
-              setFleetReports([]);
+              setFleetAudit(null);
               setFleetError(null);
             }}
             compareOpen={compareOpen}
@@ -614,7 +611,7 @@ export function DiagnosticConsole() {
 
         <footer className="footer">
           <div className="footer-left">
-            <span className="mono">FLOP Doctor v3.8.0</span>
+            <span className="mono">FLOP Doctor v4.0.0</span>
             <span className="sep">·</span>
             <a href="https://flopdoctor.xyz" className="mono">
               flopdoctor.xyz
@@ -629,6 +626,12 @@ export function DiagnosticConsole() {
           <div className="footer-links mono">
             <a href="/summary.md" target="_blank" rel="noreferrer">
               /summary.md
+            </a>
+            <a href="/api/v1/market" target="_blank" rel="noreferrer">
+              /v1/market
+            </a>
+            <a href="/api/v1/stake-radar" target="_blank" rel="noreferrer">
+              /v1/stake-radar
             </a>
             <a href="/api/v1/incidents" target="_blank" rel="noreferrer">
               /v1/incidents

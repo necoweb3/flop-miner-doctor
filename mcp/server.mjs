@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 /**
- * FLOP Doctor MCP Server (v3.8.0, formerly flop-miner-doctor) - Zero-dependency stdio Model Context Protocol server.
+ * FLOP Doctor MCP Server (v4.0.0, formerly flop-miner-doctor) - Zero-dependency stdio Model Context Protocol server.
  *
- * Exposes 13 read-only FLOP Network Testnet Oracle, Live Incidents, Validator & DA,
- * Live Tip Oracle, Smart Router, Realized Settlements, RPC Consensus, Unified 3-Role Wallet,
- * and Miner/Agent Diagnostics tools:
+ * Exposes 16 read-only FLOP Network Testnet Intelligence, Oracle, GPU Market Economics,
+ * D-0418 Stake Radar, Fleet Watchtower, Live Incidents, Validator & DA, Live Tip Oracle,
+ * Smart Router, Realized Settlements, RPC Consensus, Unified 3-Role Wallet, and Miner/Agent Diagnostics tools:
  *   - get_network_oracle
  *   - get_flop_incidents
+ *   - get_gpu_market_economics
+ *   - get_underbonded_miners_radar
+ *   - audit_flop_fleet
  *   - diagnose_flop_validator
  *   - get_live_tip_oracle
  *   - pick_best_flop_miner
@@ -25,7 +28,7 @@
 import { createInterface } from 'node:readline';
 
 const SERVER_NAME = 'flop-miner-doctor';
-const SERVER_VERSION = '3.8.0';
+const SERVER_VERSION = '4.0.0';
 const PROTOCOL_VERSION = '2024-11-05';
 const API_BASE = (process.env.FLOP_DOCTOR_API_BASE || 'https://flopdoctor.xyz').replace(/\/+$/, '');
 
@@ -252,10 +255,46 @@ const TOOLS = [
   {
     name: 'get_flop_incidents',
     description:
-      'Fetch auto-detected live FLOP Network Testnet status and active incidents derived directly from chain, tip, mempool, faucet, and RPC telemetry (runtime 1014062 SDK gate, high gas burn #4752, faucet treasury drain #4739, mailbox forceOpen storms #4710, mempool spam #4621, and RPC archive/skew health #4592).',
+      'Fetch auto-detected live FLOP Network Testnet status and active incidents derived directly from chain, tip, mempool, faucet, D-0418 stake radar (#4782), and RPC telemetry (runtime 1014062 SDK gate, high gas burn #4752, faucet treasury drain #4739, mailbox forceOpen storms #4710, mempool spam #4621, and RPC archive/skew health #4592).',
     inputSchema: {
       type: 'object',
       properties: {},
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'get_gpu_market_economics',
+    description:
+      'Fetch live FLOP Network Testnet GPU Tier & Model Economics across 2,600+ directory miners joined with Period MinerBlockReward payouts: median & P90 Period G_n, estimated FLOP payout, crowd vs. top-10% earner minEscrow, latency, dominant model, and D-0418 stake floor per hardware tier and model.',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'get_underbonded_miners_radar',
+    description:
+      'Scan the live FLOP Testnet active calibrated miner fleet against the on-chain D-0418 capacity-bonded stake floor (10,000 + 0.025 * cap, #4782) with 2-pass on-chain verification: returns currently under-bonded miners with topUpSelfStake extrinsics plus zero-margin (<0.05 FLOP) miners at risk.',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'audit_flop_fleet',
+    description:
+      'Batch-audit up to 16 FLOP Testnet miners in 1 call: aggregated Period G_n, estimated FLOP payout, operating balance, realized G_n/hr, D-0418 under-bonded count, shareable fleet URL, and per-miner verdicts & top priority action.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        miners: {
+          type: 'string',
+          description: 'Comma-separated list of 1 to 16 FLOP Testnet miner SS58 addresses.',
+        },
+      },
+      required: ['miners'],
       additionalProperties: false,
     },
   },
@@ -463,6 +502,25 @@ async function handleToolCall(name, args = {}) {
 
   if (name === 'get_flop_incidents') {
     return fetchJson(`${API_BASE}/api/v1/incidents`, 20_000);
+  }
+
+  if (name === 'get_gpu_market_economics') {
+    return fetchJson(`${API_BASE}/api/v1/market`, 25_000);
+  }
+
+  if (name === 'get_underbonded_miners_radar') {
+    return fetchJson(`${API_BASE}/api/v1/stake-radar`, 25_000);
+  }
+
+  if (name === 'audit_flop_fleet') {
+    const raw = typeof args.miners === 'string' ? args.miners.trim() : '';
+    if (!raw) {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: 'Parameter "miners" (comma-separated SS58 addresses) is required.' }],
+      };
+    }
+    return fetchJson(`${API_BASE}/api/v1/fleet?miners=${encodeURIComponent(raw)}`, 30_000);
   }
 
   return {
