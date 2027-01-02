@@ -71,4 +71,6 @@ jobs:
           EOF
 
       - name: Production Next.js build
+        env:
+          NEXT_FONT_GOOGLE_MOCKED_RESPONSES: ${{ github.workspace }}/scripts/ci-mock-fonts.cjs
         run: npm run build
