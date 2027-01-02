@@ -3,7 +3,28 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const LEGACY_HOST = 'flop-miner-doctor.vercel.app';
-const CANONICAL_ORIGIN = 'https://flopdoctor.xyz';
+const CANONICAL_HOST = 'flopdoctor.xyz';
+const CANONICAL_ORIGIN = `https://${CANONICAL_HOST}`;
+
+const CF_CACHE_120 = [
+  { key: 'Cloudflare-CDN-Cache-Control', value: 'public, max-age=120, stale-while-revalidate=360' },
+  { key: 'CDN-Cache-Control', value: 'public, max-age=120, stale-while-revalidate=360' },
+];
+
+const CF_CACHE_240 = [
+  { key: 'Cloudflare-CDN-Cache-Control', value: 'public, max-age=240, stale-while-revalidate=600' },
+  { key: 'CDN-Cache-Control', value: 'public, max-age=240, stale-while-revalidate=600' },
+];
+
+const CF_CACHE_60 = [
+  { key: 'Cloudflare-CDN-Cache-Control', value: 'public, max-age=60, stale-while-revalidate=180' },
+  { key: 'CDN-Cache-Control', value: 'public, max-age=60, stale-while-revalidate=180' },
+];
+
+const CF_CACHE_STATIC = [
+  { key: 'Cloudflare-CDN-Cache-Control', value: 'public, max-age=3600, stale-while-revalidate=86400' },
+  { key: 'CDN-Cache-Control', value: 'public, max-age=3600, stale-while-revalidate=86400' },
+];
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -37,13 +58,62 @@ const nextConfig = {
           {
             key: 'Warning',
             value:
-              '299 - "FLOP Doctor moved to https://flopdoctor.xyz. Legacy host remains compatible; please migrate to https://flopdoctor.xyz."',
+              '299 - "FLOP Doctor permanently moved to https://flopdoctor.xyz. Update your domain immediately."',
           },
         ],
       },
+      // Explicit Cloudflare Edge CDN cache headers on flopdoctor.xyz (Vercel strips s-maxage before Cloudflare)
+      ...[
+        '/api/v1/pick',
+        '/api/v1/tips',
+        '/api/v1/oracle',
+        '/api/v1/incidents',
+        '/api/v1/settlements',
+        '/api/v1/rpc-health',
+        '/api/v1/summary',
+        '/summary.md',
+        '/api/miners',
+        '/api/network',
+      ].map((source) => ({
+        source,
+        has: [{ type: 'host', value: CANONICAL_HOST }],
+        headers: CF_CACHE_120,
+      })),
+      ...[
+        '/api/v1/market',
+        '/api/v1/stake-radar',
+        '/api/v1/history',
+        '/api/upgrade',
+        '/api/badge/:path*',
+      ].map((source) => ({
+        source,
+        has: [{ type: 'host', value: CANONICAL_HOST }],
+        headers: CF_CACHE_240,
+      })),
+      ...[
+        '/api/diagnose',
+        '/api/agent',
+        '/api/v1/validator/:path*',
+        '/api/v1/wallet/:path*',
+        '/api/v1/fleet',
+        '/api/v1/channel/:path*',
+        '/api/v1/optimize',
+        '/api/v1/preflight',
+        '/api/v1/triage',
+      ].map((source) => ({
+        source,
+        has: [{ type: 'host', value: CANONICAL_HOST }],
+        headers: CF_CACHE_60,
+      })),
+      ...['/openapi.json', '/.well-known/:path*', '/llms.txt', '/llms-full.txt'].map((source) => ({
+        source,
+        has: [{ type: 'host', value: CANONICAL_HOST }],
+        headers: CF_CACHE_STATIC,
+      })),
     ];
   },
   async redirects() {
+    // Seamless 308 redirects for human browsers & discovery manifests hitting legacy vercel.app
     return [
       {
         source: '/',
@@ -93,33 +163,30 @@ const nextConfig = {
         destination: `${CANONICAL_ORIGIN}/.well-known/:path*`,
         permanent: true,
       },
-      {
-        source: '/api/session-offers',
-        has: [{ type: 'host', value: LEGACY_HOST }],
-        destination: `${CANONICAL_ORIGIN}/api/session-offers`,
-        permanent: true,
-      },
-      {
-        source: '/api/offers',
-        has: [{ type: 'host', value: LEGACY_HOST }],
-        destination: `${CANONICAL_ORIGIN}/api/session-offers`,
-        permanent: true,
-      },
-      {
-        source: '/api/v1/:path*',
-        has: [{ type: 'host', value: LEGACY_HOST }],
-        destination: `${CANONICAL_ORIGIN}/api/v1/:path*`,
-        permanent: true,
-      },
     ];
   },
   async rewrites() {
-    return [
-      { source: '/mcp', destination: '/api/mcp' },
-      { source: '/summary.md', destination: '/api/v1/summary' },
-      { source: '/.well-known/agent-card.json', destination: '/.well-known/agent.json' },
-      { source: '/api/offers', destination: '/api/session-offers' },
-    ];
+    return {
+      beforeFiles: [
+        // Hard-migrate ALL API & MCP traffic on legacy flop-miner-doctor.vercel.app to a 24h edge-cached 410 migration notice
+        {
+          source: '/api/:path((?!moved).*)',
+          has: [{ type: 'host', value: LEGACY_HOST }],
+          destination: '/api/moved?from=/api/:path',
+        },
+        {
+          source: '/mcp',
+          has: [{ type: 'host', value: LEGACY_HOST }],
+          destination: '/api/moved?from=/mcp',
+        },
+      ],
+      afterFiles: [
+        { source: '/mcp', destination: '/api/mcp' },
+        { source: '/summary.md', destination: '/api/v1/summary' },
+        { source: '/.well-known/agent-card.json', destination: '/.well-known/agent.json' },
+        { source: '/api/offers', destination: '/api/session-offers' },
+      ],
+    };
   },
 };
 

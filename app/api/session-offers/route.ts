@@ -179,7 +179,9 @@ export async function GET(req: NextRequest) {
         headers: {
           ...CORS_HEADERS,
           ETag: etag,
-          'Cache-Control': 'public, max-age=30, s-maxage=120, stale-while-revalidate=600',
+          'Cache-Control': 'public, max-age=60, s-maxage=120, stale-while-revalidate=600',
+          'Cloudflare-CDN-Cache-Control': 'public, max-age=120, stale-while-revalidate=360',
+          'CDN-Cache-Control': 'public, max-age=120, stale-while-revalidate=360',
         },
       });
     }
@@ -189,12 +191,15 @@ export async function GET(req: NextRequest) {
       ...(leaseRequested
         ? {
             'Cache-Control': 'private, no-store',
+            'Cloudflare-CDN-Cache-Control': 'no-store',
             'X-Flop-Offer-Lease': 'leased',
             'X-Flop-Offer-Lease-Ms': String(LEASE_MS),
           }
         : {
             ETag: etag!,
-            'Cache-Control': 'public, max-age=30, s-maxage=120, stale-while-revalidate=600',
+            'Cache-Control': 'public, max-age=60, s-maxage=120, stale-while-revalidate=600',
+            'Cloudflare-CDN-Cache-Control': 'public, max-age=120, stale-while-revalidate=360',
+            'CDN-Cache-Control': 'public, max-age=120, stale-while-revalidate=360',
           }),
     };
 
