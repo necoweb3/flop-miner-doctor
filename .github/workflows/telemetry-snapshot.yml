@@ -110,7 +110,9 @@ jobs:
           tail -n 720 history.jsonl > history.jsonl.tmp
           mv history.jsonl.tmp history.jsonl
 
+          printf '{"git":{"deploymentEnabled":{"telemetry-data":false}}}\n' > vercel.json
+
           COUNT=$(wc -l < history.jsonl | tr -d ' ')
-          git add history.jsonl
+          git add history.jsonl vercel.json
           git commit -m "telemetry: hourly snapshot (${COUNT}/720 points)"
           git push origin HEAD:telemetry-data

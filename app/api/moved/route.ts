@@ -10,12 +10,11 @@ const BASE_HEADERS = {
   'Access-Control-Allow-Methods': 'GET, POST, HEAD, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, Accept, Mcp-Session-Id',
   Deprecation: 'true',
-  'X-FLOP-Doctor-Moved': CANONICAL_ORIGIN,
   'X-Canonical-Domain': CANONICAL_ORIGIN,
-  'X-Migration-Notice':
-    'FLOP Miner Doctor has permanently moved to FLOP Doctor at https://flopdoctor.xyz. Update FLOP_INDEXER_URL, API base URL, CLI (@latest), and MCP endpoint immediately.',
   Link: `<${CANONICAL_ORIGIN}>; rel="canonical"`,
   'Cache-Control': 'public, max-age=86400, s-maxage=86400, stale-while-revalidate=86400',
+  'Vercel-CDN-Cache-Control': 'public, s-maxage=86400, stale-while-revalidate=86400',
+  'CDN-Cache-Control': 'public, s-maxage=86400, stale-while-revalidate=86400',
 };
 
 function buildTargetUrl(req: NextRequest): { cleanPath: string; targetUrl: string; isMcp: boolean } {
@@ -38,7 +37,7 @@ export async function OPTIONS() {
 }
 
 export async function GET(req: NextRequest) {
-  const { targetUrl, isMcp } = buildTargetUrl(req);
+  const { targetUrl } = buildTargetUrl(req);
   const format = (req.nextUrl.searchParams.get('format') || '').toLowerCase();
   const message =
     'FLOP Miner Doctor has permanently moved to FLOP Doctor at https://flopdoctor.xyz (Cloudflare Edge CDN). Update FLOP_INDEXER_URL, API base URL, CLI (npx -y flop-miner-doctor@latest), and MCP endpoint from flop-miner-doctor.vercel.app to https://flopdoctor.xyz.';
@@ -68,20 +67,10 @@ export async function GET(req: NextRequest) {
   return NextResponse.json(
     {
       error: 'DOMAIN_MOVED',
-      moved: true,
-      status: 410,
-      message,
-      oldDomain: LEGACY_ORIGIN,
       newDomain: CANONICAL_ORIGIN,
       newUrl: targetUrl,
-      mcpEndpoint: `${CANONICAL_ORIGIN}/mcp`,
+      mcp: `${CANONICAL_ORIGIN}/mcp`,
       indexerEnv: `export FLOP_INDEXER_URL=${CANONICAL_ORIGIN}`,
-      cliUpgrade: 'npx -y flop-miner-doctor@latest',
-      ...(isMcp
-        ? {
-            hint: 'Update your MCP client URL from https://flop-miner-doctor.vercel.app/mcp to https://flopdoctor.xyz/mcp.',
-          }
-        : {}),
     },
     {
       status: 410,
