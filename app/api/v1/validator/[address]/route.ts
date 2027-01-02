@@ -5,6 +5,7 @@ import {
   isTransientWsError,
   resetSharedApi,
 } from '@/lib/flop-rpc';
+import { formatValidatorReportMarkdown } from '@/lib/flop-triage';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -21,9 +22,10 @@ export async function OPTIONS() {
 }
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   context: { params: Promise<{ address: string }> }
 ) {
+  const format = (req.nextUrl.searchParams.get('format') ?? 'json').toLowerCase();
   try {
     const { address } = await context.params;
     let data;
@@ -33,6 +35,16 @@ export async function GET(
       if (!isTransientWsError(firstErr)) throw firstErr;
       resetSharedApi(isRateLimitRpcError(firstErr));
       data = await diagnoseValidator(address);
+    }
+    if (format === 'md' || format === 'markdown') {
+      return new NextResponse(formatValidatorReportMarkdown(data), {
+        status: 200,
+        headers: {
+          ...CORS_HEADERS,
+          'Content-Type': 'text/markdown; charset=utf-8',
+          'Cache-Control': 'public, max-age=30, s-maxage=60, stale-while-revalidate=240',
+        },
+      });
     }
     return NextResponse.json(data, {
       headers: {

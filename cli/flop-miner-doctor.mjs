@@ -34,7 +34,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameS
 import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const VERSION = '4.0.0';
+const VERSION = '4.1.0';
 const DEFAULT_API_BASE = 'https://flopdoctor.xyz';
 const DEFAULT_RPCS = [
   'https://flop-testnet-rpc.publicnode.com',
@@ -61,6 +61,11 @@ function parseArgs(argv) {
     market: false,
     stakeRadar: false,
     fleet: '',
+    triage: '',
+    preflight: '',
+    address: '',
+    escrow: '',
+    turns: '',
     diagnose: '',
     validator: '',
     oracle: false,
@@ -98,6 +103,11 @@ function parseArgs(argv) {
     else if (k === '--market' || k === '--gpu-market') args.market = true;
     else if (k === '--stake-radar' || k === '--underbonded') args.stakeRadar = true;
     else if (k === '--fleet') args.fleet = next();
+    else if (k === '--triage') args.triage = next();
+    else if (k === '--preflight') args.preflight = next();
+    else if (k === '--address' || k === '--agent') args.address = next();
+    else if (k === '--escrow') args.escrow = next();
+    else if (k === '--turns') args.turns = next();
     else if (k === '--diagnose' || k === '--miner-report') args.diagnose = next();
     else if (k === '--validator') args.validator = next();
     else if (k === '--oracle') args.oracle = true;
@@ -162,7 +172,9 @@ OPTIONS:
   --miner <SS58>             Optional miner SS58 address to include live gpu-probe-v1 & Block Rewards
   --api-base <url>           Optional API base (default: https://flopdoctor.xyz)
 
-V4.0 INTELLIGENCE OS, GPU MARKET, STAKE RADAR, FLEET WATCHTOWER, ORACLE, INCIDENTS, VALIDATOR, ROUTER & WALLET MODES:
+V4.1 AI-NATIVE INTELLIGENCE OS, TRIAGE, PRE-FLIGHT, GPU MARKET, STAKE RADAR, FLEET WATCHTOWER & ORACLE MODES:
+  --triage "<error>"         AI-native error/log triage engine (matches 18+ FLOP issues + live chain state; optional --miner/--address)
+  --preflight <action>       Live Go/No-Go safety gate (open|timeout|settle|claim|upgrade) with --address/--miner/--escrow/--turns
   --market                   Live GPU Tier & Model Economics across 2,600+ miners (median/P90 payouts, crowd vs top-10% escrow)
   --stake-radar              Live Fleet-Wide D-0418 Stake Floor Radar (#4782: under-bonded & zero-margin miners)
   --fleet <SS58_1,SS58_2>    Multi-Miner Fleet Watchtower (batch audit up to 16 miners in 1 call)
@@ -1169,6 +1181,42 @@ async function runV3Mode(opts) {
     return 0;
   }
 
+  if (opts.triage) {
+    const qs = new URLSearchParams({ error: opts.triage });
+    if (opts.miner) qs.set('miner', opts.miner.trim());
+    if (opts.address) qs.set('agent', opts.address.trim());
+    if (opts.validator) qs.set('validator', opts.validator.trim());
+    const d = await fetchV3(`/api/v1/triage?${qs.toString()}`);
+    if (opts.json) { console.log(JSON.stringify(d, null, 2)); return d.matchedCount > 0 ? 0 : 1; }
+    console.log(`\nFLOP Doctor v${VERSION} - AI Error Triage (matched=${d.matchedCount}, network=${d.liveContext?.overallNetworkStatus ?? '?'})`);
+    console.log(`  Summary : ${d.aiSummary}`);
+    for (const m of d.matches || []) {
+      console.log(`\n  [${m.confidence}] ${m.issueRef} ${m.title}`);
+      console.log(`    Cause : ${m.rootCause}`);
+      for (const s of m.steps || []) console.log(`    Step  : ${s}`);
+      for (const dn of m.doNotDo || []) console.log(`    Avoid : ${dn}`);
+    }
+    console.log('');
+    return d.matchedCount > 0 ? 0 : 1;
+  }
+
+  if (opts.preflight) {
+    const qs = new URLSearchParams({ action: opts.preflight.trim().toLowerCase() });
+    if (opts.address) qs.set('address', opts.address.trim());
+    if (opts.miner) qs.set('miner', opts.miner.trim());
+    if (opts.escrow) qs.set('escrow', opts.escrow.trim());
+    if (opts.turns) qs.set('turns', opts.turns.trim());
+    const d = await fetchV3(`/api/v1/preflight?${qs.toString()}`);
+    if (opts.json) { console.log(JSON.stringify(d, null, 2)); return d.decision === 'BLOCK' ? 2 : d.decision === 'CAUTION' ? 1 : 0; }
+    console.log(`\nFLOP Doctor v${VERSION} - Pre-Flight Gate [${d.decision}] (action=${d.action}, head=#${d.recommendedParams?.headBlock}, gas=${d.recommendedParams?.feeMultiplier}x)`);
+    console.log(`  Summary : ${d.aiSummary}`);
+    console.log(`  Params  : tip=+${d.recommendedParams?.tipFlop}F | era=${d.recommendedParams?.mortalEraBlocks}b | estGas=~${d.recommendedParams?.estGasFeeFlop}F | rpc=${d.recommendedParams?.fastestRpcWss}`);
+    for (const b of d.blockers || []) console.log(`  [BLOCK] ${b}`);
+    for (const w of d.warnings || []) console.log(`  [WARN]  ${w}`);
+    console.log('');
+    return d.decision === 'BLOCK' ? 2 : d.decision === 'CAUTION' ? 1 : 0;
+  }
+
   if (opts.market) {
     const d = await fetchV3('/api/v1/market');
     if (opts.json) { console.log(JSON.stringify(d, null, 2)); return 0; }
@@ -1414,7 +1462,7 @@ if (opts.printSystemd) {
   printSystemdUnits(opts);
   process.exit(0);
 }
-if (opts.summary || opts.incidents || opts.market || opts.stakeRadar || opts.fleet || opts.diagnose || opts.validator || opts.oracle || opts.tips || opts.rpcHealth || opts.pick || opts.settlements || opts.wallet) {
+if (opts.summary || opts.incidents || opts.triage || opts.preflight || opts.market || opts.stakeRadar || opts.fleet || opts.diagnose || opts.validator || opts.oracle || opts.tips || opts.rpcHealth || opts.pick || opts.settlements || opts.wallet) {
   try {
     const code = await runV3Mode(opts);
     process.exit(code ?? 0);

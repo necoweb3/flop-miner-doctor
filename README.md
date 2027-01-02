@@ -49,17 +49,21 @@ Open **[flopdoctor.xyz/?tab=validator](https://flopdoctor.xyz/?tab=validator)** 
 - **DA Registry Endpoint (`#4743`):** Decodes `daRegistry.endpoints` and flags missing or private/loopback URLs before they cause `insufficient_custody` settlement failures.
 
 ### 4. Using an AI Agent (Claude, Cursor, OpenClaw, Codex)?
+- **AI Error & Log Triage Engine:** `GET/POST https://flopdoctor.xyz/api/v1/triage?error=<ERROR_TEXT>&miner=<OPT_SS58>` (matches 18+ real FLOP Testnet failure signatures with live chain cross-checks, `doNotDo` guardrails, and exact fix steps)
+- **Live Action Pre-Flight Gate (`GO | CAUTION | BLOCK`):** `GET https://flopdoctor.xyz/api/v1/preflight?action=open|timeout|settle|claim|upgrade&address=<OPT>&miner=<OPT>&escrow=<OPT>`
+- **Token-Saving `?format=md` & `aiSummary`:** Append `&format=md` to `/api/diagnose`, `/api/agent`, `/api/v1/validator/<SS58>`, or `/api/v1/fleet` (~90% smaller LLM context)
 - **Zero-parse live briefing:** `GET https://flopdoctor.xyz/summary.md`
 - **Auto-detected live incidents feed:** `GET https://flopdoctor.xyz/api/v1/incidents`
-- **Zero-install Remote HTTP MCP (16 read-only tools):** `POST https://flopdoctor.xyz/mcp` (manifest: `/.well-known/mcp.json`)
+- **Zero-install Tier-1 Remote HTTP MCP (18 read-only tools + 5 Resources + 5 Prompts):** `POST https://flopdoctor.xyz/mcp` (manifest: `/.well-known/mcp.json`)
 - **Install as an Agent Skill:** `npx skills add necoweb3/flop-miner-doctor`
 - **Paste once into `CLAUDE.md`, `.cursorrules`, or `AGENTS.md`:**
   ```markdown
   # FLOP Network Testnet Rules
-  Before diagnosing any FLOP miner, agent, or validator, or before opening a session or setting a tx tip:
-  1. Read live status, incidents, and tips from https://flopdoctor.xyz/summary.md (or Remote MCP: https://flopdoctor.xyz/mcp).
-  2. Use /api/v1/pick?model=14b&maxFlop=2.5 for vetted miners, /api/diagnose?miner=<SS58> for miners, /api/agent?agent=<SS58> for agents, and /api/v1/validator/<SS58> for validators.
-  3. Never inspect or transmit private keys or mnemonics; FLOP Doctor (flopdoctor.xyz) is 100% read-only.
+  Before diagnosing any FLOP miner, agent, or validator, or before signing a transaction or setting a tx tip:
+  1. Connect Remote MCP https://flopdoctor.xyz/mcp (18 tools + 5 resources + 5 prompts) or read https://flopdoctor.xyz/summary.md.
+  2. Paste raw errors into /api/v1/triage?error=... and run /api/v1/preflight?action=... BEFORE signing open, timeout, settle, claim, or upgrade actions.
+  3. Use ?format=md on /api/diagnose, /api/agent, /api/v1/validator/<SS58>, and /api/v1/fleet to save tokens, and /api/v1/pick for #4782-protected vetted miners.
+  4. Never inspect or transmit private keys or mnemonics; FLOP Doctor (flopdoctor.xyz) is 100% read-only.
   ```
 - **Local zero-dependency stdio MCP (`npx`):**
   ```json
@@ -115,34 +119,38 @@ This toolkit is built directly from live mainnet-prep debugging and bug reports 
 
 | Method | Endpoint | Purpose |
 |---|---|---|
+| `GET/POST` | `/api/v1/triage` | AI Error & Log Triage Engine: matches 18+ real FLOP Testnet failure signatures + live chain/account cross-check, `doNotDo` guardrails & exact fix steps |
+| `GET` | `/api/v1/preflight?action=open\|timeout\|settle\|claim\|upgrade` | Deterministic `GO \| CAUTION \| BLOCK` safety gate before signing any tx (`#4707` reserve, `#4782` stake floor, `#4452` timeout P/L, tips, mortal era, mailbox, faucet) |
 | `GET` | `/summary.md` | Zero-parse Markdown briefing (auto-detected incidents, chain, live tips, mempool radar, archive RPC, faucet, vouchers, top 5 picks) |
 | `GET` | `/api/v1/market` | Live GPU Tier & Model Economics across 2,600+ active miners (median/P90 `G_n` & FLOP payouts, crowd vs. top-10% escrow, D-0418 floor) |
 | `GET` | `/api/v1/stake-radar` | Fleet-wide 2-pass on-chain verified D-0418 stake floor radar (`#4782`): under-bonded & zero-margin `<0.05F` miners with `topUpSelfStake` hints |
-| `GET` | `/api/v1/fleet?miners=<SS58,...>` | Multi-Miner Fleet Watchtower (up to 16 miners in 1 call): aggregated Period `G_n`, est. payout, ops reserve, `#4782` alerts & shareable `?fleet=` URL |
+| `GET` | `/api/v1/fleet?miners=<SS58,...>` | Multi-Miner Fleet Watchtower (up to 16 miners in 1 call; supports `&format=md`): aggregated Period `G_n`, est. payout, ops reserve, `#4782` alerts & shareable `?fleet=` URL |
 | `GET` | `/api/v1/incidents` | Auto-detected live FLOP Testnet status & incidents feed (`runtime 1014062`, gas `#4752`, faucet `#4739`, mailbox `#4778`/`#4710`, D-0418 `#4782`, mempool `#4621`, RPC `#4592`) |
-| `GET` | `/api/v1/validator/<SS58>` | Read-only Validator & DA diagnostics: session set, BABE/AuthDisc/Aleph keys, stake vs. floor, `producerCommittee` (`#4717`), Aleph & `daRegistry` (`#4743`) |
+| `GET` | `/api/v1/validator/<SS58>` | Read-only Validator & DA diagnostics (supports `?format=md`): session set, BABE/AuthDisc/Aleph keys, stake vs. floor, `producerCommittee` (`#4717`), Aleph & `daRegistry` (`#4743`) |
 | `GET` | `/api/v1/oracle` | 1-call Network Oracle (head, cadence, TPS, gas, live tips, `1014062` SDK `0.20.0` gate, mempool radar, faucet treasury balance `#4739` & sponsor queue, 3-pool vouchers, Period pool, archive RPC, invariants) |
 | `GET` | `/api/v1/tips?blocks=8` | Live finalized-block Tip, Mortal Era (`12-16b` open / `32b` timeout) & Mempool Spam Radar (`#4398`, `#4401`, `#4621`, `1014062` linear priority tips) |
-| `GET` | `/api/v1/pick?model=14b&bigSession=true` | Smart 5-source + 2,500+ directory router (`bigSession`, `broker`, `avoidBatchedSettle`, `format=cmd\|broker-sh\|direct-offer`, `#4603` 0-work filter) |
+| `GET` | `/api/v1/pick?model=14b&bigSession=true` | Smart 5-source + 2,500+ directory router (`#4782` under-bonded auto-exclusion, `bigSession`, `broker`, `avoidBatchedSettle`, `format=cmd\|broker-sh\|direct-offer`, `#4603` 0-work filter) |
 | `GET` | `/api/session-offers?lease=1` | Drop-in `FLOP_INDEXER_URL` (5 sources, `30`-block margin `#4566`, SDK `0.20.0` `?lease=1` head-rotation `#4641`, Broker pagination; pass `?includeFacts=1` for raw `onChainFacts`) |
 | `GET` | `/api/v1/settlements?blocks=10` | Finalized-block `computeChannel.Settled` scanner (`utility.forceBatch` aware): realized `Vouchers/FLOP` & burn flags |
 | `GET` | `/api/v1/rpc-health` | Multi-RPC latency, head skew, finality lag & 3x `-40k` block archive-state probe (`fastestArchiveWss`, `#4592`) |
 | `GET` | `/api/v1/wallet/<SS58>?fast=0` | Unified 3-role wallet (Miner + Agent + Validator): balance, 3-pool voucher share `%`, auto-detected roles + summaries |
-| `GET` | `/api/diagnose?miner=<SS58>` | Deep miner diagnostics (Same-GPU Peer Benchmark, auto-probed `/session/offer`, `D-0418` stake margin `#4782`, realized `G_n/hr` & churn, `P0-P2` priorityActions, `gpu-probe-v1`, `#4384` burn, `#4752` runway, Period rank, zombie & `D-0542` slots) |
-| `GET` | `/api/agent?agent=<SS58>` | Agent channel rescue, tip-inclusive `paymentInfo()` recovery P/L (`#4452`) & `0.425 FLOP` spend-gate check (`#4602`) |
+| `GET` | `/api/diagnose?miner=<SS58>` | Deep miner diagnostics (supports `&format=md` & `aiSummary`, Same-GPU Peer Benchmark, auto-probed `/session/offer`, `D-0418` stake margin `#4782`, realized `G_n/hr` & churn, `P0-P2` priorityActions, `gpu-probe-v1`, `#4384` burn, `#4752` runway, Period rank, zombie & `D-0542` slots) |
+| `GET` | `/api/agent?agent=<SS58>` | Agent channel rescue (supports `&format=md` & `aiSummary`), tip-inclusive `paymentInfo()` recovery P/L (`#4452`) & `0.425 FLOP` spend-gate check (`#4602`) |
 | `GET` | `/api/miners` | Top 20 on-chain vetted healthy miners from the 2,500+ directory |
 | `GET` | `/api/upgrade` | Live official `flop.network/releases.json` pins & zero-cap-loss upgrade runbook (`#4607`, `#4601`, `#4592`) |
-| `POST` | `/mcp` | Remote Streamable HTTP MCP JSON-RPC 2.0 (16 read-only tools) |
+| `POST` | `/mcp` | Remote Streamable HTTP MCP JSON-RPC 2.0 (18 read-only tools + 5 Resources + 5 Prompts) |
 | `GET` | `/openapi.json` · `/llms.txt` · `/llms-full.txt` | Machine discovery specs (`/.well-known/mcp.json`, `/.well-known/agent.json`) |
 
 ---
 
-## Zero-Dependency Local CLI (`v4.0.0`, Node.js 18+)
+## Zero-Dependency Local CLI (`v4.1.0`, Node.js 18+)
 
 Zero runtime dependencies (`"dependencies": {}`):
 
 ```bash
-# Read-only GPU market, D-0418 stake radar, fleet watchtower, miner audit & routing queries
+# AI error triage, GO/CAUTION/BLOCK pre-flight gate, GPU market, D-0418 stake radar & fleet watchtower
+npx -y flop-miner-doctor --triage "<ERROR_OR_LOG_LINE>" --miner <OPTIONAL_SS58>
+npx -y flop-miner-doctor --preflight open --address <AGENT_SS58> --miner <MINER_SS58> --escrow 1.5
 npx -y flop-miner-doctor --market
 npx -y flop-miner-doctor --stake-radar
 npx -y flop-miner-doctor --fleet <SS58_1>,<SS58_2>
@@ -175,6 +183,19 @@ Add `--json` for cron, Prometheus textfile collectors, or webhooks. Exit codes: 
 ---
 
 ## Release Highlights
+
+### `v4.1.0`
+- **AI Error & Log Triage Engine (`GET/POST /api/v1/triage`, MCP #17 `triage_flop_error`, CLI `--triage`):** Matches 18+ real FLOP Testnet failure signatures (`#4782`, `#4787`, `#4778`, `#4779`, `#4401`, `#4384`, `#4270`, `#4452`, `#4707`, `#4641`, `#4592`, `#4743`, `#4607`, `#3990`, `#4567`, `#3583`, `#4781`, `Decision #1`, `#4717`), cross-checks live incidents & optional miner/agent/validator SS58, and returns `rootCause`, `doNotDo[]`, ordered `steps[]`, `aiSummary`, and `nextToolCalls[]`.
+- **Live Action Pre-Flight Go/No-Go Gate (`GET /api/v1/preflight`, MCP #18 `preflight_flop_action`, CLI `--preflight`):** Returns deterministic `GO | CAUTION | BLOCK` before signing `open`, `timeout`, `settle`, `claim`, or `upgrade`, catching `#4707` refund-reserve deadlocks, `#4782` under-bonded target miners, `#4452` underwater timeout losses, `#4778` mailbox outages, `#4779` faucet outages, and live tip/mortal-era parameters.
+- **Token-Saving `?format=md` & Top-Level `aiSummary`:** Append `?format=md` on `/api/diagnose`, `/api/agent`, `/api/v1/validator/<SS58>`, and `/api/v1/fleet` for ~90% smaller LLM context, plus concise `aiSummary` in JSON reports.
+- **Tier-1 MCP Server (18 Tools + 5 Resources + 5 Prompts):** Upgraded both Remote Streamable HTTP (`/mcp`) and zero-dep stdio (`mcp/server.mjs`) with native MCP `resources/*` (`flop://briefing/live`, `flop://incidents/live`, `flop://market/gpus`, `flop://stake-radar/live`, `flop://invariants/protocol`), `prompts/*` (`audit_my_miner`, `triage_my_error`, `preflight_open_session`, `rescue_my_agent`, `audit_my_fleet`), and `initialize.instructions` routing guidance.
+- **`#4782` Under-Bonded Auto-Protection in `/api/v1/pick`:** Automatically excludes confirmed D-0418 under-bonded miners from smart picks using the live cached stake-radar set (0 extra RPC calls).
+
+### `v4.0.0`
+- **Live GPU Tier & Model Economics (`/api/v1/market`), Fleet-Wide D-0418 Stake Floor Radar (`/api/v1/stake-radar`, `#4782`), Multi-Miner Fleet Watchtower (`/api/v1/fleet` & `/?fleet=`), Interactive Seat/Stake/Gas Simulator, and 1-Click Permissionless Rescue Issue Generator.**
+
+### `v3.8.0`
+- **Same-GPU Class Peer Benchmark, Auto-Probed `/session/offer` (with busy 0-free-slot 503 detection), D-0418 Stake Margin, Ranked `P0-P2` `priorityActions`, CLI `--diagnose`, Official MCP Registry listing, and HOL Guard MCP contribution.**
 
 ### `v3.7.0`
 - **Official Domain & Brand Launch (`FLOP Doctor` at `flopdoctor.xyz`):** Migrated canonical Web UI, Oracle, `FLOP_INDEXER_URL`, Remote HTTP MCP (`/mcp`), OpenAPI 3.1, `/summary.md`, `llms.txt`, `.well-known/*` manifests, CLI default base, and stdio MCP default base to **`https://flopdoctor.xyz`** behind Cloudflare Edge CDN caching (`cf-cache-status: HIT`) and edge rate limiting.

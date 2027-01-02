@@ -2,9 +2,9 @@
   "schemaVersion": "2025-06-18",
   "serverInfo": {
     "name": "flop-miner-doctor",
-    "title": "FLOP Doctor | FLOP Testnet Oracle, Incidents, Validator Audit, Tips & Diagnostics",
-    "version": "4.0.0",
-    "description": "FLOP Doctor (flopdoctor.xyz, formerly flop-miner-doctor): Zero-dependency, 100% read-only 16-tool MCP server (Remote Streamable HTTP + stdio), OpenAPI 3.1 REST Intelligence OS (runtime 1014062), Live GPU Tier & Model Economics (/api/v1/market), Fleet-Wide D-0418 Stake Floor Radar (/api/v1/stake-radar, #4782), Multi-Miner Fleet Watchtower (/api/v1/fleet), Auto-Detected Live Incidents Feed, Same-GPU Peer Benchmark, Validator & DA Diagnostics (#4717/#4743), Live Tip & Mempool Radar, 5-source SDK 0.20.0 ?lease=1 FLOP_INDEXER_URL, and zero-dep diagnostic CLI for FLOP Network Testnet."
+    "title": "FLOP Doctor | AI-Native FLOP Testnet Triage, Pre-Flight, Oracle & Diagnostics",
+    "version": "4.1.0",
+    "description": "FLOP Doctor (flopdoctor.xyz, formerly flop-miner-doctor): Zero-dependency, 100% read-only Tier-1 MCP server (18 tools + 5 resources + 5 prompts, Remote Streamable HTTP + stdio), AI Error Triage (/api/v1/triage), GO/CAUTION/BLOCK Pre-Flight Gate (/api/v1/preflight), token-saving ?format=md & aiSummary, OpenAPI 3.1 REST Intelligence OS (runtime 1014062), Live GPU Tier & Model Economics (/api/v1/market), Fleet-Wide D-0418 Stake Floor Radar (/api/v1/stake-radar, #4782), Multi-Miner Fleet Watchtower (/api/v1/fleet), Auto-Detected Incidents, Validator & DA Audit, Live Tips, #4782-protected /api/v1/pick, and 5-source FLOP_INDEXER_URL."
   },
   "websiteUrl": "https://flopdoctor.xyz",
   "repository": "https://github.com/necoweb3/flop-miner-doctor",
@@ -17,7 +17,7 @@
     {
       "type": "streamable-http",
       "url": "https://flopdoctor.xyz/mcp",
-      "note": "Zero-install remote JSON-RPC 2.0 MCP endpoint"
+      "note": "Zero-install remote JSON-RPC 2.0 MCP endpoint (18 tools + 5 resources + 5 prompts)"
     },
     {
       "type": "stdio",
@@ -34,6 +34,8 @@
     "skillMd": "https://raw.githubusercontent.com/necoweb3/flop-miner-doctor/main/skills/flop-miner-doctor/SKILL.md"
   },
   "tools": [
+    "triage_flop_error",
+    "preflight_flop_action",
     "get_network_oracle",
     "get_live_tip_oracle",
     "pick_best_flop_miner",
@@ -50,5 +52,19 @@
     "get_gpu_market_economics",
     "get_underbonded_miners_radar",
     "audit_flop_fleet"
+  ],
+  "resources": [
+    "flop://briefing/live",
+    "flop://incidents/live",
+    "flop://market/gpus",
+    "flop://stake-radar/live",
+    "flop://invariants/protocol"
+  ],
+  "prompts": [
+    "audit_my_miner",
+    "triage_my_error",
+    "preflight_open_session",
+    "rescue_my_agent",
+    "audit_my_fleet"
   ]
 }

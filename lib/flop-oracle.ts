@@ -13,6 +13,7 @@ import {
   fetchLiveBlockCadence,
   fetchStakeRadar,
   formatPlancksFlop,
+  getCachedUnderBondedSet,
   isRateLimitRpcError,
   recommendedTipForMultiplier,
   resetSharedApi,
@@ -30,7 +31,7 @@ import {
   sanitizeSs58Miner,
 } from './feed-sanitize';
 
-export const SERVICE_VERSION = '4.0.0';
+export const SERVICE_VERSION = '4.1.0';
 export const FLOP_TESTNET_GENESIS =
   '0x918abd58fb16306b30ef3886514cfaebffecb4de43e82b6f8ec4795c43cfd800';
 export const EPOCH_PRICE_PER_GFLOP_FLOP = 2e-8;
@@ -2064,8 +2065,9 @@ export async function pickBestMiners(params: {
       const maxVouchersPerFlop = Number((maxPossibleVouchers / Math.max(0.01, estTotalCostFlop)).toFixed(4));
 
       const usesBatchedFallback = recentBatchedSettleMiners.has(r.offer.miner);
+      const isUnderBonded4782 = getCachedUnderBondedSet().has(r.offer.miner);
       const rawFacts = r.onChainFacts as Record<string, any> | null | undefined;
-      const factsBlacklisted = rawFacts?.blacklisted === true || rawFacts?.active === false;
+      const factsBlacklisted = rawFacts?.blacklisted === true || rawFacts?.active === false || isUnderBonded4782;
       const factsRel = rawFacts?.reliability as Record<string, any> | undefined;
       const histSettled = Number(factsRel?.settledCount ?? 0);
       const histTimeouts = Number(factsRel?.timeoutCount ?? 0);

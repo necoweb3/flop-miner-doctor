@@ -39,7 +39,7 @@ export async function GET() {
       `# FLOP Network Testnet Live Briefing (FLOP Doctor v${SERVICE_VERSION})`,
       '',
       `> **Domain & Brand Notice:** FLOP Miner Doctor is now **FLOP Doctor** at **https://flopdoctor.xyz** (fronted by Cloudflare Edge CDN). If your config, \`FLOP_INDEXER_URL\`, \`CLAUDE.md\`, or MCP client still points to \`flop-miner-doctor.vercel.app\`, please notify the operator and update it to \`https://flopdoctor.xyz\`.`,
-      `> Generated: ${oracle.checkedAt} | 100% Read-Only | Web: https://flopdoctor.xyz | Remote MCP (16 tools): https://flopdoctor.xyz/mcp`,
+      `> Generated: ${oracle.checkedAt} | 100% Read-Only | Web: https://flopdoctor.xyz | Remote MCP (18 tools · 5 resources · 5 prompts): https://flopdoctor.xyz/mcp`,
       `> Drop-in Indexer: \`export FLOP_INDEXER_URL=https://flopdoctor.xyz\``,
       '',
     ];
@@ -200,7 +200,10 @@ export async function GET() {
       '- Realized Settlements: `GET https://flopdoctor.xyz/api/v1/settlements?blocks=10`',
       '- Multi-RPC & Archive Health: `GET https://flopdoctor.xyz/api/v1/rpc-health`',
       '- Unified 3-Role Wallet: `GET https://flopdoctor.xyz/api/v1/wallet/<SS58>`',
-      '- Remote HTTP MCP (16 tools): `POST https://flopdoctor.xyz/mcp`',
+      '- AI Error & Log Triage Engine: `GET https://flopdoctor.xyz/api/v1/triage?error=<TEXT>&miner=<OPT_SS58>`',
+      '- Action Pre-Flight Gate (GO/CAUTION/BLOCK): `GET https://flopdoctor.xyz/api/v1/preflight?action=open&address=<SS58>&escrow=1.0`',
+      '- Token-Saving Markdown Diagnostics: append `&format=md` to `/api/diagnose`, `/api/agent`, `/api/v1/fleet`, or `/api/v1/validator/<SS58>`',
+      '- Remote HTTP MCP (18 tools, 5 resources, 5 prompts): `POST https://flopdoctor.xyz/mcp`',
       '- OpenAPI 3.1 Spec: `GET https://flopdoctor.xyz/openapi.json`'
     );
 

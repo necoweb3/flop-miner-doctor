@@ -14,12 +14,13 @@ type SnippetKey = 'aiRules' | 'oracle' | 'indexer' | 'mcp' | 'preflight' | 'fix'
 const SNIPPETS: Record<SnippetKey, { label: string; desc: string; code: string }> = {
   aiRules: {
     label: 'AI Rules (CLAUDE.md)',
-    desc: 'Paste these 3 lines into CLAUDE.md, .cursorrules, AGENTS.md, or OpenClaw so your AI checks live FLOP Testnet status automatically.',
+    desc: 'Paste these 4 lines into CLAUDE.md, .cursorrules, AGENTS.md, or OpenClaw so your AI uses FLOP Doctor v4.1 automatically.',
     code: `# FLOP Network Testnet Rules (paste into CLAUDE.md, .cursorrules, or AGENTS.md)
-Before diagnosing any FLOP miner, agent, or validator, or before opening a session or choosing a tx tip:
-1. Read live Testnet status, incidents, and tips from https://flopdoctor.xyz/summary.md (or connect Remote MCP: https://flopdoctor.xyz/mcp).
-2. Query /api/v1/pick?model=14b&maxFlop=2.5 for vetted miners, /api/diagnose?miner=<SS58> for miners, /api/agent?agent=<SS58> for agents, and /api/v1/validator/<SS58> for validators.
-3. Never read or transmit private keys or mnemonics; FLOP Doctor (flopdoctor.xyz) is 100% read-only.`,
+Before diagnosing any FLOP error, miner, agent, or validator, or before signing a transaction:
+1. Connect Remote MCP (18 tools, 5 resources, 5 prompts): https://flopdoctor.xyz/mcp (or read https://flopdoctor.xyz/summary.md).
+2. Paste raw errors into /api/v1/triage?error=<TEXT> (or MCP triage_flop_error) and run /api/v1/preflight?action=open before signing.
+3. For token-efficient diagnostics append &format=md to /api/diagnose, /api/agent, /api/v1/fleet, or /api/v1/validator/<SS58>.
+4. Never read or transmit private keys or mnemonics; FLOP Doctor (flopdoctor.xyz) is 100% read-only.`,
   },
   oracle: {
     label: 'Oracle & Market',
@@ -58,9 +59,9 @@ curl -fsS "https://flopdoctor.xyz/api/v1/pick?model=14b&broker=true&format=broke
 curl -sS "https://flopdoctor.xyz/api/v1/pick?model=14b&maxFlop=2.5&avoidBatchedSettle=true" | jq .recommended`,
   },
   mcp: {
-    label: '16-Tool MCP & Skill',
-    desc: 'Zero-install Remote Streamable HTTP MCP (/mcp), zero-dependency 16-tool stdio MCP (npx), or Agent Skill (skills.sh).',
-    code: `# 1) Zero-install Remote Streamable HTTP MCP (16 read-only tools: Claude / Cursor / OpenClaw / remote agents):
+    label: '18-Tool MCP & Skill',
+    desc: 'Zero-install Remote Streamable HTTP MCP (/mcp: 18 tools, 5 resources, 5 prompts), zero-dependency stdio MCP (npx), or Agent Skill.',
+    code: `# 1) Zero-install Remote Streamable HTTP MCP (18 read-only tools + 5 resources + 5 prompts):
 # Endpoint: https://flopdoctor.xyz/mcp
 # Manifest: https://flopdoctor.xyz/.well-known/mcp.json
 curl -sS -X POST "https://flopdoctor.xyz/mcp" \\
@@ -81,19 +82,16 @@ curl -sS -X POST "https://flopdoctor.xyz/mcp" \\
 npx skills add necoweb3/flop-miner-doctor`,
   },
   preflight: {
-    label: 'CLI v4.0 & Probe',
-    desc: 'Zero-dependency Node.js 18+ CLI for GPU market economics (--market), D-0418 stake radar (--stake-radar), fleet watchtower (--fleet), remote miner audit (--diagnose), incidents, validator audit, live tips, oracle, and GPU probe pre-flight.',
-    code: `# Instant CLI v4.0 query modes via npx (zero external dependencies)
+    label: 'CLI v4.1 & Triage',
+    desc: 'Zero-dependency Node.js 18+ CLI for AI error triage (--triage), GO/BLOCK pre-flight (--preflight), GPU market (--market), stake radar (--stake-radar), fleet (--fleet), and GPU probe pre-flight.',
+    code: `# Instant CLI v4.1 query modes via npx (zero external dependencies)
+npx -y flop-miner-doctor --triage "MinerUnderCapacityBonded" --miner <MINER_SS58>
+npx -y flop-miner-doctor --preflight open --address <AGENT_SS58> --escrow 1.0
 npx -y flop-miner-doctor --market
 npx -y flop-miner-doctor --stake-radar
 npx -y flop-miner-doctor --fleet <SS58_1>,<SS58_2>
 npx -y flop-miner-doctor --diagnose <MINER_SS58>
 npx -y flop-miner-doctor --summary
-npx -y flop-miner-doctor --incidents
-npx -y flop-miner-doctor --validator 5EeNSmuxwBppHkj3pibhkKNeDPuNem8GfpD16ZaBLVQM9FvN
-npx -y flop-miner-doctor --oracle
-npx -y flop-miner-doctor --tips --blocks 8
-npx -y flop-miner-doctor --pick --model 14b --big-session
 
 # Host GPU probe pre-flight (helper 0.2.8, driver >=580 #4607) + worker.env (#4401 tip & #4486 scaling) audit
 npx -y flop-miner-doctor --check-probe --miner <YOUR_MINER_SS58> --worker-env /opt/flop-miner/worker.env`,
@@ -125,6 +123,8 @@ node flop-miner-doctor.mjs ... --fix`,
 };
 
 const ENDPOINTS = [
+  { method: 'GET', path: '/api/v1/triage?error=<TEXT>', href: null, desc: 'AI-native error & log triage engine (18+ known FLOP issues + live chain/account cross-check, doNotDo guardrails & ordered fix steps)' },
+  { method: 'GET', path: '/api/v1/preflight?action=open', href: '/api/v1/preflight?action=open&escrow=1.0', desc: 'Live Go/No-Go transaction pre-flight gate (GO | CAUTION | BLOCK) for open, timeout, settle, claim & upgrade with winning tips & #4707/#4782 checks' },
   { method: 'GET', path: '/api/v1/oracle', href: '/api/v1/oracle', desc: '1-call Network Oracle: gas, live tips, mempool radar, faucet/sponsor queue, 3-pool vouchers, Period pool, archive RPC & protocol invariants' },
   { method: 'GET', path: '/api/v1/market', href: '/api/v1/market', desc: 'Live GPU Tier & Model Economics across 2,600+ miners: median/P90 Period Gₙ, est. FLOP payouts, crowd vs. top-10% escrow & D-0418 floors' },
   { method: 'GET', path: '/api/v1/stake-radar', href: '/api/v1/stake-radar', desc: 'Live Fleet-Wide D-0418 Stake Floor Radar (#4782): 2-pass on-chain verified under-bonded & zero-margin (<0.05F) miners with topUpSelfStake hints' },
@@ -138,8 +138,8 @@ const ENDPOINTS = [
   { method: 'GET', path: '/api/v1/settlements?blocks=10', href: '/api/v1/settlements?blocks=10', desc: 'Direct finalized-block computeChannel.Settled scanner (multi-settle forceBatch aware): realized Vouchers/FLOP & burn flags' },
   { method: 'GET', path: '/api/v1/rpc-health', href: '/api/v1/rpc-health', desc: 'Multi-RPC latency, head skew, finality lag, genesis hash & 3x historical archive-state probe (-40k blks) returning fastestArchiveWss (#4592)' },
   { method: 'GET', path: '/api/v1/wallet/<SS58>?fast=0', href: null, desc: 'Unified 3-role wallet lookup (Miner + Agent + Validator): balance, live share % across all 3 voucher pools + role summaries' },
-  { method: 'POST', path: '/mcp', href: '/mcp', desc: 'Zero-install Remote Streamable HTTP MCP JSON-RPC 2.0 endpoint exposing all 16 read-only FLOP Testnet tools' },
-  { method: 'GET', path: '/api/diagnose?miner=<SS58>', href: null, desc: 'Deep miner diagnostics: Same-GPU Peer Benchmark, auto-probed /session/offer, D-0418 stake margin (#4782), realized Gₙ/hr & churn, P0-P2 priorityActions, gpu-probe-v1, #4384 burn & #4752 runway' },
+  { method: 'POST', path: '/mcp', href: '/mcp', desc: 'Zero-install Remote Streamable HTTP MCP JSON-RPC 2.0 endpoint exposing 18 read-only tools, 5 live resources & 5 workflow prompts' },
+  { method: 'GET', path: '/api/diagnose?miner=<SS58>&format=md', href: null, desc: 'Deep miner diagnostics (JSON or 90% smaller token-saving ?format=md): Same-GPU Peer Benchmark, auto-probed /session/offer, D-0418 stake (#4782), realized Gₙ/hr & P0-P2 actions' },
   { method: 'GET', path: '/api/agent?agent=<SS58>', href: null, desc: 'Agent channel rescue, tip-inclusive paymentInfo() recovery P/L & 0.425 FLOP minerPaid spend-gate check (#4452 / #4602)' },
   { method: 'GET', path: '/api/miners', href: '/api/miners', desc: 'Top 20 on-chain vetted healthy miners from 2,500+ directory with per-slot Gₙ/s ceilings & Period rank' },
   { method: 'GET', path: '/openapi.json', href: '/openapi.json', desc: 'Full OpenAPI 3.1.0 machine schema for GPT Actions, LangChain, CrewAI & codegen' },
@@ -204,7 +204,7 @@ export function CliMcpTab({ copiedId, onCopy, onInspectMiner }: CliMcpTabProps) 
         <div>
           <h1 className="page-title">API, Oracle, Tips &amp; MCP</h1>
           <p className="page-desc">
-            Machine-native FLOP Testnet Intelligence OS: 1-call Oracle, Live GPU Tier &amp; Model Economics, D-0418 Stake Radar (#4782), Multi-Miner Fleet Watchtower, Auto-Detected Incidents, Validator &amp; DA diagnostics, Live Tip &amp; Mempool Radar, 5-source FLOP_INDEXER_URL (SDK 0.20.0 ?lease=1 &amp; Broker 0.1.882), Remote HTTP + 16-tool stdio MCP, and OpenAPI 3.1.
+            AI-Native FLOP Testnet Intelligence OS: Error Triage (/api/v1/triage), Action Pre-Flight Gate (/api/v1/preflight), token-saving ?format=md diagnostics, GPU Market Economics, D-0418 Stake Radar (#4782), Fleet Watchtower, Incidents, 5-source FLOP_INDEXER_URL, Remote HTTP + 18-tool/5-resource/5-prompt MCP, and OpenAPI 3.1.
           </p>
         </div>
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>

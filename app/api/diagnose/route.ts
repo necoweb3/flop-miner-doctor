@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { diagnoseMiner, isRateLimitRpcError, isTransientWsError, resetSharedApi } from '@/lib/flop-rpc';
+import { formatMinerReportMarkdown } from '@/lib/flop-triage';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -18,6 +19,7 @@ export async function OPTIONS() {
 export async function GET(req: NextRequest) {
   const miner = req.nextUrl.searchParams.get('miner') ?? req.nextUrl.searchParams.get('address') ?? '';
   const endpoint = req.nextUrl.searchParams.get('endpoint') ?? '';
+  const format = (req.nextUrl.searchParams.get('format') ?? 'json').toLowerCase();
 
   if (!miner.trim()) {
     return NextResponse.json(
@@ -34,6 +36,16 @@ export async function GET(req: NextRequest) {
       if (!isTransientWsError(firstErr)) throw firstErr;
       resetSharedApi(isRateLimitRpcError(firstErr));
       report = await diagnoseMiner(miner, endpoint);
+    }
+    if (format === 'md' || format === 'markdown') {
+      return new NextResponse(formatMinerReportMarkdown(report), {
+        status: 200,
+        headers: {
+          ...CORS_HEADERS,
+          'Content-Type': 'text/markdown; charset=utf-8',
+          'Cache-Control': 'public, max-age=15, s-maxage=30, stale-while-revalidate=120',
+        },
+      });
     }
     return NextResponse.json(report, {
       headers: {

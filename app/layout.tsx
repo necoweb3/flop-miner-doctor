@@ -22,9 +22,9 @@ export const metadata: Metadata = {
   alternates: {
     canonical: 'https://flopdoctor.xyz',
   },
-  title: 'FLOP Doctor | FLOP Testnet Intelligence OS, GPU Economics, Stake Radar & 16-Tool MCP',
+  title: 'FLOP Doctor | AI-Native FLOP Testnet OS, Triage, Pre-Flight & 18-Tool MCP',
   description:
-    'FLOP Doctor (flopdoctor.xyz): 100% read-only FLOP Network Testnet Intelligence OS: Live GPU Tier & Model Economics (/api/v1/market), Fleet-Wide D-0418 Stake Floor Radar (#4782), Multi-Miner Fleet Watchtower (/api/v1/fleet), Same-GPU Peer Benchmarks, Auto-Detected Incidents, Validator & DA Diagnostics, Live Tip & Mempool Radar, 5-source SDK 0.20.0 FLOP_INDEXER_URL, and Remote HTTP + 16-tool stdio MCP.',
+    'FLOP Doctor (flopdoctor.xyz): 100% read-only AI-Native FLOP Network Testnet OS: Error Triage (/api/v1/triage), Action Pre-Flight Gate (/api/v1/preflight), ?format=md diagnostics, Live GPU Tier & Model Economics, Fleet-Wide D-0418 Stake Floor Radar (#4782), Multi-Miner Fleet Watchtower, Same-GPU Peer Benchmarks, Incidents, 5-source FLOP_INDEXER_URL, and Remote HTTP + 18-tool/5-resource/5-prompt MCP.',
   keywords: [
     'FLOP Doctor',
     'flopdoctor.xyz',
@@ -47,15 +47,15 @@ export const metadata: Metadata = {
     type: 'website',
     siteName: 'FLOP Doctor',
     url: 'https://flopdoctor.xyz',
-    title: 'FLOP Doctor v4.0 | FLOP Testnet Intelligence OS, GPU Market, Stake Radar & 16-Tool MCP',
+    title: 'FLOP Doctor v4.1 | AI-Native FLOP Testnet OS, Error Triage, Pre-Flight & 18-Tool MCP',
     description:
-      '100% read-only FLOP Testnet Intelligence OS at flopdoctor.xyz: Live GPU Tier & Model Economics, Fleet-Wide D-0418 Stake Radar (#4782), Multi-Miner Fleet Watchtower, Same-GPU Peer Benchmarks, Auto-Detected Incidents, Validator & DA Audit, Live Tips, 5-source FLOP_INDEXER_URL & Remote HTTP + 16-tool MCP.',
+      '100% read-only AI-Native FLOP Testnet OS at flopdoctor.xyz: Error Triage, GO/BLOCK Pre-Flight Gate, ?format=md diagnostics, Live GPU Economics, D-0418 Stake Radar (#4782), Fleet Watchtower, Peer Benchmarks, 5-source FLOP_INDEXER_URL & Remote HTTP + 18-tool/5-resource/5-prompt MCP.',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'FLOP Doctor v4.0 | FLOP Testnet Intelligence OS, GPU Market & 16-Tool MCP',
+    title: 'FLOP Doctor v4.1 | AI-Native FLOP Testnet OS, Triage & 18-Tool MCP',
     description:
-      'FLOP Testnet GPU Tier & Model Economics (/api/v1/market), D-0418 Stake Floor Radar (#4782), Fleet Watchtower (/api/v1/fleet), Same-GPU Peer Benchmarks, Incidents, Live Tips, 5-source FLOP_INDEXER_URL & 16-Tool MCP at flopdoctor.xyz.',
+      'FLOP Testnet AI Error Triage (/api/v1/triage), Action Pre-Flight Gate (/api/v1/preflight), GPU Market Economics, D-0418 Stake Radar (#4782), Fleet Watchtower & 18-Tool/5-Resource/5-Prompt MCP at flopdoctor.xyz.',
   },
 };
 
@@ -66,7 +66,7 @@ const JSON_LD = {
   alternateName: 'flop-miner-doctor',
   applicationCategory: 'DeveloperApplication',
   operatingSystem: 'Web, Linux, macOS, Windows (Node.js 18+)',
-  softwareVersion: '4.0.0',
+  softwareVersion: '4.1.0',
   license: 'https://opensource.org/licenses/MIT',
   isAccessibleForFree: true,
   url: 'https://flopdoctor.xyz',

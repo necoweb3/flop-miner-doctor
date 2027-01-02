@@ -2,9 +2,9 @@
   "schemaVersion": "2025-06-18",
   "serverInfo": {
     "name": "flop-miner-doctor",
-    "title": "FLOP Doctor | FLOP Testnet Oracle, Incidents, Validator Audit, Tips & Diagnostics",
-    "version": "4.0.0",
-    "description": "FLOP Doctor (flopdoctor.xyz, formerly flop-miner-doctor): Zero-dependency, 100% read-only 16-tool MCP server (Remote Streamable HTTP + stdio), OpenAPI 3.1 REST Intelligence OS (runtime 1014062), Live GPU Tier & Model Economics (/api/v1/market), Fleet-Wide D-0418 Stake Floor Radar (/api/v1/stake-radar, #4782), Multi-Miner Fleet Watchtower (/api/v1/fleet), Auto-Detected Live Incidents Feed, Same-GPU Peer Benchmark, Validator & DA Diagnostics (#4717/#4743), Live Block Tip & Mempool Radar, 5-source FLOP_INDEXER_URL, and zero-dep diagnostic CLI for FLOP Network Testnet."
+    "title": "FLOP Doctor | AI-Native FLOP Testnet Triage, Pre-Flight, Oracle & Diagnostics",
+    "version": "4.1.0",
+    "description": "FLOP Doctor (flopdoctor.xyz, formerly flop-miner-doctor): Zero-dependency, 100% read-only Tier-1 MCP server (18 tools + 5 resources + 5 prompts, Remote Streamable HTTP + stdio), AI Error Triage (/api/v1/triage), GO/CAUTION/BLOCK Pre-Flight Gate (/api/v1/preflight), token-saving ?format=md & aiSummary, OpenAPI 3.1 REST Intelligence OS (runtime 1014062), Live GPU Tier & Model Economics (/api/v1/market), Fleet-Wide D-0418 Stake Floor Radar (/api/v1/stake-radar, #4782), Multi-Miner Fleet Watchtower (/api/v1/fleet), #4782-protected /api/v1/pick, and 5-source FLOP_INDEXER_URL."
   },
   "websiteUrl": "https://flopdoctor.xyz",
   "repository": "https://github.com/necoweb3/flop-miner-doctor",
@@ -25,7 +25,7 @@
     {
       "type": "streamable-http",
       "url": "https://flopdoctor.xyz/mcp",
-      "note": "Zero-install remote Streamable HTTP JSON-RPC 2.0 MCP endpoint"
+      "note": "Zero-install remote Streamable HTTP JSON-RPC 2.0 MCP endpoint (18 tools + 5 resources + 5 prompts)"
     },
     {
       "type": "stdio",
@@ -46,12 +46,14 @@
     "indexerEnv": "FLOP_INDEXER_URL=https://flopdoctor.xyz",
     "endpoints": [
       "GET /summary.md",
+      "GET|POST /api/v1/triage",
+      "GET /api/v1/preflight?action=open|timeout|settle|claim|upgrade",
       "GET /api/v1/oracle",
       "GET /api/v1/market",
       "GET /api/v1/stake-radar",
-      "GET /api/v1/fleet?miners=<SS58_1>,<SS58_2>",
+      "GET /api/v1/fleet?miners=<SS58_1>,<SS58_2>&format=md",
       "GET /api/v1/incidents",
-      "GET /api/v1/validator/<SS58>",
+      "GET /api/v1/validator/<SS58>?format=md",
       "GET /api/v1/tips?blocks=8",
       "GET /api/v1/pick?model=14b&maxFlop=2.5&limit=5",
       "GET /api/v1/pick?model=14b&broker=true&format=broker-sh",
@@ -61,13 +63,35 @@
       "GET /api/v1/wallet/<SS58>?fast=0",
       "POST /mcp",
       "GET /api/network",
-      "GET /api/diagnose?miner=<SS58>&endpoint=<OPTIONAL_HTTPS>",
-      "GET /api/agent?agent=<SS58>&channels=<OPTIONAL_0X_IDS>",
+      "GET /api/diagnose?miner=<SS58>&endpoint=<OPTIONAL_HTTPS>&format=md",
+      "GET /api/agent?agent=<SS58>&channels=<OPTIONAL_0X_IDS>&format=md",
       "GET /api/miners",
       "GET /api/upgrade"
     ]
   },
+  "resources": [
+    "flop://briefing/live",
+    "flop://incidents/live",
+    "flop://market/gpus",
+    "flop://stake-radar/live",
+    "flop://invariants/protocol"
+  ],
+  "prompts": [
+    "audit_my_miner",
+    "triage_my_error",
+    "preflight_open_session",
+    "rescue_my_agent",
+    "audit_my_fleet"
+  ],
   "tools": [
+    {
+      "name": "triage_flop_error",
+      "description": "AI-native FLOP Testnet error & log triage engine: paste any raw error or log line (+ optional miner/agent/validator SS58) to get root cause, doNotDo guardrails, live chain cross-checks, and ordered fix steps."
+    },
+    {
+      "name": "preflight_flop_action",
+      "description": "Live GO | CAUTION | BLOCK safety gate before signing open, timeout, settle, claim, or upgrade actions. Checks #4707 refund reserve, #4782 under-bonded target miner, #4452 underwater timeout loss, tips, mortal era, mailbox, and faucet."
+    },
     {
       "name": "get_network_oracle",
       "description": "1-call edge-cached FLOP Testnet Oracle: gas, live tips, faucet/sponsor queue, 3-pool voucher supplies, Period pool, fastest RPC, and protocol invariants (Decision #1, 30-block margin)."
@@ -78,7 +102,7 @@
     },
     {
       "name": "pick_best_flop_miner",
-      "description": "Smart live 5-source miner picker (hayesfloptribe + flopmesh + chaindeai + gridnode + mailbox) with 30-block margin (#4566), zombie-slot timeout skipping, broker=true mode, avoidBatchedSettle (#3583), and format=cmd."
+      "description": "Smart live 5-source miner picker (hayesfloptribe + flopmesh + chaindeai + gridnode + mailbox) with 30-block margin (#4566), #4782 under-bonded auto-exclusion, zombie-slot timeout skipping, broker=true mode, avoidBatchedSettle (#3583), and format=cmd."
     },
     {
       "name": "get_recent_settlements",
@@ -98,11 +122,11 @@
     },
     {
       "name": "diagnose_flop_miner",
-      "description": "Live on-chain + auto-probed HTTPS /session/offer miner diagnosis: calibration lease, gpu-probe-v1 record, D-0418 stake margin (#4782), #4384 failed-settle FLOP burn + realized G_n/hr & slot churn, Same-GPU Class Peer Benchmark, P0-P2 priorityActions, MinerBlockReward rank & payout, zombie slots, and operating balance."
+      "description": "Live on-chain + auto-probed HTTPS /session/offer miner diagnosis with aiSummary: calibration lease, gpu-probe-v1 record, D-0418 stake margin (#4782), #4384 failed-settle FLOP burn + realized G_n/hr & slot churn, Same-GPU Class Peer Benchmark, P0-P2 priorityActions, MinerBlockReward rank & payout, zombie slots, and operating balance."
     },
     {
       "name": "diagnose_flop_agent",
-      "description": "Live Agent Channel Rescue & 0.425 FLOP minerPaid spend-gate check with Substrate paymentInfo() recovery fee profitability and copy-ready timeout/expireForceOpen/finalize extrinsics."
+      "description": "Live Agent Channel Rescue & 0.425 FLOP minerPaid spend-gate check with aiSummary, Substrate paymentInfo() recovery fee profitability, and copy-ready timeout/expireForceOpen/finalize extrinsics."
     },
     {
       "name": "get_healthy_flop_miners",
@@ -114,7 +138,7 @@
     },
     {
       "name": "diagnose_flop_validator",
-      "description": "Read-only on-chain FLOP Testnet validator audit: session set, BABE/AuthDisc/Aleph keys, stake vs. floor, jail/slashing, producerCommittee block production (#4717), Aleph committee, and daRegistry endpoint (#4743)."
+      "description": "Read-only on-chain FLOP Testnet validator audit with aiSummary: session set, BABE/AuthDisc/Aleph keys, stake vs. floor, jail/slashing, producerCommittee block production (#4717), Aleph committee, and daRegistry endpoint (#4743)."
     },
     {
       "name": "get_flop_incidents",
@@ -130,7 +154,7 @@
     },
     {
       "name": "audit_flop_fleet",
-      "description": "Batch-audit up to 16 FLOP Testnet miners in 1 call: aggregated Period G_n, est. payout, ops reserve, D-0418 alerts, shareable ?fleet= URL & per-miner snapshots."
+      "description": "Batch-audit up to 16 FLOP Testnet miners in 1 call with aiSummary: aggregated Period G_n, est. payout, ops reserve, D-0418 alerts, shareable ?fleet= URL & per-miner snapshots."
     }
   ]
 }

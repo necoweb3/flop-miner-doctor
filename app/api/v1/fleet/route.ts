@@ -5,6 +5,7 @@ import {
   isTransientWsError,
   resetSharedApi,
 } from '@/lib/flop-rpc';
+import { formatFleetReportMarkdown } from '@/lib/flop-triage';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -25,6 +26,7 @@ export async function GET(req: NextRequest) {
     req.nextUrl.searchParams.get('miners') ??
     req.nextUrl.searchParams.get('addresses') ??
     '';
+  const format = (req.nextUrl.searchParams.get('format') ?? 'json').toLowerCase();
   const list = raw
     .split(/[\s,;]+/)
     .map((s) => s.trim())
@@ -45,6 +47,16 @@ export async function GET(req: NextRequest) {
       if (!isTransientWsError(firstErr)) throw firstErr;
       resetSharedApi(isRateLimitRpcError(firstErr));
       report = await auditMinerFleet(list);
+    }
+    if (format === 'md' || format === 'markdown') {
+      return new NextResponse(formatFleetReportMarkdown(report), {
+        status: 200,
+        headers: {
+          ...CORS_HEADERS,
+          'Content-Type': 'text/markdown; charset=utf-8',
+          'Cache-Control': 'public, max-age=15, s-maxage=30, stale-while-revalidate=120',
+        },
+      });
     }
     return NextResponse.json(report, {
       headers: {

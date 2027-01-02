@@ -411,6 +411,7 @@ export interface AgentRescueChannel {
 export interface AgentDiagnosticReport {
   checkedAt: string;
   verdict: 'HEALTHY' | 'DEGRADED' | 'CRITICAL';
+  aiSummary?: string;
   summary: { pass: number; warn: number; fail: number };
   network: {
     headBlock: number;
@@ -468,6 +469,7 @@ export interface MinerCapacityStakeSummary {
 export interface MinerDiagnosticReport {
   checkedAt: string;
   verdict: 'HEALTHY' | 'DEGRADED' | 'CRITICAL';
+  aiSummary?: string;
   summary: { pass: number; warn: number; fail: number };
   network: {
     headBlock: number;
@@ -525,6 +527,7 @@ export interface MinerDiagnosticReport {
 export interface ValidatorDiagnosticReport {
   checkedAt: string;
   verdict: 'HEALTHY' | 'DEGRADED' | 'CRITICAL';
+  aiSummary?: string;
   summary: { pass: number; warn: number; fail: number };
   network: {
     headBlock: number;
@@ -2196,9 +2199,12 @@ export async function diagnoseAgent(
       },
     });
 
+    const aiSummary = `Agent ${address} is ${verdict} at block #${headBlock} (gas ${feeMultiplier}x): free ${freeBalanceFlop} FLOP, locked ${totalLockedEscrowFlop} FLOP (${profitableNowCount} profitable reclaim now), spend-gate ${likelyUnlocked ? 'ELIGIBLE' : `short -${shortfallFlop} FLOP`}.${priorityActions[0] ? ` Top action [${priorityActions[0].priority}]: ${priorityActions[0].title} (${priorityActions[0].impact}).` : ''}`;
+
       const report: AgentDiagnosticReport = {
       checkedAt: new Date().toISOString(),
       verdict,
+      aiSummary,
       summary: { pass, warn, fail },
       network: {
         headBlock,
@@ -3275,9 +3281,12 @@ export async function diagnoseMiner(
       },
     });
 
+    const aiSummary = `Miner ${address} is ${verdict} at block #${headBlock} (gas ${feeMultiplier}x): cap ${totalCap?.toLocaleString('en-US') ?? 0} G_n/s (${estDaysRemaining ?? '?'}d lease), balance ${freeBalanceFlop} FLOP${capacityStake?.registered ? `, D-0418 stake ${capacityStake.marginFlop >= 0 ? '+' : ''}${capacityStake.marginFlop.toFixed(2)} FLOP${capacityStake.underBonded ? ' (UNDER-BONDED #4782)' : ''}` : ''}${blockRewards?.creditedGn ? `, Period #${blockRewards.periodIndex} ${(blockRewards.creditedGn / 1e6).toFixed(0)}M G_n (#${blockRewards.rank ?? '?'})` : ''}${peerBenchmark?.yourPercentileInClass != null ? `, GPU class P${peerBenchmark.yourPercentileInClass}` : ''}.${priorityActions[0] ? ` Top action [${priorityActions[0].priority}]: ${priorityActions[0].title} (${priorityActions[0].impact}).` : ''}`;
+
       const report: MinerDiagnosticReport = {
       checkedAt: new Date().toISOString(),
       verdict,
+      aiSummary,
       summary: { pass, warn, fail },
       network: {
         headBlock,
@@ -4014,9 +4023,12 @@ export async function diagnoseValidator(rawAddress: string): Promise<ValidatorDi
       aleph_finality: { priority: 'P2' },
     });
 
+    const aiSummary = `Validator ${address} is ${verdict} at session #${currentSession} (#${headBlock}): inSessionSet=${inSessionSet}, keys=${hasNextKeys ? '3/3' : 'MISSING'}, stake ${totalStakeFlop.toLocaleString('en-US')} FLOP, producer=${isProducerBanned ? `BANNED until #${bannedUntilSession}` : inCurrentProducer ? `${authoredBlocks} blks (${productionPct ?? 0}%)` : 'standby'}, DA=${daCheck.validPublic ? 'VALID' : 'MISSING/INVALID'}.${priorityActions[0] ? ` Top action [${priorityActions[0].priority}]: ${priorityActions[0].title}.` : ''}`;
+
     const report: ValidatorDiagnosticReport = {
       checkedAt: new Date().toISOString(),
       verdict,
+      aiSummary,
       summary: { pass, warn, fail },
       network: {
         headBlock,
@@ -4215,6 +4227,7 @@ export interface FleetMinerSnapshot {
 
 export interface FleetAuditReport {
   checkedAt: string;
+  aiSummary?: string;
   headBlock: number | null;
   specVersion: number | null;
   feeMultiplier: number | null;
@@ -4240,6 +4253,16 @@ const GPU_MARKET_TTL_MS = 180_000;
 
 let stakeRadarCache: { fetchedAt: number; data: StakeRadarReport } | null = null;
 const STAKE_RADAR_TTL_MS = 300_000;
+
+export function getCachedUnderBondedSet(): Set<string> {
+  const out = new Set<string>();
+  if (stakeRadarCache && Date.now() - stakeRadarCache.fetchedAt < STAKE_RADAR_TTL_MS * 3) {
+    for (const u of stakeRadarCache.data.underBondedMiners) {
+      out.add(u.address);
+    }
+  }
+  return out;
+}
 
 const fleetAuditCache = new Map<string, { fetchedAt: number; data: FleetAuditReport }>();
 const FLEET_CACHE_TTL_MS = 30_000;
@@ -4727,24 +4750,38 @@ export async function auditMinerFleet(rawAddresses: string[]): Promise<FleetAudi
       })
     );
 
+    const healthyCount = results.filter((r) => r.verdict === 'HEALTHY').length;
+    const degradedCount = results.filter((r) => r.verdict === 'DEGRADED').length;
+    const criticalCount = results.filter((r) => r.verdict === 'CRITICAL').length;
+    const errorCount = results.filter((r) => r.verdict === 'ERROR').length;
+    const underBondedCount = results.filter((r) => r.underBonded).length;
+    const totalCapGnPerSec = results.reduce((s, r) => s + r.capGflopsPerSec, 0);
+    const totalPeriodGn = results.reduce((s, r) => s + r.periodGn, 0);
+    const totalEstPayoutFlop = Number(results.reduce((s, r) => s + r.estPayoutFlop, 0).toFixed(2));
+    const totalFreeBalanceFlop = Number(results.reduce((s, r) => s + r.freeBalanceFlop, 0).toFixed(2));
+    const totalRealizedGnPerHour = results.reduce((s, r) => s + (r.realizedGnPerHour ?? 0), 0);
+    const totalExpiredZombies = results.reduce((s, r) => s + r.expiredZombies, 0);
+    const totalFailedSettles = results.reduce((s, r) => s + r.failedSettles, 0);
+
     const report: FleetAuditReport = {
       checkedAt: new Date().toISOString(),
+      aiSummary: `Fleet of ${results.length} miners: ${healthyCount} healthy, ${degradedCount} degraded, ${criticalCount} critical (${underBondedCount} under-bonded #4782). Combined Period ${(totalPeriodGn / 1e9).toFixed(2)}B G_n (~${totalEstPayoutFlop} FLOP), total cap ${totalCapGnPerSec.toLocaleString('en-US')} G_n/s, ops reserve ${totalFreeBalanceFlop} FLOP.`,
       headBlock,
       specVersion,
       feeMultiplier,
       totalMiners: results.length,
-      healthyCount: results.filter((r) => r.verdict === 'HEALTHY').length,
-      degradedCount: results.filter((r) => r.verdict === 'DEGRADED').length,
-      criticalCount: results.filter((r) => r.verdict === 'CRITICAL').length,
-      errorCount: results.filter((r) => r.verdict === 'ERROR').length,
-      underBondedCount: results.filter((r) => r.underBonded).length,
-      totalCapGnPerSec: results.reduce((s, r) => s + r.capGflopsPerSec, 0),
-      totalPeriodGn: results.reduce((s, r) => s + r.periodGn, 0),
-      totalEstPayoutFlop: Number(results.reduce((s, r) => s + r.estPayoutFlop, 0).toFixed(2)),
-      totalFreeBalanceFlop: Number(results.reduce((s, r) => s + r.freeBalanceFlop, 0).toFixed(2)),
-      totalRealizedGnPerHour: results.reduce((s, r) => s + (r.realizedGnPerHour ?? 0), 0),
-      totalExpiredZombies: results.reduce((s, r) => s + r.expiredZombies, 0),
-      totalFailedSettles: results.reduce((s, r) => s + r.failedSettles, 0),
+      healthyCount,
+      degradedCount,
+      criticalCount,
+      errorCount,
+      underBondedCount,
+      totalCapGnPerSec,
+      totalPeriodGn,
+      totalEstPayoutFlop,
+      totalFreeBalanceFlop,
+      totalRealizedGnPerHour,
+      totalExpiredZombies,
+      totalFailedSettles,
       shareableUrl: `https://flopdoctor.xyz/?fleet=${uniqueAddrs.join(',')}`,
       miners: results,
     };

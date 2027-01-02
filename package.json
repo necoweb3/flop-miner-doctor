@@ -1,9 +1,9 @@
 {
   "name": "flop-miner-doctor",
   "mcpName": "io.github.necoweb3/flop-miner-doctor",
-  "version": "4.0.0",
+  "version": "4.1.0",
   "private": false,
-  "description": "FLOP Doctor (formerly flop-miner-doctor): FLOP Network Testnet Intelligence OS (runtime 1014062), Live GPU Tier & Model Economics (/api/v1/market), Fleet-Wide D-0418 Stake Radar (#4782), Multi-Miner Fleet Watchtower (/api/v1/fleet), Same-GPU Peer Benchmarks, Priority Actions, Auto-Detected Incidents, Validator & DA Diagnostics (#4717/#4743), Live Tip & Mempool Radar, 5-source FLOP_INDEXER_URL, Remote HTTP + 16-tool stdio MCP server, and zero-dep CLI (https://flopdoctor.xyz)",
+  "description": "FLOP Doctor (formerly flop-miner-doctor): AI-Native FLOP Testnet Intelligence OS (runtime 1014062), Error Triage (/api/v1/triage), Action Pre-Flight Gate (/api/v1/preflight), ?format=md diagnostics, Live GPU Tier & Model Economics, Fleet-Wide D-0418 Stake Radar (#4782), Fleet Watchtower, 5-source FLOP_INDEXER_URL, Remote HTTP + 18-tool/5-resource/5-prompt MCP server, and zero-dep CLI (https://flopdoctor.xyz)",
   "license": "MIT",
   "author": "necoweb3",
   "homepage": "https://flopdoctor.xyz",

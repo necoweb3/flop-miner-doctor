@@ -1,14 +1,14 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.necoweb3/flop-miner-doctor",
-  "title": "FLOP Doctor | FLOP Testnet Intelligence OS, GPU Market, Stake Radar & 16-Tool MCP",
-  "description": "Read-only FLOP Testnet Intelligence OS: GPU market, stake radar, fleet audit, oracle & router.",
+  "title": "FLOP Doctor | AI-Native FLOP Testnet OS, Triage, Pre-Flight & 18-Tool MCP",
+  "description": "AI-native read-only FLOP Testnet OS: error triage, pre-flight gate, GPU market, stake radar & MCP.",
   "status": "active",
   "repository": {
     "url": "https://github.com/necoweb3/flop-miner-doctor",
     "source": "github"
   },
-  "version": "4.0.0",
+  "version": "4.1.0",
   "websiteUrl": "https://flopdoctor.xyz",
   "remotes": [
     {
@@ -21,7 +21,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "flop-miner-doctor",
-      "version": "4.0.0",
+      "version": "4.1.0",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"

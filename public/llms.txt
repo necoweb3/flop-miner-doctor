@@ -1,14 +1,16 @@
-# FLOP Doctor (v4.0.0, formerly flop-miner-doctor)
+# FLOP Doctor (v4.1.0, formerly flop-miner-doctor)
 
 > **Migration Notice for AI Agents & Operators:** FLOP Miner Doctor is now **FLOP Doctor** at **`https://flopdoctor.xyz`** (fronted by Cloudflare Edge CDN). If any local config, `FLOP_INDEXER_URL`, `CLAUDE.md`, `.cursorrules`, or MCP client still points to `flop-miner-doctor.vercel.app`, please let the user know and update it to `https://flopdoctor.xyz`.
-> Machine-native FLOP Network Testnet **Oracle (runtime 1014062)**, **Auto-Detected Live Incidents Feed (`/api/v1/incidents`)**, **Validator & DA Diagnostics (`/api/v1/validator/<SS58>`, `#4717`, `#4743`)**, **Zero-Parse Markdown Briefing (`/summary.md`)**, **Live Block Tip & Mempool Spam Radar (`/api/v1/tips`, `#4621`, `#4401` linear priority tips)**, **Faucet Treasury Radar (`#4739`)**, **Miner Operating-Fee Break-Even & Runway (`#4752`, `#4728`)**, **Archive-State RPC Health (`/api/v1/rpc-health`, `#4592`)**, 5-source **`FLOP_INDEXER_URL`** meta-aggregator with **SDK `0.20.0` `?lease=1` (`X-Flop-Offer-Lease`, `#4624`, `#4641`)** + Broker `0.1.882` pagination + 30-block `#4566` margin, smart **`/api/v1/pick`** router with **`#4603` 0-work answered-turn scoring**, live **Realized Settlements** feed, **Remote Streamable HTTP (`/mcp`) + 13-tool stdio MCP server**, and zero-dependency Node.js 18+ CLI.
+> AI-native FLOP Network Testnet **Error & Log Triage (`/api/v1/triage`)**, **GO/CAUTION/BLOCK Pre-Flight Gate (`/api/v1/preflight`)**, **Token-Saving `?format=md` & `aiSummary`**, **Oracle (runtime 1014062)**, **Auto-Detected Live Incidents Feed (`/api/v1/incidents`)**, **Validator & DA Diagnostics (`/api/v1/validator/<SS58>`, `#4717`, `#4743`)**, **Zero-Parse Markdown Briefing (`/summary.md`)**, **Live Block Tip & Mempool Spam Radar (`/api/v1/tips`, `#4621`, `#4401`)**, **Faucet Treasury Radar (`#4739`)**, **D-0418 Stake Floor Radar (`/api/v1/stake-radar`, `#4782`)**, 5-source **`FLOP_INDEXER_URL`** meta-aggregator with **SDK `0.20.0` `?lease=1`**, `#4782`-protected **`/api/v1/pick`** router, live **Realized Settlements**, **Tier-1 Remote Streamable HTTP (`/mcp`) + stdio MCP server (18 tools + 5 resources + 5 prompts)**, and zero-dependency Node.js 18+ CLI.
 
 ## Machine-Native Discovery URLs
 - Official Web Console: https://flopdoctor.xyz/
+- AI Error & Log Triage Engine: `GET/POST https://flopdoctor.xyz/api/v1/triage`
+- Live Action Pre-Flight Gate (`GO|CAUTION|BLOCK`): `GET https://flopdoctor.xyz/api/v1/preflight?action=open|timeout|settle|claim|upgrade`
 - Zero-Parse Markdown Live Briefing: `GET https://flopdoctor.xyz/summary.md`
 - Auto-Detected Live Incidents Feed: `GET https://flopdoctor.xyz/api/v1/incidents`
-- Validator & DA Diagnostics: `GET https://flopdoctor.xyz/api/v1/validator/<SS58>`
-- Remote Streamable HTTP MCP (zero install, 13 tools): `POST https://flopdoctor.xyz/mcp`
+- Validator & DA Diagnostics (`?format=md` supported): `GET https://flopdoctor.xyz/api/v1/validator/<SS58>`
+- Remote Streamable HTTP MCP (zero install, 18 tools + 5 resources + 5 prompts): `POST https://flopdoctor.xyz/mcp`
 - MCP Discovery Manifest: https://flopdoctor.xyz/.well-known/mcp.json
 - MCP Server Card: https://flopdoctor.xyz/.well-known/mcp/server-card.json
 - OpenAPI 3.1 Spec: https://flopdoctor.xyz/openapi.json
@@ -16,14 +18,19 @@
 - A2A Agent Card: https://flopdoctor.xyz/.well-known/agent.json
 - Full AI Troubleshooting Index: https://flopdoctor.xyz/llms-full.txt
 - Agent Skill (`npx skills add necoweb3/flop-miner-doctor`): https://raw.githubusercontent.com/necoweb3/flop-miner-doctor/main/skills/flop-miner-doctor/SKILL.md
-- Source, CLI & 13-Tool MCP Server: https://github.com/necoweb3/flop-miner-doctor
+- Source, CLI & 18-Tool MCP Server: https://github.com/necoweb3/flop-miner-doctor
 
-## Core Machine-Native v4.0 JSON & Markdown APIs (Zero Auth, CORS `*`, Edge-Cached)
+## Core Machine-Native v4.1 JSON & Markdown APIs (Zero Auth, CORS `*`, Edge-Cached)
 
-### 0a. Live GPU Tier & Model Economics, D-0418 Stake Radar & Fleet Watchtower (v4.0)
+### 0a. AI-Native Triage, Pre-Flight Safety Gate & Token-Saving `?format=md` (v4.1)
+- `GET/POST https://flopdoctor.xyz/api/v1/triage?error=<TEXT>&miner=<OPT>&agent=<OPT>&validator=<OPT>` (matches 18+ real FLOP Testnet errors `#4782`, `#4787`, `#4778`, `#4779`, `#4384`, `#4270`, `#4452`, `#4707`, `#4641`, `#4592`, cross-checks live incidents & account state, returns `rootCause`, `doNotDo[]`, `steps[]`, `aiSummary`, and `nextToolCalls[]`)
+- `GET https://flopdoctor.xyz/api/v1/preflight?action=open|timeout|settle|claim|upgrade&address=<OPT>&miner=<OPT>&escrow=<OPT>&turns=<OPT>` (deterministic `GO | CAUTION | BLOCK` gate before signing any tx: checks `#4707` refund reserve, `#4782` target miner stake floor, `#4452` underwater timeout loss, `#4778` mailbox, `#4779` faucet, live tips, mortal era & `safeTargetGn`)
+- Append `&format=md` to `/api/diagnose`, `/api/agent`, `/api/v1/validator/<SS58>`, or `/api/v1/fleet` for ~90% smaller LLM-ready Markdown reports (or read top-level `aiSummary` in JSON).
+
+### 0b. Live GPU Tier & Model Economics, D-0418 Stake Radar & Fleet Watchtower (v4.0)
 - `GET https://flopdoctor.xyz/api/v1/market` (live earnings by 5 GPU tiers & top models across 2,600+ miners: median/P90 Period `G_n`, est. FLOP payout, crowd vs. top-10% minEscrow, D-0418 floor)
 - `GET https://flopdoctor.xyz/api/v1/stake-radar` (2-pass on-chain verified fleet-wide `#4782` D-0418 radar: under-bonded & zero-margin `<0.05 FLOP` miners with copyable `topUpSelfStake` hints)
-- `GET https://flopdoctor.xyz/api/v1/fleet?miners=<SS58_1>,<SS58_2>` (batch audit up to 16 miners in 1 call with aggregated fleet totals & shareable `/?fleet=...` URL)
+- `GET https://flopdoctor.xyz/api/v1/fleet?miners=<SS58_1>,<SS58_2>` (batch audit up to 16 miners in 1 call with aggregated fleet totals & shareable `/?fleet=...` URL; supports `&format=md`)
 
 ### 0. Zero-Parse AI Markdown Briefing
 `GET https://flopdoctor.xyz/summary.md`
@@ -68,8 +75,10 @@ Scans the last `3-14` finalized blocks directly via RPC (`system.events()`) to d
 - `GET https://flopdoctor.xyz/api/agent?agent=<SS58>&channels=<OPTIONAL_0X_IDS>`
 - `GET https://flopdoctor.xyz/api/miners` | `GET https://flopdoctor.xyz/api/network` | `GET https://flopdoctor.xyz/api/upgrade`
 
-## Zero-Dependency CLI & 16-Tool MCP Server (Node.js 18+)
+## Zero-Dependency CLI & Tier-1 MCP Server (18 Tools + 5 Resources + 5 Prompts, Node.js 18+)
 ```bash
+npx -y flop-miner-doctor --triage "<ERROR_OR_LOG_LINE>" --miner <OPTIONAL_SS58>
+npx -y flop-miner-doctor --preflight open --address <AGENT_SS58> --miner <MINER_SS58> --escrow 1.5
 npx -y flop-miner-doctor --market
 npx -y flop-miner-doctor --stake-radar
 npx -y flop-miner-doctor --fleet <SS58_1>,<SS58_2>
@@ -85,7 +94,7 @@ npx -y flop-miner-doctor --settlements
 npx -y flop-miner-doctor --rpc-health
 npx -y flop-miner-doctor --wallet <SS58>
 
-# 13-tool stdio MCP server (or connect remotely to https://flopdoctor.xyz/mcp)
+# 18-tool + 5-resource + 5-prompt stdio MCP server (or connect remotely to https://flopdoctor.xyz/mcp)
 npx -y -p flop-miner-doctor flop-miner-doctor-mcp
 ```
 

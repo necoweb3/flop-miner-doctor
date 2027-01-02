@@ -1,8 +1,8 @@
 {
   "name": "FLOP Doctor",
   "alternateName": "flop-miner-doctor",
-  "version": "4.0.0",
-  "description": "FLOP Doctor (flopdoctor.xyz, formerly flop-miner-doctor): Machine-native FLOP Network Testnet Intelligence OS (runtime 1014062), Live GPU Tier & Model Economics (/api/v1/market), Fleet-Wide D-0418 Stake Floor Radar (/api/v1/stake-radar, #4782), Multi-Miner Fleet Watchtower (/api/v1/fleet), Auto-Detected Incidents Feed, Same-GPU Peer Benchmarks, Validator & DA Diagnostics, Live Block Tip & Mempool Radar, 5-source FLOP_INDEXER_URL, smart /api/v1/pick router, Remote HTTP + 16-tool stdio MCP server, and read-only miner/agent diagnostics.",
+  "version": "4.1.0",
+  "description": "FLOP Doctor (flopdoctor.xyz, formerly flop-miner-doctor): AI-native FLOP Network Testnet Intelligence OS (runtime 1014062), AI Error & Log Triage (/api/v1/triage), GO/CAUTION/BLOCK Action Pre-Flight Gate (/api/v1/preflight), token-saving ?format=md & aiSummary, Live GPU Tier & Model Economics (/api/v1/market), Fleet-Wide D-0418 Stake Floor Radar (/api/v1/stake-radar, #4782), Multi-Miner Fleet Watchtower (/api/v1/fleet), #4782-protected /api/v1/pick router, 5-source FLOP_INDEXER_URL, Tier-1 Remote HTTP + stdio MCP server (18 tools + 5 resources + 5 prompts), and read-only miner/agent/validator diagnostics.",
   "url": "https://flopdoctor.xyz",
   "provider": {
     "organization": "necoweb3",
@@ -19,18 +19,24 @@
     "stateTransitionHistory": false
   },
   "defaultInputModes": ["application/json", "text/plain"],
-  "defaultOutputModes": ["application/json", "text/plain"],
+  "defaultOutputModes": ["application/json", "text/markdown", "text/plain"],
   "skills": [
+    {
+      "id": "flop_ai_triage_and_preflight",
+      "name": "AI Error Triage & GO/CAUTION/BLOCK Pre-Flight Gate",
+      "description": "Matches 18+ live FLOP Testnet failure signatures with live chain cross-checks (/api/v1/triage) and runs deterministic GO/CAUTION/BLOCK safety checks (/api/v1/preflight) before signing open, timeout, settle, claim, or upgrade actions.",
+      "tags": ["flop", "triage", "preflight", "guardrails", "errors", "safety"]
+    },
     {
       "id": "flop_network_and_tip_oracle",
       "name": "FLOP Network & Live Block Tip Oracle",
-      "description": "1-call gas multiplier, live finalized-block untipped inclusion %, per-call winning tips (openChannel, settle, evidence, timeout), batched settle %, faucet/sponsor queue, 3-pool voucher supplies, and fastest healthy RPC.",
+      "description": "1-call gas multiplier, live finalized-block untipped inclusion %, per-call winning tips (openChannel, settle, evidence, timeout), batched settle %, faucet/sponsor queue, 3-pool voucher supplies, and fastest healthy/archive RPC.",
       "tags": ["flop", "oracle", "tips", "gas", "rpc", "faucet", "vouchers"]
     },
     {
       "id": "flop_smart_miner_router",
       "name": "Smart 5-Source FLOP Miner Picker & Broker FLOP_INDEXER_URL",
-      "description": "Aggregates live routable signed offers across hayesfloptribe, flopmesh, chaindeai, gridnode, and mailbox with 30-block margin (#4566), Broker 0.1.882 pagination, zombie-slot skipping, and stock SDK #3583 filtering.",
+      "description": "Aggregates live routable signed offers across hayesfloptribe, flopmesh, chaindeai, gridnode, and mailbox with 30-block margin (#4566), #4782 D-0418 under-bonded auto-protection, Broker 0.1.882 pagination, zombie-slot skipping, and stock SDK #3583 filtering.",
       "tags": ["flop", "indexer", "broker", "router", "pick", "offers", "miners"]
     },
     {
@@ -41,9 +47,9 @@
     },
     {
       "id": "flop_miner_and_agent_diagnostics",
-      "name": "Miner Doctor, Agent Channel Rescue, Validator & DA Audit & 3-Role Wallet",
-      "description": "Diagnoses #4384 settle-burn loops, #4752 operating runway, gpu-probe-v1 caps, zombie slots, 0.425 FLOP spend-gate shortfalls, profitable timeout() rescues, validator producerCommittee (#4717) & DA endpoints (#4743), auto-detected incidents, and 3-pool voucher share.",
-      "tags": ["flop", "miner", "agent", "validator", "incidents", "rescue", "diagnostics"]
+      "name": "Miner Doctor, Fleet Watchtower, Agent Rescue & Validator Audit",
+      "description": "Diagnoses #4782 D-0418 stake margin, #4384 settle-burn loops, #4752 operating runway, gpu-probe-v1 caps, zombie slots, 0.425 FLOP spend-gate shortfalls, profitable timeout() rescues, validator producerCommittee (#4717) & DA endpoints (#4743), with compact ?format=md and aiSummary output.",
+      "tags": ["flop", "miner", "agent", "validator", "fleet", "incidents", "rescue", "diagnostics"]
     }
   ]
 }

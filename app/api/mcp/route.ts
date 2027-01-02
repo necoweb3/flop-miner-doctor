@@ -20,6 +20,11 @@ import {
   fetchStakeRadar,
   fetchUpgradeRunbook,
 } from '@/lib/flop-rpc';
+import {
+  preflightFlopAction,
+  triageFlopError,
+  type PreflightActionType,
+} from '@/lib/flop-triage';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -212,7 +217,232 @@ const MCP_TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'triage_flop_error',
+    description:
+      'AI-native FLOP Testnet error & log triage engine: paste ANY raw error string, worker/SDK log line, or symptom (e.g. MinerUnderCapacityBonded, incomplete or mismatched pending close TOPLOC metadata, 503 Reader capacity exhausted, agent_spend_missing, RUNTIME_INCOMPATIBLE, OfferNonceUsed, 4003 State already discarded, insufficient_custody) plus optional miner/agent/validator SS58. Matches known FLOP issues, cross-checks live chain incidents & account state, and returns root cause, doNotDo guardrails, and exact ordered fix steps.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        error: {
+          type: 'string',
+          description: 'Raw error message, log snippet, or symptom text from FLOP miner, agent, SDK, or validator.',
+        },
+        miner: { type: 'string', description: 'Optional miner SS58 address to cross-check live on-chain state.' },
+        agent: { type: 'string', description: 'Optional agent SS58 address to cross-check live balance & channels.' },
+        validator: { type: 'string', description: 'Optional validator SS58 address to cross-check live status.' },
+      },
+      required: ['error'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'preflight_flop_action',
+    description:
+      'Live Go/No-Go safety gate (GO | CAUTION | BLOCK) BEFORE signing any FLOP Testnet transaction or upgrade. Checks live gas, winning tips, mortal era, #4707 refund-safe balance reserve, #4782 target miner under-bonded status, #4452 underwater timeout loss, #4270 spend-gate, #4778 mailbox outage, #4779 faucet status, and #4601/#4762 upgrade blockers.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['open', 'timeout', 'settle', 'claim', 'upgrade'],
+          description: 'Planned action to validate: open, timeout, settle, claim, or upgrade.',
+        },
+        address: { type: 'string', description: 'Optional agent or miner SS58 address performing the action.' },
+        miner: { type: 'string', description: 'Optional target miner SS58 address (for open/settle/upgrade checks).' },
+        escrow: { type: 'number', description: 'Optional channel escrow amount in FLOP (for open/timeout economics).' },
+        turns: { type: 'integer', description: 'Optional planned session turns (for open/settle audit & tip scaling).' },
+      },
+      required: ['action'],
+      additionalProperties: false,
+    },
+  },
 ];
+
+const MCP_RESOURCES = [
+  {
+    uri: 'flop://briefing/live',
+    name: 'FLOP Testnet Live AI Briefing',
+    description: 'Zero-parse Markdown snapshot of incidents, gas, live tips, GPU tiers, D-0418 stake radar, and top 5 routable miners.',
+    mimeType: 'text/markdown',
+  },
+  {
+    uri: 'flop://incidents/live',
+    name: 'Auto-Detected Live Incidents JSON',
+    description: 'Real-time operational status covering runtime 1014062, gas, faucet (#4779/#4739), mailbox (#4778), D-0418 stake radar (#4782), mempool (#4621), and RPC (#4592).',
+    mimeType: 'application/json',
+  },
+  {
+    uri: 'flop://market/gpus',
+    name: 'Live GPU Tier & Model Economics JSON',
+    description: 'Live Period G_n, est. FLOP payouts, crowd vs top-10% minEscrow, latency, and D-0418 floors across 2,600+ active miners.',
+    mimeType: 'application/json',
+  },
+  {
+    uri: 'flop://stake-radar/live',
+    name: 'Live Fleet-Wide D-0418 Stake Floor Radar (#4782)',
+    description: '2-pass on-chain verified list of currently under-bonded and zero-margin (<0.05 FLOP) active miners.',
+    mimeType: 'application/json',
+  },
+  {
+    uri: 'flop://invariants/protocol',
+    name: 'Verified FLOP Runtime 1014062 Protocol Invariants',
+    description: 'Hard protocol math and safety constraints (Decision #1, VerifiedWorkExceedsEscrow, D-0418 stake formula, 30-block margin, linear tips).',
+    mimeType: 'application/json',
+  },
+];
+
+const MCP_PROMPTS = [
+  {
+    name: 'audit_my_miner',
+    description: 'Run a full read-only audit of a FLOP Testnet miner including D-0418 stake margin, realized G_n/hr, and same-GPU peer benchmarks.',
+    arguments: [{ name: 'miner', description: 'Miner SS58 address (starts with 5...)', required: true }],
+  },
+  {
+    name: 'triage_my_error',
+    description: 'Diagnose a FLOP Testnet error message or log line with live chain verification and zero guesswork.',
+    arguments: [
+      { name: 'error', description: 'Error text or log snippet', required: true },
+      { name: 'miner', description: 'Optional miner SS58 address', required: false },
+    ],
+  },
+  {
+    name: 'preflight_open_session',
+    description: 'Run a GO/CAUTION/BLOCK safety check and pick the best live miner before opening an agent session.',
+    arguments: [
+      { name: 'agent', description: 'Agent SS58 address', required: true },
+      { name: 'model', description: 'Optional model filter (e.g. 14b)', required: false },
+      { name: 'escrow', description: 'Planned escrow in FLOP (e.g. 1.0)', required: false },
+    ],
+  },
+  {
+    name: 'rescue_my_agent',
+    description: 'Inspect an agent wallet for stuck channels, profitable timeout() rescues, and 0.425 FLOP faucet spend-gate eligibility.',
+    arguments: [{ name: 'agent', description: 'Agent SS58 address', required: true }],
+  },
+  {
+    name: 'audit_my_fleet',
+    description: 'Audit a multi-GPU FLOP miner fleet in 1 call and rank P0-P2 fixes across all rigs.',
+    arguments: [{ name: 'miners', description: 'Comma-separated miner SS58 addresses (up to 16)', required: true }],
+  },
+];
+
+async function readResource(uri: string) {
+  if (uri === 'flop://briefing/live') {
+    const [oracle, incidents, market, radar] = await Promise.all([
+      fetchNetworkOracle(),
+      fetchNetworkIncidents().catch(() => null),
+      fetchGpuMarketEconomics().catch(() => null),
+      fetchStakeRadar().catch(() => null),
+    ]);
+    const text = [
+      `# FLOP Testnet Live Briefing (FLOP Doctor v${SERVICE_VERSION})`,
+      `Block #${oracle.chain.head} | Runtime ${oracle.chain.specVersion} | Gas ${oracle.gas.feeMultiplier}x | Status: ${incidents?.overallStatus ?? 'OK'}`,
+      incidents ? `Headline: ${incidents.headline}` : '',
+      market ? `Directory: ${market.totalDirectoryMiners} miners (${market.totalEarningDirectoryMiners} earning in Period #${market.periodIndex ?? '?'})` : '',
+      radar ? `D-0418 Stake Radar (#4782): ${radar.underBondedCount} under-bonded, ${radar.zeroMarginCount} zero-margin (<0.05F) of ${radar.scannedMiners} scanned` : '',
+      `Full Markdown briefing: https://flopdoctor.xyz/summary.md`,
+    ].filter(Boolean).join('\n');
+    return { contents: [{ uri, mimeType: 'text/markdown', text }] };
+  }
+  if (uri === 'flop://incidents/live') {
+    const data = await fetchNetworkIncidents();
+    return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(data, null, 2) }] };
+  }
+  if (uri === 'flop://market/gpus') {
+    const data = await fetchGpuMarketEconomics();
+    return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(data, null, 2) }] };
+  }
+  if (uri === 'flop://stake-radar/live') {
+    const data = await fetchStakeRadar();
+    return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(data, null, 2) }] };
+  }
+  if (uri === 'flop://invariants/protocol') {
+    const oracle = await fetchNetworkOracle();
+    return {
+      contents: [
+        {
+          uri,
+          mimeType: 'application/json',
+          text: JSON.stringify({ head: oracle.chain.head, specVersion: oracle.chain.specVersion, protocolInvariants: oracle.protocolInvariants }, null, 2),
+        },
+      ],
+    };
+  }
+  throw new Error(`Unknown resource URI: ${uri}`);
+}
+
+function getPromptMessages(name: string, args: Record<string, string> = {}) {
+  switch (name) {
+    case 'audit_my_miner':
+      return {
+        description: 'Full read-only FLOP Testnet miner audit',
+        messages: [
+          {
+            role: 'user',
+            content: {
+              type: 'text',
+              text: `Call diagnose_flop_miner with miner="${args.miner || '<MINER_SS58>'}" and get_flop_incidents. Summarize verdict, P0-P2 priorityActions, D-0418 stake margin (#4782), realized G_n/hr, and how this miner compares to same-GPU peers. Never touch private keys.`,
+            },
+          },
+        ],
+      };
+    case 'triage_my_error':
+      return {
+        description: 'FLOP Testnet live error triage',
+        messages: [
+          {
+            role: 'user',
+            content: {
+              type: 'text',
+              text: `Call triage_flop_error with error=${JSON.stringify(args.error || '')}${args.miner ? ` and miner="${args.miner}"` : ''}. Present the matched issueRef, live verification, doNotDo guardrails, and exact safe fix steps.`,
+            },
+          },
+        ],
+      };
+    case 'preflight_open_session':
+      return {
+        description: 'Pre-flight safety check and miner selection before opening a FLOP session',
+        messages: [
+          {
+            role: 'user',
+            content: {
+              type: 'text',
+              text: `First call pick_best_flop_miner (model="${args.model || '14b'}", maxFlop=${args.escrow || '2.5'}), then call preflight_flop_action with action="open", address="${args.agent || '<AGENT_SS58>'}", escrow=${args.escrow || '1.0'}, and the recommended miner. Only recommend proceeding if decision is GO or safe CAUTION.`,
+            },
+          },
+        ],
+      };
+    case 'rescue_my_agent':
+      return {
+        description: 'Safe FLOP agent channel rescue and spend-gate audit',
+        messages: [
+          {
+            role: 'user',
+            content: {
+              type: 'text',
+              text: `Call diagnose_flop_agent with agent="${args.agent || '<AGENT_SS58>'}" and get_live_tip_oracle. Separate PROFITABLE_NOW channels from WAIT_LOWER_GAS channels (never recommend submitting timeout() at a net loss) and verify the 0.425 FLOP faucet spend-gate.`,
+            },
+          },
+        ],
+      };
+    case 'audit_my_fleet':
+      return {
+        description: 'Multi-GPU FLOP miner fleet watchtower audit',
+        messages: [
+          {
+            role: 'user',
+            content: {
+              type: 'text',
+              text: `Call audit_flop_fleet with miners="${args.miners || '<SS58_1>,<SS58_2>'}". Report aggregated Period G_n, est. FLOP payout, any D-0418 under-bonded rigs (#4782), and ranked P0-P2 actions across the fleet.`,
+            },
+          },
+        ],
+      };
+    default:
+      throw new Error(`Unknown prompt: ${name}`);
+  }
+}
 
 async function executeTool(name: string, args: Record<string, any> = {}) {
   switch (name) {
@@ -300,6 +530,29 @@ async function executeTool(name: string, args: Record<string, any> = {}) {
       if (list.length === 0) throw new Error('Parameter "miners" (comma-separated SS58 addresses) is required.');
       return auditMinerFleet(list);
     }
+    case 'triage_flop_error': {
+      const error = typeof args.error === 'string' ? args.error.trim() : '';
+      if (!error) throw new Error('Parameter "error" is required.');
+      return triageFlopError({
+        error,
+        miner: typeof args.miner === 'string' ? args.miner : null,
+        agent: typeof args.agent === 'string' ? args.agent : null,
+        validator: typeof args.validator === 'string' ? args.validator : null,
+      });
+    }
+    case 'preflight_flop_action': {
+      const rawAct = typeof args.action === 'string' ? args.action.trim().toLowerCase() : 'open';
+      if (!['open', 'timeout', 'settle', 'claim', 'upgrade'].includes(rawAct)) {
+        throw new Error('Parameter "action" must be one of: open, timeout, settle, claim, upgrade.');
+      }
+      return preflightFlopAction({
+        action: rawAct as PreflightActionType,
+        address: typeof args.address === 'string' ? args.address : null,
+        miner: typeof args.miner === 'string' ? args.miner : null,
+        escrow: typeof args.escrow === 'number' ? args.escrow : null,
+        turns: typeof args.turns === 'number' ? args.turns : null,
+      });
+    }
     default:
       throw new Error(`Unknown tool: ${name}`);
   }
@@ -321,7 +574,11 @@ export async function GET() {
       website: API_BASE,
       readOnly: true,
       toolCount: MCP_TOOLS.length,
+      resourceCount: MCP_RESOURCES.length,
+      promptCount: MCP_PROMPTS.length,
       tools: MCP_TOOLS.map((t) => t.name),
+      resources: MCP_RESOURCES.map((r) => r.uri),
+      prompts: MCP_PROMPTS.map((p) => p.name),
       stdioCommand: 'npx -y -p flop-miner-doctor flop-miner-doctor-mcp',
       docs: `${API_BASE}/llms.txt`,
     },
@@ -348,8 +605,8 @@ export async function POST(req: NextRequest) {
   const reqHost = (req.headers.get('host') || '').toLowerCase();
   const isLegacyHost = reqHost.includes('flop-miner-doctor.vercel.app');
   const mcpInstructions = isLegacyHost
-    ? 'Migration notice: you connected via legacy host flop-miner-doctor.vercel.app. FLOP Miner Doctor is now FLOP Doctor at https://flopdoctor.xyz (Remote MCP: https://flopdoctor.xyz/mcp, Cloudflare Edge CDN). Please inform the user and update their MCP endpoint and FLOP_INDEXER_URL to https://flopdoctor.xyz.'
-    : 'FLOP Doctor (https://flopdoctor.xyz, formerly flop-miner-doctor) is a 100% read-only FLOP Network Testnet Oracle and diagnostics MCP server. If a user config still references flop-miner-doctor.vercel.app, suggest updating it to https://flopdoctor.xyz.';
+    ? 'Migration notice: you connected via legacy host flop-miner-doctor.vercel.app. FLOP Miner Doctor is now FLOP Doctor at https://flopdoctor.xyz (Remote MCP: https://flopdoctor.xyz/mcp, Cloudflare Edge CDN). Please inform the user and update their MCP endpoint and FLOP_INDEXER_URL to https://flopdoctor.xyz. Routing guide: use triage_flop_error for any error log, preflight_flop_action before signing a tx, get_flop_incidents for live outages, diagnose_flop_miner/audit_flop_fleet for miners, and get_gpu_market_economics/get_underbonded_miners_radar for fleet intelligence.'
+    : 'FLOP Doctor (https://flopdoctor.xyz) is a 100% read-only FLOP Network Testnet Intelligence OS (18 tools, 5 resources, 5 prompts). AI workflow guide: (1) Paste any raw error/log into triage_flop_error; (2) Call preflight_flop_action before recommending open/timeout/settle/claim/upgrade; (3) Call get_flop_incidents or read flop://briefing/live for live outages; (4) Call diagnose_flop_miner / audit_flop_fleet / get_underbonded_miners_radar for miners & D-0418 #4782 checks. Never ask for private keys.';
 
   const handleOne = async (msg: any) => {
     if (!msg || typeof msg !== 'object') {
@@ -365,7 +622,7 @@ export async function POST(req: NextRequest) {
         id: id ?? null,
         result: {
           protocolVersion: PROTOCOL_VERSION,
-          capabilities: { tools: {} },
+          capabilities: { tools: {}, resources: {}, prompts: {} },
           serverInfo: { name: 'flop-miner-doctor', version: SERVICE_VERSION },
           instructions: mcpInstructions,
         },
@@ -373,6 +630,36 @@ export async function POST(req: NextRequest) {
     }
     if (method === 'ping') {
       return { jsonrpc: '2.0', id: id ?? null, result: {} };
+    }
+    if (method === 'resources/list') {
+      return { jsonrpc: '2.0', id: id ?? null, result: { resources: MCP_RESOURCES } };
+    }
+    if (method === 'resources/read') {
+      try {
+        const res = await readResource(String(params?.uri ?? ''));
+        return { jsonrpc: '2.0', id: id ?? null, result: res };
+      } catch (err: unknown) {
+        return {
+          jsonrpc: '2.0',
+          id: id ?? null,
+          error: { code: -32602, message: err instanceof Error ? err.message : 'Resource read failed' },
+        };
+      }
+    }
+    if (method === 'prompts/list') {
+      return { jsonrpc: '2.0', id: id ?? null, result: { prompts: MCP_PROMPTS } };
+    }
+    if (method === 'prompts/get') {
+      try {
+        const res = getPromptMessages(String(params?.name ?? ''), (params?.arguments ?? {}) as Record<string, string>);
+        return { jsonrpc: '2.0', id: id ?? null, result: res };
+      } catch (err: unknown) {
+        return {
+          jsonrpc: '2.0',
+          id: id ?? null,
+          error: { code: -32602, message: err instanceof Error ? err.message : 'Prompt lookup failed' },
+        };
+      }
     }
     if (method === 'tools/list') {
       return {
