@@ -78,6 +78,8 @@ export function svgBadgeHeaders(maxAgeSec = 120): Record<string, string> {
     'Content-Type': 'image/svg+xml; charset=utf-8',
     'Access-Control-Allow-Origin': '*',
     'Cache-Control': `public, max-age=${Math.min(60, maxAgeSec)}, s-maxage=${maxAgeSec}, stale-while-revalidate=${maxAgeSec * 3}`,
+    'Cloudflare-CDN-Cache-Control': `public, max-age=${maxAgeSec * 2}, stale-while-revalidate=${maxAgeSec * 4}`,
+    'CDN-Cache-Control': `public, max-age=${maxAgeSec * 2}, stale-while-revalidate=${maxAgeSec * 4}`,
     'X-Content-Type-Options': 'nosniff',
   };
 }

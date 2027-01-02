@@ -25,6 +25,8 @@ function buildTargetUrl(req: NextRequest): { cleanPath: string; targetUrl: strin
     : '/api/v1/oracle';
   const forwardQs = new URLSearchParams(req.nextUrl.searchParams);
   forwardQs.delete('from');
+  forwardQs.delete('path');
+  forwardQs.delete('host');
   const qsStr = forwardQs.toString();
   const targetUrl = `${CANONICAL_ORIGIN}${cleanPath}${qsStr ? `?${qsStr}` : ''}`;
   const isMcp = cleanPath === '/mcp' || cleanPath === '/api/mcp';
