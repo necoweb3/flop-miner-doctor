@@ -729,14 +729,19 @@ export function isTransientWsError(err: unknown): boolean {
   );
 }
 
-export async function withRpcTimeout<T>(promise: Promise<T>, ms: number, label = 'RPC call'): Promise<T> {
+export async function withRpcTimeout<T>(
+  promise: Promise<T>,
+  ms: number,
+  label = 'RPC call',
+  resetOnTimeout = false
+): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | null = null;
   try {
     return await Promise.race([
       promise,
       new Promise<never>((_, rej) => {
         timer = setTimeout(() => {
-          resetSharedApi();
+          if (resetOnTimeout) resetSharedApi();
           rej(new Error(`${label} timed out after ${ms}ms.`));
         }, ms);
       }),
@@ -749,7 +754,7 @@ export async function withRpcTimeout<T>(promise: Promise<T>, ms: number, label =
 class ResilientHttpProvider extends HttpProvider {
   private readonly fallback: HttpProvider | null;
   private active = 0;
-  private readonly maxConcurrent = 3;
+  private readonly maxConcurrent = 12;
   private readonly queue: Array<() => void> = [];
 
   constructor(primaryUrl: string, fallbackUrl?: string) {
@@ -813,8 +818,9 @@ export async function connectApi(timeoutMs = 12_000): Promise<{ api: ApiPromise;
         const provider = new ResilientHttpProvider(url, altUrl);
         const api = await withRpcTimeout(
           ApiPromise.create({ provider, noInitWarn: true }),
-          Math.min(timeoutMs, 8_500),
-          `FLOP RPC init (${url})`
+          Math.min(timeoutMs, 10_000),
+          `FLOP RPC init (${url})`,
+          true
         );
         _sharedProvider = provider;
         _sharedApi = api;
@@ -4647,18 +4653,23 @@ export async function fetchStakeRadar(): Promise<StakeRadarReport> {
     const selfAll: any[] = [];
     const sponAll: any[] = [];
     const CHUNK = 350;
-    for (let i = 0; i < targets.length; i += CHUNK) {
-      const addrs = targets.slice(i, i + CHUNK).map((t) => t.miner);
-      const [s1, s2] = await withRpcTimeout(
-        Promise.all([
-          api.query.minerStaking.miners.multi(addrs),
-          api.query.minerStaking.sponsoredStakeByMiner.multi(addrs),
-        ]),
-        8_000,
-        `stakeRadar multi chunk ${i}`
-      );
-      selfAll.push(...s1);
-      sponAll.push(...s2);
+    try {
+      for (let i = 0; i < targets.length; i += CHUNK) {
+        const addrs = targets.slice(i, i + CHUNK).map((t) => t.miner);
+        const [s1, s2] = await withRpcTimeout(
+          Promise.all([
+            api.query.minerStaking.miners.multi(addrs),
+            api.query.minerStaking.sponsoredStakeByMiner.multi(addrs),
+          ]),
+          18_000,
+          `stakeRadar multi chunk ${i}`
+        );
+        selfAll.push(...s1);
+        sponAll.push(...s2);
+      }
+    } catch (err) {
+      if (stakeRadarCache) return stakeRadarCache.data;
+      throw err;
     }
 
     let registeredMiners = 0;
@@ -4688,14 +4699,19 @@ export async function fetchStakeRadar(): Promise<StakeRadarReport> {
 
     // Pass 2: verify exact live on-chain benchmarkBurstCaps for every candidate < 2 FLOP margin -> 0 false positives!
     const capOpts: any[] = [];
-    for (let i = 0; i < flaggedCandidates.length; i += CHUNK) {
-      const addrs = flaggedCandidates.slice(i, i + CHUNK).map((c) => c.entry.miner);
-      const res = await withRpcTimeout(
-        api.query.hwCalibration.benchmarkBurstCaps.multi(addrs),
-        8_000,
-        `stakeRadar cap verify ${i}`
-      );
-      capOpts.push(...res);
+    try {
+      for (let i = 0; i < flaggedCandidates.length; i += CHUNK) {
+        const addrs = flaggedCandidates.slice(i, i + CHUNK).map((c) => c.entry.miner);
+        const res = await withRpcTimeout(
+          api.query.hwCalibration.benchmarkBurstCaps.multi(addrs),
+          18_000,
+          `stakeRadar cap verify ${i}`
+        );
+        capOpts.push(...res);
+      }
+    } catch (err) {
+      if (stakeRadarCache) return stakeRadarCache.data;
+      throw err;
     }
 
     const underBondedMiners: StakeRadarEntry[] = [];

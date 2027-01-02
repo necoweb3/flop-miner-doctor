@@ -165,6 +165,7 @@ export async function fetchRescueRadar(): Promise<RescueRadarReport> {
       return rescueRadarCache.data;
     }
 
+    try {
     const report = await withSafeApi(async (api) => {
       const [hdr, fmRaw, resEntries] = await withRpcTimeout(
         Promise.all([
@@ -172,7 +173,7 @@ export async function fetchRescueRadar(): Promise<RescueRadarReport> {
           api.query.transactionPayment.nextFeeMultiplier(),
           api.query.computeChannel.minerCapacityReservations.entries(),
         ]),
-        16_000,
+        30_000,
         'rescueRadar reservation scan'
       );
 
@@ -386,6 +387,10 @@ export async function fetchRescueRadar(): Promise<RescueRadarReport> {
 
     rescueRadarCache = { fetchedAt: Date.now(), data: report };
     return report;
+    } catch (err) {
+      if (rescueRadarCache) return rescueRadarCache.data;
+      throw err;
+    }
   });
 }
 
