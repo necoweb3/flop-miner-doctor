@@ -78,6 +78,17 @@ const nextConfig = {
         source: '/api/:path*',
         headers: API_STD_HEADERS,
       },
+      ...['/', '/docs', '/developers', '/about', '/privacy', '/contact'].map((source) => ({
+        source,
+        headers: [
+          { key: 'Vary', value: 'Accept' },
+          {
+            key: 'Link',
+            value:
+              '<https://flopdoctor.xyz/docs>; rel="service-doc", <https://flopdoctor.xyz/openapi.json>; rel="service-desc", <https://flopdoctor.xyz/llms.txt>; rel="describedby", <https://flopdoctor.xyz/mcp>; rel="mcp-server"',
+          },
+        ],
+      })),
       // Explicit Cloudflare Edge CDN cache headers on flopdoctor.xyz (Vercel strips s-maxage before Cloudflare)
       ...[
         '/api/v1/pick',
