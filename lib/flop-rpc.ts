@@ -730,6 +730,48 @@ export async function withRpcTimeout<T>(promise: Promise<T>, ms: number, label =
   }
 }
 
+class ResilientHttpProvider extends HttpProvider {
+  private readonly fallback: HttpProvider | null;
+  private active = 0;
+  private readonly maxConcurrent = 3;
+  private readonly queue: Array<() => void> = [];
+
+  constructor(primaryUrl: string, fallbackUrl?: string) {
+    super(primaryUrl);
+    this.fallback = fallbackUrl && fallbackUrl !== primaryUrl ? new HttpProvider(fallbackUrl) : null;
+  }
+
+  private async acquire(): Promise<void> {
+    if (this.active < this.maxConcurrent) {
+      this.active += 1;
+      return;
+    }
+    await new Promise<void>((resolve) => this.queue.push(resolve));
+    this.active += 1;
+  }
+
+  private release(): void {
+    this.active = Math.max(0, this.active - 1);
+    const next = this.queue.shift();
+    if (next) next();
+  }
+
+  override async send<T = any>(method: string, params: unknown[], isCacheable?: boolean): Promise<T> {
+    await this.acquire();
+    try {
+      return await super.send<T>(method, params, isCacheable);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err ?? '');
+      if (this.fallback && /429|-32005|Rate limit|502|503|504|fetch failed|ECONNRESET|timed out/i.test(msg)) {
+        return await this.fallback.send<T>(method, params, isCacheable);
+      }
+      throw err;
+    } finally {
+      this.release();
+    }
+  }
+}
+
 export async function connectApi(timeoutMs = 12_000): Promise<{ api: ApiPromise; provider: HttpProvider }> {
   const preferOfficial = Date.now() < _rpcPreferOfficialUntil;
   const desiredPrimary = preferOfficial ? FLOP_TESTNET_HTTP[1] : FLOP_TESTNET_HTTP[0];
@@ -748,9 +790,11 @@ export async function connectApi(timeoutMs = 12_000): Promise<{ api: ApiPromise;
   const connPromise = (async () => {
     const endpoints = preferOfficial ? [...FLOP_TESTNET_HTTP].reverse() : FLOP_TESTNET_HTTP;
     let lastErr: unknown = null;
-    for (const url of endpoints) {
+    for (let i = 0; i < endpoints.length; i++) {
+      const url = endpoints[i];
+      const altUrl = endpoints[(i + 1) % endpoints.length];
       try {
-        const provider = new HttpProvider(url);
+        const provider = new ResilientHttpProvider(url, altUrl);
         const api = await withRpcTimeout(
           ApiPromise.create({ provider, noInitWarn: true }),
           Math.min(timeoutMs, 8_500),

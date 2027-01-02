@@ -1515,16 +1515,17 @@ if (opts.printSystemd) {
 if (opts.summary || opts.incidents || opts.triage || opts.preflight || opts.channel || opts.optimize || opts.market || opts.stakeRadar || opts.fleet || opts.diagnose || opts.validator || opts.oracle || opts.tips || opts.rpcHealth || opts.pick || opts.settlements || opts.wallet) {
   try {
     const code = await runV3Mode(opts);
-    process.exit(code ?? 0);
+    process.exitCode = code ?? 0;
   } catch (err) {
     console.error(opts.json ? JSON.stringify({ error: err?.message || String(err) }) : `ERROR: ${err?.message || err}`);
-    process.exit(2);
+    process.exitCode = 2;
   }
-}
-const report = await runDiagnostics(opts);
-if (opts.json) {
-  console.log(JSON.stringify(report, null, 2));
 } else {
-  printHuman(report);
+  const report = await runDiagnostics(opts);
+  if (opts.json) {
+    console.log(JSON.stringify(report, null, 2));
+  } else {
+    printHuman(report);
+  }
+  process.exitCode = report.verdict === 'CRITICAL' ? 2 : report.verdict === 'DEGRADED' ? 1 : 0;
 }
-process.exit(report.verdict === 'CRITICAL' ? 2 : report.verdict === 'DEGRADED' ? 1 : 0);
