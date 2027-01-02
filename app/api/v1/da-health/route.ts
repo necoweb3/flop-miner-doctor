@@ -3,7 +3,7 @@ import { fetchDaConsensusHealth, formatDaHealthMarkdown } from '@/lib/flop-obser
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-export const maxDuration = 30;
+export const maxDuration = 60;
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',

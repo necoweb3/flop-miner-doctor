@@ -178,7 +178,7 @@ export async function fetchRescueRadar(): Promise<RescueRadarReport> {
       const headBlock = hdr.number.toNumber();
       const specVersion = api.runtimeVersion.specVersion.toNumber();
       const feeMultiplier = Number((Number(BigInt(fmRaw.toString())) / 1e18).toFixed(2));
-      const avgBlockTimeMs = await fetchLiveBlockCadence(api, headBlock);
+      const avgBlockTimeMs = await withTimeout(fetchLiveBlockCadence(api, headBlock).catch(() => 2000), 2_500, 2000);
       const estTimeoutFeeFlop = Number((0.0138 * feeMultiplier).toFixed(4));
       const estTipFlop = recommendedTipForMultiplier(feeMultiplier);
       const estTotalRescueCostFlop = Number((estTimeoutFeeFlop + estTipFlop).toFixed(4));
@@ -225,9 +225,9 @@ export async function fetchRescueRadar(): Promise<RescueRadarReport> {
 
       zombieMiners.sort((a, b) => b.expiredSlots - a.expiredSlots || b.oldestOverdueBlocks - a.oldestOverdueBlocks);
 
-      // Inspect up to 160 oldest expired channels (in safe 80-key chunks) to discover deadlocked agents & ghost reservations
+      // Inspect up to 100 oldest expired channels (single fast multi query) to discover deadlocked agents & ghost reservations
       expiredRaw.sort((a, b) => b.overdueBlocks - a.overdueBlocks);
-      const sample = expiredRaw.slice(0, 160);
+      const sample = expiredRaw.slice(0, 100);
 
       let sampledLockedFlop = 0;
       let sampledZeroWorkCount = 0;
@@ -249,8 +249,8 @@ export async function fetchRescueRadar(): Promise<RescueRadarReport> {
         const chOpts = await chunkedMulti(
           (ids) => api.query.computeChannel.channels.multi(ids) as Promise<any[]>,
           sample.map((s) => s.channelId),
-          80,
-          9_000,
+          100,
+          8_000,
           'rescueRadar channels.multi'
         );
         for (let i = 0; i < chOpts.length; i++) {
@@ -1134,24 +1134,25 @@ export async function fetchNetworkIntegrityReport(): Promise<NetworkIntegrityRep
         .filter((x) => x.miner && x.gn > 0)
         .sort((a, b) => b.gn - a.gn);
 
-      const top500 = earners.slice(0, 500);
-      const accs500 =
-        top500.length > 0
+      // Sample top 250 active earners in 2 fast 125-key chunks (covers highest 100x-gas burners without RPC 503)
+      const topSample = earners.slice(0, 250);
+      const accsSample =
+        topSample.length > 0
           ? await chunkedMulti(
               (addrs) => api.query.system.account.multi(addrs) as Promise<any[]>,
-              top500.map((e) => e.miner),
-              80,
-              7_000,
-              'integrity top500 account.multi'
+              topSample.map((e) => e.miner),
+              125,
+              6_000,
+              'integrity top250 account.multi'
             )
           : [];
 
       let below500FlopCount = 0;
       let below2000FlopCount = 0;
       const lowList: Array<{ rank: number; miner: string; periodGnM: number; freeBalanceFlop: number }> = [];
-      top500.forEach((e, i) => {
+      topSample.forEach((e, i) => {
         const free = Number(
-          formatPlancksFlop(String((accs500[i] as any)?.toJSON?.()?.data?.free ?? '0')).toFixed(2)
+          formatPlancksFlop(String((accsSample[i] as any)?.toJSON?.()?.data?.free ?? '0')).toFixed(2)
         );
         if (free < 500) below500FlopCount++;
         if (free < 2000) {
@@ -1172,20 +1173,20 @@ export async function fetchNetworkIntegrityReport(): Promise<NetworkIntegrityRep
         feeMultiplier,
         periodIndex,
         earners,
-        scannedTopEarners: top500.length,
+        scannedTopEarners: topSample.length,
         below500FlopCount,
         below2000FlopCount,
         lowestRunwayMiners: lowList.slice(0, 12),
       };
     });
 
-    // Phase 2: Lightweight complementary telemetry (avoid launching redundant heavy scans concurrently)
+    // Phase 2: Lightweight complementary telemetry with strict fast deadlines
     const [settlements, market, daHealth] = await Promise.all([
-      withTimeout(fetchRecentSettlements(6).catch(() => null), 7_000, null),
-      withTimeout(fetchGpuMarketEconomics().catch(() => null), 8_000, null),
+      withTimeout(fetchRecentSettlements(4).catch(() => null), 5_500, null),
+      withTimeout(fetchGpuMarketEconomics().catch(() => null), 6_500, null),
       daHealthCache && Date.now() - daHealthCache.fetchedAt < 300_000
         ? Promise.resolve(daHealthCache.data)
-        : withTimeout(fetchDaConsensusHealth().catch(() => null), 5_000, null),
+        : withTimeout(fetchDaConsensusHealth().catch(() => null), 4_500, null),
     ]);
     const rescue = rescueRadarCache && Date.now() - rescueRadarCache.fetchedAt < 600_000 ? rescueRadarCache.data : null;
 
