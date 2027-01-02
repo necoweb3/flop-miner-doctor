@@ -31,7 +31,7 @@ import {
   sanitizeSs58Miner,
 } from './feed-sanitize';
 
-export const SERVICE_VERSION = '4.1.0';
+export const SERVICE_VERSION = '4.2.0';
 export const FLOP_TESTNET_GENESIS =
   '0x918abd58fb16306b30ef3886514cfaebffecb4de43e82b6f8ec4795c43cfd800';
 export const EPOCH_PRICE_PER_GFLOP_FLOP = 2e-8;

@@ -21,6 +21,7 @@ async function runTriage(params: {
   miner?: string | null;
   agent?: string | null;
   validator?: string | null;
+  channel?: string | null;
 }) {
   try {
     return await triageFlopError(params);
@@ -36,6 +37,7 @@ export async function GET(req: NextRequest) {
   const miner = req.nextUrl.searchParams.get('miner');
   const agent = req.nextUrl.searchParams.get('agent');
   const validator = req.nextUrl.searchParams.get('validator');
+  const channel = req.nextUrl.searchParams.get('channel');
 
   if (!error.trim()) {
     return NextResponse.json(
@@ -45,7 +47,7 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const report = await runTriage({ error, miner, agent, validator });
+    const report = await runTriage({ error, miner, agent, validator, channel });
     return NextResponse.json(report, {
       headers: {
         ...CORS_HEADERS,
@@ -74,6 +76,7 @@ export async function POST(req: NextRequest) {
       miner: typeof body.miner === 'string' ? body.miner : null,
       agent: typeof body.agent === 'string' ? body.agent : null,
       validator: typeof body.validator === 'string' ? body.validator : null,
+      channel: typeof body.channel === 'string' ? body.channel : null,
     });
     return NextResponse.json(report, { headers: CORS_HEADERS });
   } catch (err: unknown) {

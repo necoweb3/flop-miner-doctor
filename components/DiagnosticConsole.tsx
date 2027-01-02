@@ -611,7 +611,7 @@ export function DiagnosticConsole() {
 
         <footer className="footer">
           <div className="footer-left">
-            <span className="mono">FLOP Doctor v4.1.0</span>
+            <span className="mono">FLOP Doctor v4.2.0</span>
             <span className="sep">·</span>
             <a href="https://flopdoctor.xyz" className="mono">
               flopdoctor.xyz

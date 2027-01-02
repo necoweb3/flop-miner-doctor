@@ -200,10 +200,12 @@ export async function GET() {
       '- Realized Settlements: `GET https://flopdoctor.xyz/api/v1/settlements?blocks=10`',
       '- Multi-RPC & Archive Health: `GET https://flopdoctor.xyz/api/v1/rpc-health`',
       '- Unified 3-Role Wallet: `GET https://flopdoctor.xyz/api/v1/wallet/<SS58>`',
-      '- AI Error & Log Triage Engine: `GET https://flopdoctor.xyz/api/v1/triage?error=<TEXT>&miner=<OPT_SS58>`',
-      '- Action Pre-Flight Gate (GO/CAUTION/BLOCK): `GET https://flopdoctor.xyz/api/v1/preflight?action=open&address=<SS58>&escrow=1.0`',
-      '- Token-Saving Markdown Diagnostics: append `&format=md` to `/api/diagnose`, `/api/agent`, `/api/v1/fleet`, or `/api/v1/validator/<SS58>`',
-      '- Remote HTTP MCP (18 tools, 5 resources, 5 prompts): `POST https://flopdoctor.xyz/mcp`',
+      '- AI Error & Log Triage Engine (auto-extracts 0x channel IDs & SS58): `GET https://flopdoctor.xyz/api/v1/triage?error=<TEXT>&miner=<OPT_SS58>`',
+      '- Action Pre-Flight Gate (GO/CAUTION/BLOCK + #4786 Turn-1 guard): `GET https://flopdoctor.xyz/api/v1/preflight?action=open&address=<SS58>&escrow=1.0`',
+      '- Single-Channel On-Chain Inspector (#4784/#4786/D-0542): `GET https://flopdoctor.xyz/api/v1/channel/<0xCHANNEL_ID>?format=md`',
+      '- Live Data-Driven worker.env Optimizer (exact 18-decimal plancks): `GET https://flopdoctor.xyz/api/v1/optimize?miner=<SS58>&goal=balanced&format=env`',
+      '- Token-Saving Markdown Diagnostics: append `&format=md` to `/api/diagnose`, `/api/agent`, `/api/v1/fleet`, `/api/v1/channel/<0x...>`, or `/api/v1/validator/<SS58>`',
+      '- Remote HTTP MCP (20 tools, 5 resources, 6 prompts): `POST https://flopdoctor.xyz/mcp`',
       '- OpenAPI 3.1 Spec: `GET https://flopdoctor.xyz/openapi.json`'
     );
 

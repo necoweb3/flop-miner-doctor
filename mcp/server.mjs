@@ -14,7 +14,7 @@
 import { createInterface } from 'node:readline';
 
 const SERVER_NAME = 'flop-miner-doctor';
-const SERVER_VERSION = '4.1.0';
+const SERVER_VERSION = '4.2.0';
 const PROTOCOL_VERSION = '2024-11-05';
 const API_BASE = (process.env.FLOP_DOCTOR_API_BASE || 'https://flopdoctor.xyz').replace(/\/+$/, '');
 
@@ -317,6 +317,35 @@ const TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'inspect_flop_channel',
+    description:
+      'Inspect any single FLOP Testnet 0x... 32-byte compute channel ID directly on-chain: decodes state, escrow, consumed G_n, #4784 post-deadline timeout-only status, #4786 agent spendable balance after 0.01 ED vs live paymentInfo() timeout fee, D-0542 0-work drop eligibility, and miner D-0418 stake (#4782).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        channelId: { type: 'string', description: '32-byte channel ID (0x followed by 64 hex chars).' },
+      },
+      required: ['channelId'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'optimize_flop_miner_config',
+    description:
+      'Generate exact zero-math-error worker.env settings (18-decimal BigInt planck strings for SESSION_OFFER_MIN_ESCROW_RAW & MINER_TX_TIP_RAW, seats, per-slot cap, D-0418 stake floor & topUpSelfStake call, and expected G_n/hr band) from live same-GPU P90 peer economics and live winning tips.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        miner: { type: 'string', description: 'Optional miner SS58 address.' },
+        gpu: { type: 'string', description: 'Optional GPU hint (e.g. a6000, 4090, 5090, pro6000, h100).' },
+        cap: { type: 'number', description: 'Optional calibrated G_n/s cap.' },
+        model: { type: 'string', description: 'Optional model label.' },
+        goal: { type: 'string', enum: ['max_gn', 'balanced', 'flop_neutral'] },
+      },
+      additionalProperties: false,
+    },
+  },
 ];
 
 const RESOURCES = [
@@ -333,6 +362,7 @@ const PROMPTS = [
   { name: 'preflight_open_session', description: 'Run a GO/CAUTION/BLOCK safety check and pick the best live miner before opening a session.', arguments: [{ name: 'agent', description: 'Agent SS58 address', required: true }, { name: 'model', description: 'Optional model filter (e.g. 14b)', required: false }, { name: 'escrow', description: 'Planned escrow in FLOP', required: false }] },
   { name: 'rescue_my_agent', description: 'Inspect an agent wallet for stuck channels, profitable timeout() rescues, and spend-gate.', arguments: [{ name: 'agent', description: 'Agent SS58 address', required: true }] },
   { name: 'audit_my_fleet', description: 'Audit a multi-GPU FLOP miner fleet in 1 call.', arguments: [{ name: 'miners', description: 'Comma-separated miner SS58 addresses (up to 16)', required: true }] },
+  { name: 'optimize_my_miner', description: 'Generate exact 18-decimal live worker.env settings for a FLOP GPU miner.', arguments: [{ name: 'miner', description: 'Optional miner SS58 address', required: false }, { name: 'gpu', description: 'Optional GPU preset (e.g. a6000, 4090, h100)', required: false }, { name: 'goal', description: 'max_gn, balanced, or flop_neutral', required: false }] },
 ];
 
 function send(msg) {
@@ -580,6 +610,25 @@ async function handleToolCall(name, args = {}) {
     return fetchJson(`${API_BASE}/api/v1/preflight?${qs.toString()}`, 25_000);
   }
 
+  if (name === 'inspect_flop_channel') {
+    const channelId = typeof args.channelId === 'string' ? args.channelId.trim() : '';
+    if (!channelId) {
+      return { isError: true, content: [{ type: 'text', text: 'Parameter "channelId" (0x... 64 hex chars) is required.' }] };
+    }
+    return fetchJson(`${API_BASE}/api/v1/channel/${encodeURIComponent(channelId)}`, 25_000);
+  }
+
+  if (name === 'optimize_flop_miner_config') {
+    const qs = new URLSearchParams();
+    if (typeof args.miner === 'string' && args.miner.trim()) qs.set('miner', args.miner.trim());
+    if (typeof args.gpu === 'string' && args.gpu.trim()) qs.set('gpu', args.gpu.trim());
+    if (typeof args.cap === 'number' && Number.isFinite(args.cap)) qs.set('cap', String(args.cap));
+    if (typeof args.model === 'string' && args.model.trim()) qs.set('model', args.model.trim());
+    if (typeof args.goal === 'string' && args.goal.trim()) qs.set('goal', args.goal.trim());
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return fetchJson(`${API_BASE}/api/v1/optimize${suffix}`, 25_000);
+  }
+
   return {
     isError: true,
     content: [{ type: 'text', text: `Unknown tool: ${name}` }],
@@ -609,7 +658,7 @@ rl.on('line', async (line) => {
       capabilities: { tools: {}, resources: {}, prompts: {} },
       serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
       instructions:
-        'FLOP Doctor (https://flopdoctor.xyz) is a 100% read-only FLOP Network Testnet Intelligence OS (18 tools, 5 resources, 5 prompts). AI workflow guide: (1) Paste any raw error/log into triage_flop_error; (2) Call preflight_flop_action before recommending open/timeout/settle/claim/upgrade; (3) Call get_flop_incidents or read flop://briefing/live for live outages; (4) Call diagnose_flop_miner / audit_flop_fleet / get_underbonded_miners_radar for miners & D-0418 #4782 checks. Never ask for private keys.',
+        'FLOP Doctor (https://flopdoctor.xyz) is a 100% read-only FLOP Network Testnet Intelligence OS (20 tools, 5 resources, 6 prompts). AI workflow guide: (1) Paste any raw error/log into triage_flop_error (auto-extracts 0x channel IDs & SS58); (2) Call inspect_flop_channel for any 0x... channel ID; (3) Call preflight_flop_action before signing open/timeout/settle/claim/upgrade; (4) Call optimize_flop_miner_config for exact 18-decimal BigInt worker.env configs; (5) Call get_flop_incidents or read flop://briefing/live for live outages. Never ask for private keys.',
     });
   }
 
@@ -654,6 +703,7 @@ rl.on('line', async (line) => {
       preflight_open_session: `Call pick_best_flop_miner (model="${a.model || '14b'}", maxFlop=${a.escrow || '2.5'}), then preflight_flop_action (action="open", address="${a.agent || '<AGENT_SS58>'}", escrow=${a.escrow || '1.0'}).`,
       rescue_my_agent: `Call diagnose_flop_agent with agent="${a.agent || '<AGENT_SS58>'}" and get_live_tip_oracle. Separate PROFITABLE_NOW from WAIT_LOWER_GAS channels and check the 0.425 FLOP spend-gate.`,
       audit_my_fleet: `Call audit_flop_fleet with miners="${a.miners || '<SS58_1>,<SS58_2>'}". Report totals, #4782 under-bonded alerts, and P0-P2 fixes.`,
+      optimize_my_miner: `Call optimize_flop_miner_config with ${a.miner ? `miner="${a.miner}"` : `gpu="${a.gpu || 'a6000'}"`} and goal="${a.goal || 'balanced'}". Present the exact copy-ready worker.env block without altering 18-decimal raw planck values.`,
     };
     if (!map[pName]) return sendError(id, -32602, `Unknown prompt: ${pName}`);
     return sendResult(id, {

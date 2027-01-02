@@ -1,4 +1,4 @@
-import { ApiPromise, WsProvider } from '@polkadot/api';
+import { ApiPromise, HttpProvider } from '@polkadot/api';
 import { blake2AsU8a, decodeAddress, encodeAddress } from '@polkadot/util-crypto';
 import { sanitizePublicMinerEndpoint } from './feed-sanitize';
 
@@ -16,6 +16,11 @@ function concatBytes(...chunks: Uint8Array[]): Uint8Array {
 export const FLOP_TESTNET_WS = [
   'wss://flop-testnet-rpc.publicnode.com',
   'wss://testnet.flop.network',
+];
+
+export const FLOP_TESTNET_HTTP = [
+  'https://flop-testnet-rpc.publicnode.com',
+  'https://testnet.flop.network',
 ];
 
 export const MINER_INFERENCE_VOUCHER_ID =
@@ -658,17 +663,17 @@ function formatVoucher8(raw: string | bigint | null | undefined): string {
   }
 }
 
-// Shared singleton ApiPromise pool + in-flight singleflight deduplication.
-// Reusing one warm ApiPromise across Vercel Fluid Compute requests avoids re-downloading
-// and SCALE-decoding ~3 MB of Substrate metadata on every call (~100x Fluid CPU reduction).
-let _sharedProvider: WsProvider | null = null;
+// Shared singleton stateless HttpProvider ApiPromise pool + singleflight deduplication.
+// Using stateless HttpProvider instead of WsProvider eliminates Fluid Compute freeze/thaw
+// WebSocket disconnects (1006/1013) and subscribeRuntimeVersion hangs while keeping the
+// decoded ~3 MB Substrate metadata warm in memory (~100x Fluid CPU reduction).
+let _sharedProvider: HttpProvider | null = null;
 let _sharedApi: ApiPromise | null = null;
-let _sharedApiLastUsedAt = 0;
-let _wsPreferOfficialUntil = 0;
-let _connectingPromise: Promise<{ api: ApiPromise; provider: WsProvider }> | null = null;
+let _sharedRpcUrl: string | null = null;
+let _rpcPreferOfficialUntil = 0;
+let _connectingPromise: Promise<{ api: ApiPromise; provider: HttpProvider }> | null = null;
 const _inflight = new Map<string, Promise<unknown>>();
-const WS_IDLE_PING_THRESHOLD_MS = 40_000;
-const WS_ROTATE_COOLDOWN_MS = 5 * 60_000;
+const RPC_ROTATE_COOLDOWN_MS = 5 * 60_000;
 
 export function singleflight<T>(key: string, fn: () => Promise<T>): Promise<T> {
   const existing = _inflight.get(key);
@@ -687,10 +692,10 @@ export function resetSharedApi(preferOfficial = false) {
   const prevProv = _sharedProvider;
   _sharedApi = null;
   _sharedProvider = null;
-  _sharedApiLastUsedAt = 0;
+  _sharedRpcUrl = null;
   _connectingPromise = null;
   if (preferOfficial) {
-    _wsPreferOfficialUntil = Date.now() + WS_ROTATE_COOLDOWN_MS;
+    _rpcPreferOfficialUntil = Date.now() + RPC_ROTATE_COOLDOWN_MS;
   }
   if (prevApi) prevApi.disconnect().catch(() => {});
   else if (prevProv) prevProv.disconnect().catch(() => {});
@@ -698,12 +703,12 @@ export function resetSharedApi(preferOfficial = false) {
 
 export function isRateLimitRpcError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err ?? '');
-  return /-32005|Rate limit exceeded/i.test(msg);
+  return /-32005|Rate limit exceeded|429/i.test(msg);
 }
 
 export function isTransientWsError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err ?? '');
-  return /WebSocket is not connected|disconnected from wss:|Abnormal Closure|Connection timeout exceeded|1006::|1013::|timed out|-32005|Rate limit exceeded/i.test(
+  return /WebSocket is not connected|disconnected from wss:|Abnormal Closure|Connection timeout exceeded|1006::|1013::|timed out|-32005|Rate limit exceeded|fetch failed|ECONNRESET|ETIMEDOUT|502|503|504|429/i.test(
     msg
   );
 }
@@ -725,21 +730,14 @@ export async function withRpcTimeout<T>(promise: Promise<T>, ms: number, label =
   }
 }
 
-export async function connectApi(timeoutMs = 12_000): Promise<{ api: ApiPromise; provider: WsProvider }> {
+export async function connectApi(timeoutMs = 12_000): Promise<{ api: ApiPromise; provider: HttpProvider }> {
+  const preferOfficial = Date.now() < _rpcPreferOfficialUntil;
+  const desiredPrimary = preferOfficial ? FLOP_TESTNET_HTTP[1] : FLOP_TESTNET_HTTP[0];
   if (_sharedApi && _sharedProvider && _sharedApi.isConnected) {
-    const idleMs = Date.now() - _sharedApiLastUsedAt;
-    if (idleMs < WS_IDLE_PING_THRESHOLD_MS) {
-      _sharedApiLastUsedAt = Date.now();
+    if (!preferOfficial || _sharedRpcUrl === desiredPrimary) {
       return { api: _sharedApi, provider: _sharedProvider };
     }
-    // Warm Fluid container resumed after idle gap: verify socket is still alive before handing it out
-    try {
-      await withRpcTimeout(_sharedApi.rpc.system.health(), 2_000, 'WS liveness ping');
-      _sharedApiLastUsedAt = Date.now();
-      return { api: _sharedApi, provider: _sharedProvider };
-    } catch {
-      resetSharedApi();
-    }
+    resetSharedApi(true);
   }
   if (_sharedApi && !_sharedApi.isConnected) {
     resetSharedApi();
@@ -748,21 +746,25 @@ export async function connectApi(timeoutMs = 12_000): Promise<{ api: ApiPromise;
     return withRpcTimeout(_connectingPromise, timeoutMs, 'FLOP Testnet RPC connection');
   }
   const connPromise = (async () => {
-    const endpoints =
-      Date.now() < _wsPreferOfficialUntil ? [...FLOP_TESTNET_WS].reverse() : FLOP_TESTNET_WS;
-    const provider = new WsProvider(endpoints, 2_500);
-    provider.on('disconnected', () => {
-      if (_sharedProvider === provider) {
-        _sharedApi = null;
-        _sharedProvider = null;
-        _sharedApiLastUsedAt = 0;
+    const endpoints = preferOfficial ? [...FLOP_TESTNET_HTTP].reverse() : FLOP_TESTNET_HTTP;
+    let lastErr: unknown = null;
+    for (const url of endpoints) {
+      try {
+        const provider = new HttpProvider(url);
+        const api = await withRpcTimeout(
+          ApiPromise.create({ provider, noInitWarn: true }),
+          Math.min(timeoutMs, 8_500),
+          `FLOP RPC init (${url})`
+        );
+        _sharedProvider = provider;
+        _sharedApi = api;
+        _sharedRpcUrl = url;
+        return { api, provider };
+      } catch (err) {
+        lastErr = err;
       }
-    });
-    const api = await ApiPromise.create({ provider, noInitWarn: true });
-    _sharedProvider = provider;
-    _sharedApi = api;
-    _sharedApiLastUsedAt = Date.now();
-    return { api, provider };
+    }
+    throw lastErr instanceof Error ? lastErr : new Error('All FLOP Testnet HTTP RPC endpoints failed');
   })()
     .catch((err) => {
       resetSharedApi();
@@ -4786,6 +4788,411 @@ export async function auditMinerFleet(rawAddresses: string[]): Promise<FleetAudi
       miners: results,
     };
     setBoundedCache(fleetAuditCache, cacheKey, report, 80);
+    return report;
+  });
+}
+
+// ============================================================================
+// Live Single-Channel On-Chain Inspector (GET /api/v1/channel/<0x...>)
+// Decodes computeChannel.channels(id), #4784 post-deadline timeout-only rule,
+// #4786 0.01 FLOP existential deposit self-rescue math, D-0542 0-work drop
+// eligibility, and #4782 miner D-0418 stake status in 1 call.
+// ============================================================================
+
+export interface ChannelInspectionReport {
+  checkedAt: string;
+  found: boolean;
+  channelId: string;
+  verdict:
+    | 'NOT_FOUND'
+    | 'CLOSED'
+    | 'ACTIVE_HEALTHY'
+    | 'ACTION_REQUIRED_AGENT'
+    | 'ACTION_REQUIRED_MINER'
+    | 'BLOCKED_NEEDS_RESCUE';
+  aiSummary: string;
+  network: {
+    headBlock: number;
+    specVersion: number;
+    feeMultiplier: number;
+    avgBlockTimeMs: number;
+  };
+  channel: {
+    state: string;
+    agent: string;
+    miner: string;
+    escrowFlop: number;
+    openedAt: number;
+    lastAttestedAt: number;
+    maxDurationBlocks: number;
+    maxTurns: number;
+    deadlineBlock: number;
+    blocksDelta: number;
+    estMinutesDelta: number;
+    pastDeadline: boolean;
+    lockedComputeConsumed: number;
+    isZeroWork: boolean;
+    precision: string | null;
+    modelHash: string | null;
+  } | null;
+  economics: {
+    maxGnByEscrow: number;
+    safeTargetGn: number;
+    estMinerPayoutFlop: number;
+    estTimeoutFeeFlop: number | null;
+    estTipFlop: number;
+    estTotalReclaimFeeFlop: number | null;
+    netProfitFlop: number | null;
+    agentFreeBalanceFlop: number | null;
+    agentSpendableFlop: number | null;
+    canAgentSelfRescueNow: boolean;
+    maxGasMultiplierForSelfRescue: number | null;
+    breakEvenGasMultiplier: number | null;
+    needsPermissionlessRescue: boolean;
+  } | null;
+  minerHealth: {
+    underBonded4782: boolean;
+    stakeMarginFlop: number | null;
+    capGflopsPerSec: number | null;
+    canDropZeroWorkD0542: boolean;
+    dropHint: string | null;
+  } | null;
+  recommendedAction: {
+    who: 'none' | 'agent' | 'miner' | 'anyone_permissionless';
+    action: string;
+    extrinsicHint: string | null;
+    issueRefs: string[];
+  };
+  links: {
+    minerDoctorUrl: string | null;
+    agentRescueUrl: string | null;
+  };
+}
+
+const CHANNEL_ID_REGEX = /^0x[0-9a-fA-F]{64}$/;
+const EXISTENTIAL_DEPOSIT_FLOP = 0.01;
+const channelInspectCache = new Map<string, { fetchedAt: number; data: ChannelInspectionReport }>();
+
+export function isValidChannelId(id: string): boolean {
+  return CHANNEL_ID_REGEX.test((id || '').trim());
+}
+
+export async function inspectChannel(rawChannelId: string): Promise<ChannelInspectionReport> {
+  const channelId = (rawChannelId || '').trim().toLowerCase();
+  if (!CHANNEL_ID_REGEX.test(channelId)) {
+    throw new Error('Invalid channelId: expected 0x followed by 64 hex characters.');
+  }
+
+  const cached = channelInspectCache.get(channelId);
+  if (cached && Date.now() - cached.fetchedAt < 15_000) {
+    return cached.data;
+  }
+
+  return singleflight(`channel:${channelId}`, async () => {
+    const again = channelInspectCache.get(channelId);
+    if (again && Date.now() - again.fetchedAt < 15_000) return again.data;
+
+    let conn = await connectApi(10_000);
+    let api = conn.api;
+
+    let header: any;
+    let multRaw: any;
+    let optCh: any;
+    try {
+      [header, multRaw, optCh] = await withRpcTimeout(
+        Promise.all([
+          api.rpc.chain.getHeader(),
+          api.query.transactionPayment.nextFeeMultiplier(),
+          api.query.computeChannel.channels(channelId),
+        ]),
+        9_500,
+        'inspectChannel core query'
+      );
+    } catch (err) {
+      if (isTransientWsError(err)) {
+        resetSharedApi(isRateLimitRpcError(err));
+        conn = await connectApi(10_000);
+        api = conn.api;
+        [header, multRaw, optCh] = await withRpcTimeout(
+          Promise.all([
+            api.rpc.chain.getHeader(),
+            api.query.transactionPayment.nextFeeMultiplier(),
+            api.query.computeChannel.channels(channelId),
+          ]),
+          9_500,
+          'inspectChannel retry query'
+        );
+      } else {
+        throw err;
+      }
+    }
+
+    const headBlock = header.number.toNumber();
+    const specVersion = api.runtimeVersion.specVersion.toNumber();
+    const feeMultiplier = Number((Number(BigInt(multRaw.toString())) / 1e18).toFixed(2));
+    const avgBlockTimeMs = await fetchLiveBlockCadence(api, headBlock);
+
+    if (!(optCh as any)?.isSome) {
+      const notFound: ChannelInspectionReport = {
+        checkedAt: new Date().toISOString(),
+        found: false,
+        channelId,
+        verdict: 'NOT_FOUND',
+        aiSummary: `Channel ${channelId} not found in live computeChannel.channels storage at block #${headBlock}.`,
+        network: { headBlock, specVersion, feeMultiplier, avgBlockTimeMs },
+        channel: null,
+        economics: null,
+        minerHealth: null,
+        recommendedAction: {
+          who: 'none',
+          action: 'Verify the 32-byte 0x channel ID (64 hex chars) or confirm the openChannel extrinsic finalized.',
+          extrinsicHint: null,
+          issueRefs: [],
+        },
+        links: { minerDoctorUrl: null, agentRescueUrl: null },
+      };
+      setBoundedCache(channelInspectCache, channelId, notFound, 150);
+      return notFound;
+    }
+
+    const ch = (optCh as any).unwrap().toJSON() as Record<string, any>;
+    const agent = String(ch?.agent ?? '');
+    const miner = String(ch?.miner ?? '');
+    const stObj = ch?.state ?? {};
+    const stateKey = typeof stObj === 'string' ? stObj : Object.keys(stObj)[0] || 'unknown';
+    const isClosed = /^closed$/i.test(stateKey);
+    const escrowFlop = Number(formatPlancksFlop(String(ch?.escrow ?? '0')).toFixed(4));
+    const openedAt = Number(ch?.openedAt ?? ch?.opened_at ?? 0);
+    const lastAttestedAt = Number(ch?.lastAttestedAt ?? ch?.last_attested_at ?? openedAt);
+    const maxDurationBlocks = Number(ch?.sla?.maxDuration ?? ch?.sla?.max_duration ?? 1200);
+    const maxTurns = Number(ch?.sla?.maxTurns ?? ch?.sla?.max_turns ?? 0);
+    const lockedComputeConsumed = Number(ch?.lockedComputeConsumed ?? ch?.locked_compute_consumed ?? 0);
+    const isZeroWork = lockedComputeConsumed === 0;
+    const precision = ch?.precision ? String(ch.precision) : null;
+    const modelHash = ch?.modelHash ? String(ch.modelHash) : null;
+
+    let deadlineBlock = openedAt + maxDurationBlocks;
+    let rescueCallName: 'expireForceOpen' | 'timeout' | 'finalize' | null = null;
+    let txCall: any = null;
+    let extrinsicHint: string | null = null;
+
+    if (stObj.pendingAck || stObj.pending_ack) {
+      deadlineBlock = Number(
+        stObj.pendingAck?.ackDeadline ?? stObj.pending_ack?.ack_deadline ?? openedAt + 120
+      );
+      rescueCallName = 'expireForceOpen';
+      txCall = api.tx.computeChannel.expireForceOpen?.(channelId) ?? null;
+      extrinsicHint = `computeChannel.expireForceOpen("${channelId}")`;
+    } else if ('open' in stObj || /^open$/i.test(stateKey)) {
+      deadlineBlock = openedAt + maxDurationBlocks;
+      rescueCallName = 'timeout';
+      txCall = api.tx.computeChannel.timeout?.(channelId) ?? null;
+      extrinsicHint = `computeChannel.timeout("${channelId}")`;
+    } else if (stObj.settling) {
+      const dl = Number(
+        stObj.settling?.challengeDeadline ??
+          stObj.settling?.challenge_deadline ??
+          stObj.settling?.settleAt ??
+          0
+      );
+      if (dl > 0) deadlineBlock = dl;
+      rescueCallName = 'finalize';
+      txCall = api.tx.computeChannel.finalize?.(channelId) ?? null;
+      extrinsicHint = `computeChannel.finalize("${channelId}")`;
+    }
+
+    const blocksDelta = deadlineBlock - headBlock;
+    const pastDeadline = !isClosed && headBlock > deadlineBlock;
+    const estMinutesDelta = Number(((blocksDelta * (avgBlockTimeMs / 1000)) / 60).toFixed(1));
+
+    const [agentAccRaw, minerStakeRaw, minerSponRaw, minerCapRaw, payInfo] = await Promise.all([
+      agent ? api.query.system.account(agent).catch(() => null) : Promise.resolve(null),
+      miner ? api.query.minerStaking?.miners?.(miner).catch(() => null) : Promise.resolve(null),
+      miner ? api.query.minerStaking?.totalSponsored?.(miner).catch(() => null) : Promise.resolve(null),
+      miner ? api.query.flopPoui?.benchmarkBurstCaps?.(miner).catch(() => null) : Promise.resolve(null),
+      !isClosed && txCall && agent ? txCall.paymentInfo(agent).catch(() => null) : Promise.resolve(null),
+    ]);
+
+    const agentFreeBalanceFlop = agentAccRaw
+      ? Number(formatPlancksFlop(String((agentAccRaw as any).toJSON()?.data?.free ?? '0')).toFixed(4))
+      : null;
+    const agentSpendableFlop =
+      agentFreeBalanceFlop !== null
+        ? Number(Math.max(0, agentFreeBalanceFlop - EXISTENTIAL_DEPOSIT_FLOP).toFixed(4))
+        : null;
+
+    const estTipFlop = recommendedTipForMultiplier(feeMultiplier);
+    const estTimeoutFeeFlop = payInfo
+      ? Number(formatPlancksFlop(payInfo.partialFee.toString()).toFixed(4))
+      : !isClosed
+        ? Number((0.0136 * feeMultiplier).toFixed(4))
+        : null;
+    const estTotalReclaimFeeFlop =
+      estTimeoutFeeFlop !== null ? Number((estTimeoutFeeFlop + estTipFlop).toFixed(4)) : null;
+    const netProfitFlop =
+      estTotalReclaimFeeFlop !== null ? Number((escrowFlop - estTotalReclaimFeeFlop).toFixed(4)) : null;
+
+    const baseFeeAt1x =
+      estTimeoutFeeFlop !== null && feeMultiplier > 0 ? estTimeoutFeeFlop / feeMultiplier : 0.0136;
+    const breakEvenGasMultiplier =
+      !isClosed && baseFeeAt1x > 0
+        ? Math.max(1, Math.floor(((escrowFlop - estTipFlop - 0.05) / baseFeeAt1x) * 10) / 10)
+        : null;
+    const maxGasMultiplierForSelfRescue =
+      !isClosed && agentSpendableFlop !== null && baseFeeAt1x > 0
+        ? Math.max(1, Math.floor(((agentSpendableFlop - estTipFlop) / baseFeeAt1x) * 10) / 10)
+        : null;
+
+    const canAgentSelfRescueNow =
+      pastDeadline &&
+      agentSpendableFlop !== null &&
+      estTotalReclaimFeeFlop !== null &&
+      agentSpendableFlop >= estTotalReclaimFeeFlop;
+    const needsPermissionlessRescue =
+      pastDeadline &&
+      !canAgentSelfRescueNow &&
+      estTotalReclaimFeeFlop !== null &&
+      escrowFlop > 0;
+
+    // Decode miner D-0418 stake margin (#4782)
+    let capGflopsPerSec: number | null = null;
+    let underBonded4782 = false;
+    let stakeMarginFlop: number | null = null;
+    if (minerCapRaw && (minerCapRaw as any).isSome) {
+      const cJson = (minerCapRaw as any).unwrap().toJSON() as Record<string, any>;
+      capGflopsPerSec = Number(cJson?.capGflopsPerSec ?? cJson?.cap_gflops_per_sec ?? 0);
+    }
+    if (minerStakeRaw && (minerStakeRaw as any).isSome && capGflopsPerSec !== null && capGflopsPerSec > 0) {
+      const msJson = (minerStakeRaw as any).unwrap().toJSON() as Record<string, any>;
+      const selfPlancks = msJson?.selfStake != null ? BigInt(String(msJson.selfStake)) : 0n;
+      const sponPlancks = minerSponRaw != null ? BigInt(String(minerSponRaw.toString())) : 0n;
+      const minSelfPlancks = api.consts?.minerStaking?.minMinerSelfStake
+        ? BigInt(api.consts.minerStaking.minMinerSelfStake.toString())
+        : 10_000n * 10n ** 18n;
+      const capComponentPlancks = (BigInt(Math.round(capGflopsPerSec)) * 25_000_000_000_000_000n);
+      const requiredPlancks = minSelfPlancks + capComponentPlancks;
+      const marginPlancks = selfPlancks + sponPlancks - requiredPlancks;
+      stakeMarginFlop = Number(formatPlancksFlop(marginPlancks).toFixed(4));
+      underBonded4782 = marginPlancks < 0n;
+    }
+
+    const idleAgeBlocks = Math.max(0, headBlock - openedAt);
+    const canDropZeroWorkD0542 =
+      !isClosed && ('open' in stObj || /^open$/i.test(stateKey)) && !pastDeadline && isZeroWork && idleAgeBlocks >= 150;
+    const dropHint = canDropZeroWorkD0542
+      ? `computeChannel.dropCapacityReservation("${channelId}")`
+      : null;
+
+    const issueRefs: string[] = [];
+    let verdict: ChannelInspectionReport['verdict'] = 'ACTIVE_HEALTHY';
+    let who: ChannelInspectionReport['recommendedAction']['who'] = 'none';
+    let actionText = 'Channel is active and healthy.';
+    let finalHint: string | null = null;
+
+    if (isClosed) {
+      verdict = 'CLOSED';
+      actionText = 'Channel is already Closed on-chain; no further action needed.';
+    } else if (pastDeadline) {
+      issueRefs.push('#4784');
+      if (netProfitFlop !== null && netProfitFlop <= 0.05) {
+        issueRefs.push('#4452');
+      }
+      if (needsPermissionlessRescue) {
+        verdict = 'BLOCKED_NEEDS_RESCUE';
+        who = 'anyone_permissionless';
+        issueRefs.push('#4786', '#4707');
+        actionText = `Past deadline by ${Math.abs(blocksDelta)} blks (only ${rescueCallName}() can release escrow; cooperative settle is refused #4784). Agent spendable balance (${agentSpendableFlop} FLOP after 0.01 ED) is below ~${estTotalReclaimFeeFlop} FLOP reclaim cost. Either wait for gas <= ${maxGasMultiplierForSelfRescue ?? '?'}x or ask a 3rd party to submit permissionless ${extrinsicHint}.`;
+        finalHint = extrinsicHint;
+      } else if (netProfitFlop !== null && netProfitFlop <= 0.05) {
+        verdict = 'ACTION_REQUIRED_AGENT';
+        who = 'agent';
+        actionText = `Past deadline by ${Math.abs(blocksDelta)} blks, but reclaiming ${escrowFlop} FLOP costs ~${estTotalReclaimFeeFlop} FLOP at ${feeMultiplier}x gas (net ${netProfitFlop} FLOP). Wait for gas <= ${breakEvenGasMultiplier ?? '?'}x (#4452) before submitting ${extrinsicHint}.`;
+        finalHint = extrinsicHint;
+      } else {
+        verdict = 'ACTION_REQUIRED_AGENT';
+        who = 'agent';
+        actionText = `Past deadline by ${Math.abs(blocksDelta)} blks (cooperative settle no longer accepted #4784). Profitable to reclaim now (+${netProfitFlop} FLOP net): submit ${extrinsicHint} with tip +${estTipFlop} FLOP.`;
+        finalHint = extrinsicHint;
+      }
+    } else if (underBonded4782) {
+      verdict = 'ACTION_REQUIRED_MINER';
+      who = 'miner';
+      issueRefs.push('#4782');
+      actionText = `Miner ${miner} is UNDER-BONDED under D-0418 (${stakeMarginFlop} FLOP margin). Cooperative settle on this channel will revert with MinerUnderCapacityBonded until miner tops up self-stake.`;
+    } else if (canDropZeroWorkD0542) {
+      verdict = 'ACTION_REQUIRED_MINER';
+      who = 'miner';
+      issueRefs.push('D-0542');
+      actionText = `Open channel has 0 locked work after ${idleAgeBlocks} blks (${estMinutesDelta}m left until deadline). Miner can free this slot cleanly via ${dropHint} (returns 100% escrow to agent).`;
+      finalHint = dropHint;
+    } else {
+      actionText = `Channel is ${stateKey} (${blocksDelta} blks / ~${estMinutesDelta}m left, escrow ${escrowFlop} FLOP, consumed ${lockedComputeConsumed.toLocaleString('en-US')} G_n). Close cooperatively before block #${deadlineBlock} (#4784).`;
+    }
+
+    const aiSummary = isClosed
+      ? `Channel ${channelId.slice(0, 14)}... is CLOSED (escrow ${escrowFlop} FLOP, miner ${miner.slice(0, 10)}..., agent ${agent.slice(0, 10)}...).`
+      : `Channel ${channelId.slice(0, 14)}... [${verdict}] state=${stateKey}, escrow=${escrowFlop} FLOP, consumed=${lockedComputeConsumed} G_n, ${pastDeadline ? `EXPIRED by ${Math.abs(blocksDelta)} blks` : `${blocksDelta} blks (~${estMinutesDelta}m) left`}. ${actionText}`;
+
+    const report: ChannelInspectionReport = {
+      checkedAt: new Date().toISOString(),
+      found: true,
+      channelId,
+      verdict,
+      aiSummary,
+      network: { headBlock, specVersion, feeMultiplier, avgBlockTimeMs },
+      channel: {
+        state: stateKey,
+        agent,
+        miner,
+        escrowFlop,
+        openedAt,
+        lastAttestedAt,
+        maxDurationBlocks,
+        maxTurns,
+        deadlineBlock,
+        blocksDelta,
+        estMinutesDelta,
+        pastDeadline,
+        lockedComputeConsumed,
+        isZeroWork,
+        precision,
+        modelHash,
+      },
+      economics: {
+        maxGnByEscrow: Math.floor(escrowFlop / 2e-8),
+        safeTargetGn: Math.floor((escrowFlop / 2e-8) * 0.95),
+        estMinerPayoutFlop: Number((escrowFlop * 0.85).toFixed(4)),
+        estTimeoutFeeFlop,
+        estTipFlop,
+        estTotalReclaimFeeFlop,
+        netProfitFlop,
+        agentFreeBalanceFlop,
+        agentSpendableFlop,
+        canAgentSelfRescueNow,
+        maxGasMultiplierForSelfRescue,
+        breakEvenGasMultiplier,
+        needsPermissionlessRescue,
+      },
+      minerHealth: {
+        underBonded4782,
+        stakeMarginFlop,
+        capGflopsPerSec,
+        canDropZeroWorkD0542,
+        dropHint,
+      },
+      recommendedAction: {
+        who,
+        action: actionText,
+        extrinsicHint: finalHint,
+        issueRefs,
+      },
+      links: {
+        minerDoctorUrl: miner ? `https://flopdoctor.xyz/?miner=${miner}` : null,
+        agentRescueUrl: agent ? `https://flopdoctor.xyz/?tab=agent&agent=${agent}&channels=${channelId}` : null,
+      },
+    };
+
+    setBoundedCache(channelInspectCache, channelId, report, 150);
     return report;
   });
 }

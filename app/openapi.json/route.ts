@@ -12,9 +12,9 @@ const OPENAPI_SPEC = {
   openapi: '3.1.0',
   info: {
     title: 'FLOP Doctor | FLOP Testnet Oracle, Incidents, Validator, Live Tip & Mempool Oracle, Smart Router & Diagnostics API',
-    version: '4.1.0',
+    version: '4.2.0',
     description:
-      'Zero-auth, read-only, edge-cached FLOP Network Testnet Intelligence OS API (runtime 1014062) for AI agents, trading/farming bots, Testnet brokers, multi-GPU fleet operators, validators, CLI tools, and miner operators. Includes Live GPU Tier & Model Economics (/api/v1/market), Fleet-Wide D-0418 Stake Floor Radar (/api/v1/stake-radar, #4782), Multi-Miner Fleet Watchtower (/api/v1/fleet), 1-call Network Oracle + Faucet Treasury Radar (#4739), Auto-Detected Live Incidents Feed (/api/v1/incidents), Read-Only Validator & DA Diagnostics (/api/v1/validator/{address}, #4717/#4743), zero-parse Markdown AI Briefing (/summary.md), Live Block Tip & Mempool Spam Radar (/api/v1/tips), 5-source SDK 0.20.0 ?lease=1 FLOP_INDEXER_URL meta-aggregator, smart /api/v1/pick router, live realized settlements, multi-RPC archive health (#4592), unified 3-role wallet lookup, Remote Streamable HTTP MCP (16 tools, /mcp), and deep miner/agent diagnostics (Same-GPU Peer Benchmark, auto-probed /session/offer, ranked P0-P2 priorityActions).',
+      'Zero-auth, read-only, edge-cached FLOP Network Testnet Intelligence OS API (runtime 1014062) for AI agents, trading/farming bots, Testnet brokers, multi-GPU fleet operators, validators, CLI tools, and miner operators. Includes AI Error Triage with auto entity extraction (/api/v1/triage), GO/CAUTION/BLOCK Pre-Flight Gate (/api/v1/preflight), On-Chain Channel-ID Inspector (/api/v1/channel/{channelId}), Live Data-Driven worker.env Optimizer (/api/v1/optimize), token-saving ?format=md & aiSummary, Live GPU Tier & Model Economics (/api/v1/market), Fleet-Wide D-0418 Stake Floor Radar (/api/v1/stake-radar, #4782), Multi-Miner Fleet Watchtower (/api/v1/fleet), 1-call Network Oracle, Auto-Detected Live Incidents, Validator & DA Diagnostics, Live Block Tip & Mempool Radar, 5-source FLOP_INDEXER_URL, #4782-protected /api/v1/pick, and Tier-1 Remote Streamable HTTP MCP (20 tools + 5 resources + 6 prompts, /mcp).',
     license: { name: 'MIT', url: 'https://github.com/necoweb3/flop-miner-doctor/blob/main/LICENSE' },
     contact: { name: 'necoweb3', url: 'https://github.com/necoweb3/flop-miner-doctor' },
   },
@@ -43,7 +43,7 @@ const OPENAPI_SPEC = {
     '/api/v1/preflight': {
       get: {
         operationId: 'preflightFlopAction',
-        summary: 'Live Go/No-Go safety gate (GO | CAUTION | BLOCK) before signing FLOP Testnet actions (open, timeout, settle, claim, upgrade) with live winning tips, mortal era, #4707 reserve & #4782 under-bonded checks',
+        summary: 'Live Go/No-Go safety gate (GO | CAUTION | BLOCK) before signing FLOP Testnet actions (open, timeout, settle, claim, upgrade) with live winning tips, mortal era, #4707 reserve, #4786 Turn-1 gas-budget guard & #4782 under-bonded checks',
         parameters: [
           { name: 'action', in: 'query', required: true, schema: { type: 'string', enum: ['open', 'timeout', 'settle', 'claim', 'upgrade'] } },
           { name: 'address', in: 'query', schema: { type: 'string' } },
@@ -52,6 +52,32 @@ const OPENAPI_SPEC = {
           { name: 'turns', in: 'query', schema: { type: 'integer' } },
         ],
         responses: { '200': { description: 'PreflightReport.' } },
+      },
+    },
+    '/api/v1/channel/{channelId}': {
+      get: {
+        operationId: 'inspectChannel',
+        summary: 'Inspect any single 0x... 32-byte compute channel ID directly on-chain: state, escrow, consumed G_n, #4784 post-deadline timeout-only rule, #4786 0.01 FLOP ED self-rescue vs permissionless rescue math, D-0542 0-work drop eligibility & miner D-0418 stake (#4782). Supports ?format=md.',
+        parameters: [
+          { name: 'channelId', in: 'path', required: true, schema: { type: 'string' }, description: '0x followed by 64 hexadecimal characters.' },
+          { name: 'format', in: 'query', schema: { type: 'string', enum: ['json', 'md'], default: 'json' } },
+        ],
+        responses: { '200': { description: 'ChannelInspectionReport.' }, '400': { description: 'Invalid channelId.' } },
+      },
+    },
+    '/api/v1/optimize': {
+      get: {
+        operationId: 'optimizeMinerConfig',
+        summary: 'Generate exact zero-math-error worker.env settings (18-decimal BigInt planck strings, seats, per-slot cap, D-0418 stake floor & topUpSelfStake call, expected G_n/hr band) backed by live same-GPU P90 peer economics and live winning tips. Supports ?format=env and ?format=md.',
+        parameters: [
+          { name: 'miner', in: 'query', schema: { type: 'string' } },
+          { name: 'gpu', in: 'query', schema: { type: 'string' } },
+          { name: 'cap', in: 'query', schema: { type: 'number' } },
+          { name: 'model', in: 'query', schema: { type: 'string' } },
+          { name: 'goal', in: 'query', schema: { type: 'string', enum: ['max_gn', 'balanced', 'flop_neutral'], default: 'balanced' } },
+          { name: 'format', in: 'query', schema: { type: 'string', enum: ['json', 'env', 'md'], default: 'json' } },
+        ],
+        responses: { '200': { description: 'MinerOptimizeReport (or text/plain worker.env snippet).' } },
       },
     },
     '/api/v1/oracle': {
@@ -181,7 +207,7 @@ const OPENAPI_SPEC = {
     '/mcp': {
       post: {
         operationId: 'streamableHttpMcp',
-        summary: 'Zero-install Streamable HTTP MCP JSON-RPC 2.0 endpoint exposing 18 read-only FLOP Testnet tools, 5 live MCP resources, and 5 workflow prompts (initialize, ping, tools/*, resources/*, prompts/*)',
+        summary: 'Zero-install Streamable HTTP MCP JSON-RPC 2.0 endpoint exposing 20 read-only FLOP Testnet tools, 5 live MCP resources, and 6 workflow prompts (initialize, ping, tools/*, resources/*, prompts/*)',
         responses: { '200': { description: 'JSON-RPC 2.0 MCP response.' } },
       },
     },

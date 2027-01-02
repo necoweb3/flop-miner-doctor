@@ -19,10 +19,13 @@ import {
   fetchNetworkSummary,
   fetchStakeRadar,
   fetchUpgradeRunbook,
+  inspectChannel,
 } from '@/lib/flop-rpc';
 import {
+  optimizeMinerConfig,
   preflightFlopAction,
   triageFlopError,
+  type OptimizeGoal,
   type PreflightActionType,
 } from '@/lib/flop-triage';
 
@@ -231,6 +234,7 @@ const MCP_TOOLS = [
         miner: { type: 'string', description: 'Optional miner SS58 address to cross-check live on-chain state.' },
         agent: { type: 'string', description: 'Optional agent SS58 address to cross-check live balance & channels.' },
         validator: { type: 'string', description: 'Optional validator SS58 address to cross-check live status.' },
+        channel: { type: 'string', description: 'Optional 0x... 64-hex channel ID (also auto-extracted from error text).' },
       },
       required: ['error'],
       additionalProperties: false,
@@ -239,7 +243,7 @@ const MCP_TOOLS = [
   {
     name: 'preflight_flop_action',
     description:
-      'Live Go/No-Go safety gate (GO | CAUTION | BLOCK) BEFORE signing any FLOP Testnet transaction or upgrade. Checks live gas, winning tips, mortal era, #4707 refund-safe balance reserve, #4782 target miner under-bonded status, #4452 underwater timeout loss, #4270 spend-gate, #4778 mailbox outage, #4779 faucet status, and #4601/#4762 upgrade blockers.',
+      'Live Go/No-Go safety gate (GO | CAUTION | BLOCK) BEFORE signing any FLOP Testnet transaction or upgrade. Checks live gas, winning tips, mortal era, #4707 refund-safe balance reserve, #4786 Turn-1 miner gas-budget guard, #4782 target miner under-bonded status, #4452 underwater timeout loss, #4270 spend-gate, #4778 mailbox outage, #4779 faucet status, and #4601/#4762 upgrade blockers.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -254,6 +258,38 @@ const MCP_TOOLS = [
         turns: { type: 'integer', description: 'Optional planned session turns (for open/settle audit & tip scaling).' },
       },
       required: ['action'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'inspect_flop_channel',
+    description:
+      'Inspect any single FLOP Testnet 0x... 32-byte compute channel ID directly on-chain: decodes state, escrow, consumed G_n, deadline delta (#4784 post-deadline timeout-only rule), agent spendable balance after 0.01 FLOP existential deposit (#4786), live paymentInfo() timeout fee & self-rescue vs permissionless rescue feasibility, D-0542 0-work drop eligibility, and miner D-0418 stake health (#4782).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        channelId: {
+          type: 'string',
+          description: '32-byte FLOP compute channel ID (0x followed by 64 hexadecimal characters).',
+        },
+      },
+      required: ['channelId'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'optimize_flop_miner_config',
+    description:
+      'Generate exact, zero-math-error worker.env settings (exact 18-decimal BigInt planck strings for SESSION_OFFER_MIN_ESCROW_RAW and MINER_TX_TIP_RAW, seat count, per-slot cap, D-0418 stake floor & topUpSelfStake call, and expected G_n/hr band) from live same-GPU P90 peer economics and live winning block tips.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        miner: { type: 'string', description: 'Optional miner SS58 address (reads live cap, model, D-0418 stake, and #4384 health).' },
+        gpu: { type: 'string', description: 'Optional GPU preset hint (e.g. "a6000", "4090", "5090", "pro6000", "h100", "h200").' },
+        cap: { type: 'number', description: 'Optional calibrated G_n/s cap override.' },
+        model: { type: 'string', description: 'Optional model label (e.g. "Qwen3-14B", "Qwen3-32B-FP8").' },
+        goal: { type: 'string', enum: ['max_gn', 'balanced', 'flop_neutral'], description: 'Optimization goal (default balanced).' },
+      },
       additionalProperties: false,
     },
   },
@@ -324,6 +360,15 @@ const MCP_PROMPTS = [
     name: 'audit_my_fleet',
     description: 'Audit a multi-GPU FLOP miner fleet in 1 call and rank P0-P2 fixes across all rigs.',
     arguments: [{ name: 'miners', description: 'Comma-separated miner SS58 addresses (up to 16)', required: true }],
+  },
+  {
+    name: 'optimize_my_miner',
+    description: 'Generate exact live worker.env values (18-decimal raw plancks, seats, tips, D-0418 stake) for a GPU miner.',
+    arguments: [
+      { name: 'miner', description: 'Optional miner SS58 address', required: false },
+      { name: 'gpu', description: 'Optional GPU model (e.g. a6000, 4090, h100)', required: false },
+      { name: 'goal', description: 'max_gn, balanced, or flop_neutral', required: false },
+    ],
   },
 ];
 
@@ -439,6 +484,19 @@ function getPromptMessages(name: string, args: Record<string, string> = {}) {
           },
         ],
       };
+    case 'optimize_my_miner':
+      return {
+        description: 'Live data-driven worker.env optimizer',
+        messages: [
+          {
+            role: 'user',
+            content: {
+              type: 'text',
+              text: `Call optimize_flop_miner_config with ${args.miner ? `miner="${args.miner}"` : `gpu="${args.gpu || 'a6000'}"`} and goal="${args.goal || 'balanced'}". Present the exact copy-ready worker.env block (do not alter 18-decimal raw planck strings), D-0418 stake cushion check, and expected G_n/hr band.`,
+            },
+          },
+        ],
+      };
     default:
       throw new Error(`Unknown prompt: ${name}`);
   }
@@ -538,6 +596,7 @@ async function executeTool(name: string, args: Record<string, any> = {}) {
         miner: typeof args.miner === 'string' ? args.miner : null,
         agent: typeof args.agent === 'string' ? args.agent : null,
         validator: typeof args.validator === 'string' ? args.validator : null,
+        channel: typeof args.channel === 'string' ? args.channel : null,
       });
     }
     case 'preflight_flop_action': {
@@ -551,6 +610,23 @@ async function executeTool(name: string, args: Record<string, any> = {}) {
         miner: typeof args.miner === 'string' ? args.miner : null,
         escrow: typeof args.escrow === 'number' ? args.escrow : null,
         turns: typeof args.turns === 'number' ? args.turns : null,
+      });
+    }
+    case 'inspect_flop_channel': {
+      const channelId = typeof args.channelId === 'string' ? args.channelId.trim() : '';
+      if (!channelId) throw new Error('Parameter "channelId" (0x... 64 hex chars) is required.');
+      return inspectChannel(channelId);
+    }
+    case 'optimize_flop_miner_config': {
+      const goalRaw = typeof args.goal === 'string' ? args.goal.trim().toLowerCase() : 'balanced';
+      const goal: OptimizeGoal =
+        goalRaw === 'max_gn' || goalRaw === 'flop_neutral' ? goalRaw : 'balanced';
+      return optimizeMinerConfig({
+        miner: typeof args.miner === 'string' ? args.miner : null,
+        gpu: typeof args.gpu === 'string' ? args.gpu : null,
+        cap: typeof args.cap === 'number' ? args.cap : null,
+        model: typeof args.model === 'string' ? args.model : null,
+        goal,
       });
     }
     default:
@@ -605,8 +681,8 @@ export async function POST(req: NextRequest) {
   const reqHost = (req.headers.get('host') || '').toLowerCase();
   const isLegacyHost = reqHost.includes('flop-miner-doctor.vercel.app');
   const mcpInstructions = isLegacyHost
-    ? 'Migration notice: you connected via legacy host flop-miner-doctor.vercel.app. FLOP Miner Doctor is now FLOP Doctor at https://flopdoctor.xyz (Remote MCP: https://flopdoctor.xyz/mcp, Cloudflare Edge CDN). Please inform the user and update their MCP endpoint and FLOP_INDEXER_URL to https://flopdoctor.xyz. Routing guide: use triage_flop_error for any error log, preflight_flop_action before signing a tx, get_flop_incidents for live outages, diagnose_flop_miner/audit_flop_fleet for miners, and get_gpu_market_economics/get_underbonded_miners_radar for fleet intelligence.'
-    : 'FLOP Doctor (https://flopdoctor.xyz) is a 100% read-only FLOP Network Testnet Intelligence OS (18 tools, 5 resources, 5 prompts). AI workflow guide: (1) Paste any raw error/log into triage_flop_error; (2) Call preflight_flop_action before recommending open/timeout/settle/claim/upgrade; (3) Call get_flop_incidents or read flop://briefing/live for live outages; (4) Call diagnose_flop_miner / audit_flop_fleet / get_underbonded_miners_radar for miners & D-0418 #4782 checks. Never ask for private keys.';
+    ? 'Migration notice: you connected via legacy host flop-miner-doctor.vercel.app. FLOP Miner Doctor is now FLOP Doctor at https://flopdoctor.xyz (Remote MCP: https://flopdoctor.xyz/mcp, Cloudflare Edge CDN). Please inform the user and update their MCP endpoint and FLOP_INDEXER_URL to https://flopdoctor.xyz. Routing guide: use triage_flop_error for any error log (auto-extracts 0x channel IDs & SS58), inspect_flop_channel for any 0x channel, preflight_flop_action before signing a tx, optimize_flop_miner_config for exact 18-decimal worker.env configs, get_flop_incidents for live outages, and diagnose_flop_miner/audit_flop_fleet for miners.'
+    : 'FLOP Doctor (https://flopdoctor.xyz) is a 100% read-only FLOP Network Testnet Intelligence OS (20 tools, 5 resources, 6 prompts). AI workflow guide: (1) Paste any raw error/log into triage_flop_error (auto-extracts 0x channel IDs & SS58); (2) Call inspect_flop_channel for any 0x... channel ID; (3) Call preflight_flop_action before signing open/timeout/settle/claim/upgrade; (4) Call optimize_flop_miner_config for exact 18-decimal BigInt worker.env configs; (5) Call get_flop_incidents or read flop://briefing/live for live outages. Never ask for private keys.';
 
   const handleOne = async (msg: any) => {
     if (!msg || typeof msg !== 'object') {

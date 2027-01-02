@@ -2,9 +2,9 @@
   "schemaVersion": "2025-06-18",
   "serverInfo": {
     "name": "flop-miner-doctor",
-    "title": "FLOP Doctor | AI-Native FLOP Testnet Triage, Pre-Flight, Oracle & Diagnostics",
-    "version": "4.1.0",
-    "description": "FLOP Doctor (flopdoctor.xyz, formerly flop-miner-doctor): Zero-dependency, 100% read-only Tier-1 MCP server (18 tools + 5 resources + 5 prompts, Remote Streamable HTTP + stdio), AI Error Triage (/api/v1/triage), GO/CAUTION/BLOCK Pre-Flight Gate (/api/v1/preflight), token-saving ?format=md & aiSummary, OpenAPI 3.1 REST Intelligence OS (runtime 1014062), Live GPU Tier & Model Economics (/api/v1/market), Fleet-Wide D-0418 Stake Floor Radar (/api/v1/stake-radar, #4782), Multi-Miner Fleet Watchtower (/api/v1/fleet), Auto-Detected Incidents, Validator & DA Audit, Live Tips, #4782-protected /api/v1/pick, and 5-source FLOP_INDEXER_URL."
+    "title": "FLOP Doctor | AI-Native FLOP Testnet Triage, Channel Inspector, Optimizer & 20-Tool MCP",
+    "version": "4.2.0",
+    "description": "FLOP Doctor (flopdoctor.xyz, formerly flop-miner-doctor): Zero-dependency, 100% read-only Tier-1 MCP server (20 tools + 5 resources + 6 prompts, Remote Streamable HTTP + stdio), Auto-Extracting AI Error Triage (/api/v1/triage), GO/CAUTION/BLOCK Pre-Flight Gate (/api/v1/preflight), On-Chain Channel Inspector (/api/v1/channel), Live worker.env Optimizer (/api/v1/optimize), ?format=md & aiSummary, Live GPU Economics, Fleet-Wide D-0418 Stake Radar (#4782), Fleet Watchtower, #4782-protected /api/v1/pick, and 5-source FLOP_INDEXER_URL."
   },
   "websiteUrl": "https://flopdoctor.xyz",
   "repository": "https://github.com/necoweb3/flop-miner-doctor",
@@ -17,7 +17,7 @@
     {
       "type": "streamable-http",
       "url": "https://flopdoctor.xyz/mcp",
-      "note": "Zero-install remote JSON-RPC 2.0 MCP endpoint (18 tools + 5 resources + 5 prompts)"
+      "note": "Zero-install remote JSON-RPC 2.0 MCP endpoint (20 tools + 5 resources + 6 prompts)"
     },
     {
       "type": "stdio",
@@ -36,6 +36,8 @@
   "tools": [
     "triage_flop_error",
     "preflight_flop_action",
+    "inspect_flop_channel",
+    "optimize_flop_miner_config",
     "get_network_oracle",
     "get_live_tip_oracle",
     "pick_best_flop_miner",
@@ -65,6 +67,7 @@
     "triage_my_error",
     "preflight_open_session",
     "rescue_my_agent",
-    "audit_my_fleet"
+    "audit_my_fleet",
+    "optimize_my_miner"
   ]
 }

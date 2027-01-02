@@ -9,10 +9,14 @@ import {
   diagnoseAgent,
   diagnoseMiner,
   diagnoseValidator,
+  fetchGpuMarketEconomics,
   getCachedUnderBondedSet,
+  inspectChannel,
   validateSs58,
   type AgentDiagnosticReport,
+  type ChannelInspectionReport,
   type FleetAuditReport,
+  type GpuTierEconomics,
   type MinerDiagnosticReport,
   type ValidatorDiagnosticReport,
 } from './flop-rpc';
@@ -34,10 +38,17 @@ export interface ErrorTriageReport {
   query: string;
   matchedCount: number;
   aiSummary: string;
+  extractedEntities?: {
+    channelId: string | null;
+    ss58Addresses: string[];
+  };
   matches: ErrorSignatureMatch[];
   liveContext: {
     overallNetworkStatus: NetworkIncidentsReport['overallStatus'] | null;
     activeIncidents: Array<{ id: string; severity: string; title: string; issueRef: string | null }>;
+    channelVerdict?: ChannelInspectionReport['verdict'] | null;
+    channelSummary?: string | null;
+    channelExtrinsicHint?: string | null;
     minerVerdict?: string | null;
     minerTopActions?: MinerDiagnosticReport['priorityActions'];
     agentVerdict?: string | null;
@@ -371,13 +382,129 @@ const SIGNATURE_RULES: SignatureRule[] = [
     ],
     recommendedEndpoints: ['GET /api/v1/validator/<SS58>'],
   },
+  {
+    id: 'turn1_exceeds_escrow_gas_budget',
+    issueRef: '#4786',
+    role: 'agent',
+    title: 'HTTP 400 Turn 1 Exceeds Channel Escrow Gas Budget (#4786)',
+    patterns: [
+      /turn\s*1\s+exceeds\s+channel\s+escrow\s+gas\s+budget/i,
+      /exceeds\s+channel\s+escrow\s+gas\s+budget/i,
+      /est_gas\s*=\s*[\d.]+\s*FLOP\s*>\s*budget/i,
+    ],
+    keywords: ['escrow', 'gas budget', 'est_gas', 'turn 1', 'existential deposit', 'timeout'],
+    rootCause:
+      'At high gas multipliers (70x-100x), a miner with strict gas-budget guards rejects Turn 1 when estimated evidence+settle gas exceeds 85% of channel escrow (miner payout share). If the agent spent almost its whole balance opening the channel, it cannot even afford timeout() after keeping the 0.01 FLOP existential deposit.',
+    doNotDo: [
+      'Do NOT open a new channel without reserving >= escrow + openGas + timeoutGas + 0.1 FLOP (#4707).',
+      'Do NOT retry turns on a rejected 0-work channel past its deadline.',
+    ],
+    steps: [
+      'Inspect the channel directly via GET /api/v1/channel/<0xCHANNEL_ID> to check exact agent spendable balance (freeBalance - 0.01 ED) vs live timeout() fee and target gas multiplier for self-rescue.',
+      'If spendable balance < timeout fee, either wait for gas to dip below maxGasMultiplierForSelfRescue or request a permissionless 3rd-party computeChannel.timeout("<channelId>") call.',
+      'Before future opens, call GET /api/v1/preflight?action=open&address=<AGENT>&escrow=<FLOP> and pick vetted miners via GET /api/v1/pick.',
+    ],
+    recommendedEndpoints: ['GET /api/v1/channel/<0xCHANNEL_ID>', 'GET /api/agent?agent=<SS58>', 'GET /api/v1/preflight?action=open'],
+  },
+  {
+    id: 'missed_cooperative_settlement_deadline',
+    issueRef: '#4784',
+    role: 'miner',
+    title: 'Missed Cooperative Settlement Deadline / Activations Backlog (#4784 / #4776)',
+    patterns: [
+      /missed\s+cooperative\s+settlement/i,
+      /activations?\s+queued/i,
+      /outstanding\s+publications/i,
+      /sealed\s+retirement/i,
+      /after\s+the\s+deadline/i,
+    ],
+    keywords: ['deadline', 'cooperative', 'activations', 'backlog', 'retirement', 'timeout'],
+    rootCause:
+      'On runtime 1014062, once finalized block passes openedAt + maxDuration, late evidence registrations or cooperative settlements can no longer pay out on that channel; only computeChannel.timeout() goes through.',
+    doNotDo: [
+      'Do NOT keep paying gas to retry cooperative settle after openedAt + maxDuration has passed.',
+    ],
+    steps: [
+      'Verify exact deadline status via GET /api/v1/channel/<0xCHANNEL_ID> (check pastDeadline and blocksDelta).',
+      'Update miner-worker to latest release (>= v0.1.929) and reduce concurrent seats via GET /api/v1/optimize?miner=<SS58> so publication queues drain well before channel expiry.',
+    ],
+    recommendedEndpoints: ['GET /api/v1/channel/<0xCHANNEL_ID>', 'GET /api/v1/optimize?miner=<SS58>', 'GET /api/diagnose?miner=<SS58>'],
+  },
+  {
+    id: 'force_open_unserved_use_offer',
+    issueRef: '#4783',
+    role: 'agent',
+    title: 'forceOpen Unserved Channels (Switch to Signed Offer Path via SDK 0.20.0, #4783)',
+    patterns: [/forceOpen/i, /channels\s+stopped\s+settling/i, /unserved\s+channels/i],
+    keywords: ['forceopen', 'unserved', 'pendingack', 'via', 'offer', 'sdk'],
+    rootCause:
+      'Opening sessions via computeChannel.forceOpen bypasses miner terms and frequently lands on busy, paused, or incompatible miners that never ack or serve turns, locking escrow until expireForceOpen/timeout.',
+    doNotDo: [
+      'Do NOT keep sending forceOpen calls while signed offers are available via FLOP_INDEXER_URL.',
+    ],
+    steps: [
+      'Upgrade to @flop-labs/sdk@0.20.0 / @flop-labs/cli@0.15.1 and open via signed offers (via: "offer") with export FLOP_INDEXER_URL=https://flopdoctor.xyz.',
+      'Audit locked PendingAck/Open channels via GET /api/agent?agent=<SS58> to recover profitable escrows.',
+    ],
+    recommendedEndpoints: ['GET /api/v1/pick?model=14b&maxFlop=2.5', 'GET /api/agent?agent=<SS58>'],
+  },
+  {
+    id: 'erat_explorer_503_unavailable',
+    issueRef: '#4778',
+    role: 'network',
+    title: 'Explorer Era-T Reader Intermittent HTTP 503 (#4778)',
+    patterns: [/Era-T\s+reader\s+unavailable/i, /503.*Era-T/i],
+    keywords: ['era-t', 'explorer', '503', 'reader', 'unavailable'],
+    rootCause:
+      'The Testnet explorer Era-T read backend intermittently returns HTTP 503 under load. On-chain state and direct RPC endpoints remain unaffected.',
+    doNotDo: [
+      'Do NOT treat an explorer 503 as a chain halt or failed transaction without checking live RPC state.',
+    ],
+    steps: [
+      'Query live on-chain state directly via GET /api/v1/oracle, GET /api/diagnose?miner=<SS58>, or GET /api/v1/channel/<0xCHANNEL_ID>.',
+    ],
+    recommendedEndpoints: ['GET /api/v1/incidents', 'GET /api/v1/oracle'],
+  },
+  {
+    id: 'exposed_miner_key_vouchers',
+    issueRef: '#4772',
+    role: 'miner',
+    title: 'Exposed Miner Account Key & Non-Transferable Voucher Safety (#4772)',
+    patterns: [/exposed.*key/i, /replace.*account\s+key/i, /compromised.*key/i, /leaked.*seed/i],
+    keywords: ['exposed', 'compromised', 'mnemonic', 'key', 'vouchers', 'rotate'],
+    rootCause:
+      'FLOP Testnet vouchers are account-bound and non-transferable on-chain; replacing a potentially exposed miner key requires draining liquid FLOP and following official FLOP Labs operator guidance for voucher attribution.',
+    doNotDo: [
+      'Do NOT paste private keys, seeds, or mnemonics into any diagnostic tool, issue, or AI chat.',
+    ],
+    steps: [
+      'Move any liquid operating FLOP off the exposed account immediately and rotate infrastructure credentials (SSH, API tokens).',
+      'Track official guidance on flop-labs/network#4772 before retiring the miner identity.',
+    ],
+    recommendedEndpoints: ['GET /api/v1/wallet/<SS58>'],
+  },
 ];
+
+function extractChannelIdsFromText(text: string): string[] {
+  const hits = text.match(/0x[0-9a-fA-F]{64}/g) ?? [];
+  return Array.from(new Set(hits.map((h) => h.toLowerCase()))).slice(0, 3);
+}
+
+function extractSs58FromText(text: string): string[] {
+  const hits = text.match(/\b5[1-9A-HJ-NP-Za-km-z]{47}\b/g) ?? [];
+  const valid: string[] = [];
+  for (const candidate of hits) {
+    if (validateSs58(candidate)) valid.push(candidate);
+  }
+  return Array.from(new Set(valid)).slice(0, 3);
+}
 
 export async function triageFlopError(input: {
   error: string;
   miner?: string | null;
   agent?: string | null;
   validator?: string | null;
+  channel?: string | null;
 }): Promise<ErrorTriageReport> {
   const query = String(input.error || '').trim().slice(0, 1200);
   if (!query) {
@@ -414,12 +541,28 @@ export async function triageFlopError(input: {
     recommendedEndpoints: rule.recommendedEndpoints,
   }));
 
-  const cleanMiner = input.miner?.trim() ? validateSs58(input.miner.trim()) : null;
-  const cleanAgent = input.agent?.trim() ? validateSs58(input.agent.trim()) : null;
-  const cleanVal = input.validator?.trim() ? validateSs58(input.validator.trim()) : null;
+  const extractedChannels = extractChannelIdsFromText(query);
+  const extractedSs58 = extractSs58FromText(query);
+  const explicitChannel =
+    input.channel && /^0x[0-9a-fA-F]{64}$/.test(input.channel.trim())
+      ? input.channel.trim().toLowerCase()
+      : null;
+  const targetChannelId = explicitChannel || extractedChannels[0] || null;
 
-  const [incidents, minerRep, agentRep, valRep] = await Promise.all([
+  let cleanMiner = input.miner?.trim() ? validateSs58(input.miner.trim()) : null;
+  let cleanAgent = input.agent?.trim() ? validateSs58(input.agent.trim()) : null;
+  let cleanVal = input.validator?.trim() ? validateSs58(input.validator.trim()) : null;
+
+  if (!cleanMiner && !cleanAgent && !cleanVal && extractedSs58.length > 0) {
+    const inferredRole = matches[0]?.role ?? 'miner';
+    if (inferredRole === 'agent') cleanAgent = extractedSs58[0];
+    else if (inferredRole === 'validator') cleanVal = extractedSs58[0];
+    else cleanMiner = extractedSs58[0];
+  }
+
+  const [incidents, channelRep, minerRep, agentRep, valRep] = await Promise.all([
     fetchNetworkIncidents().catch(() => null),
+    targetChannelId ? inspectChannel(targetChannelId).catch(() => null) : Promise.resolve(null),
     cleanMiner ? diagnoseMiner(cleanMiner).catch(() => null) : Promise.resolve(null),
     cleanAgent ? diagnoseAgent(cleanAgent).catch(() => null) : Promise.resolve(null),
     cleanVal ? diagnoseValidator(cleanVal).catch(() => null) : Promise.resolve(null),
@@ -431,26 +574,37 @@ export async function triageFlopError(input: {
 
   const nextToolCalls = Array.from(
     new Set([
+      ...(targetChannelId ? [`GET /api/v1/channel/${targetChannelId}`] : []),
       ...(matches.flatMap((m) => m.recommendedEndpoints)),
       ...(activeIncidents.length > 0 ? ['GET /api/v1/incidents'] : []),
       ...(matches.length === 0 ? ['GET /summary.md', 'GET /api/v1/incidents'] : []),
     ])
-  ).slice(0, 5);
+  ).slice(0, 6);
 
   const topMatch = matches[0];
   const aiSummary = topMatch
-    ? `Matched ${topMatch.issueRef} (${topMatch.confidence}): ${topMatch.title}. ${topMatch.rootCause}${minerRep ? ` Live miner verdict=${minerRep.verdict} (${minerRep.priorityActions?.[0]?.title ?? 'no P0 blockers'}).` : ''}${agentRep ? ` Live agent verdict=${agentRep.verdict} (free ${agentRep.agent.freeBalanceFlop} FLOP).` : ''}${activeIncidents.length > 0 ? ` Active network alerts: ${activeIncidents.map((x) => x.title).join('; ')}.` : ''}`
-    : `No exact known error signature matched "${query.slice(0, 80)}". Network status is ${incidents?.overallStatus ?? 'UNKNOWN'}${activeIncidents.length > 0 ? ` (${activeIncidents.map((x) => x.title).join('; ')})` : ''}. Pass a miner/agent/validator SS58 or inspect /summary.md and /api/v1/incidents.`;
+    ? `Matched ${topMatch.issueRef} (${topMatch.confidence}): ${topMatch.title}. ${topMatch.rootCause}${channelRep?.found ? ` Live channel: ${channelRep.aiSummary}` : ''}${minerRep ? ` Live miner verdict=${minerRep.verdict} (${minerRep.priorityActions?.[0]?.title ?? 'no P0 blockers'}).` : ''}${agentRep ? ` Live agent verdict=${agentRep.verdict} (free ${agentRep.agent.freeBalanceFlop} FLOP).` : ''}${activeIncidents.length > 0 ? ` Active network alerts: ${activeIncidents.map((x) => x.title).join('; ')}.` : ''}`
+    : `${channelRep?.found ? `${channelRep.aiSummary} ` : ''}No exact known error signature matched "${query.slice(0, 80)}". Network status is ${incidents?.overallStatus ?? 'UNKNOWN'}${activeIncidents.length > 0 ? ` (${activeIncidents.map((x) => x.title).join('; ')})` : ''}. Pass a miner/agent/validator SS58 or inspect /summary.md and /api/v1/incidents.`;
 
   return {
     checkedAt: new Date().toISOString(),
     query,
     matchedCount: matches.length,
     aiSummary,
+    ...(targetChannelId || extractedSs58.length > 0
+      ? { extractedEntities: { channelId: targetChannelId, ss58Addresses: extractedSs58 } }
+      : {}),
     matches,
     liveContext: {
       overallNetworkStatus: incidents?.overallStatus ?? null,
       activeIncidents,
+      ...(channelRep?.found
+        ? {
+            channelVerdict: channelRep.verdict,
+            channelSummary: channelRep.aiSummary,
+            channelExtrinsicHint: channelRep.recommendedAction.extrinsicHint,
+          }
+        : {}),
       ...(minerRep ? { minerVerdict: minerRep.verdict, minerTopActions: minerRep.priorityActions } : {}),
       ...(agentRep ? { agentVerdict: agentRep.verdict, agentTopActions: agentRep.priorityActions } : {}),
       ...(valRep ? { validatorVerdict: valRep.verdict, validatorTopActions: valRep.priorityActions } : {}),
@@ -552,6 +706,12 @@ export async function preflightFlopAction(input: {
     if (effEscrow < 0.52) {
       warnings.push(
         `Escrow ${effEscrow} FLOP yields ${(effEscrow * 0.85).toFixed(3)} FLOP minerPaid (< 0.425 FLOP faucet refill spend-gate #4270). Use >= 0.52 FLOP if unlocking faucet refills.`
+      );
+    }
+    const estMinerTurn1GasFlop = Number((0.075 * feeMul).toFixed(2));
+    if (feeMul >= 40 && effEscrow * 0.85 < estMinerTurn1GasFlop && effEscrow >= 0.52) {
+      warnings.push(
+        `Turn-1 miner gas-budget risk (#4786): at ${feeMul}x gas, miner payout share (${(effEscrow * 0.85).toFixed(2)} FLOP) is below typical Turn-1 + settle miner gas (~${estMinerTurn1GasFlop} FLOP). Miners with strict gas-budget guards may reject Turn 1 with HTTP 400; prefer verified low-escrow miners from /api/v1/pick or higher escrow.`
       );
     }
     if (effEscrow > 10) {
@@ -845,4 +1005,312 @@ export function formatFleetReportMarkdown(r: FleetAuditReport): string {
     '',
   ];
   return lines.join('\n');
+}
+
+// ============================================================================
+// Live Data-Driven worker.env Optimizer (GET /api/v1/optimize)
+// Zero-math-error 18-decimal BigInt planck generator backed by live GPU market
+// tiers, same-GPU P90 peers, live winning block tips, and D-0418 stake floor.
+// ============================================================================
+
+export type OptimizeGoal = 'max_gn' | 'balanced' | 'flop_neutral';
+
+export interface MinerOptimizeReport {
+  checkedAt: string;
+  goal: OptimizeGoal;
+  aiSummary: string;
+  input: {
+    miner: string | null;
+    gpuHint: string | null;
+    capGflopsPerSec: number;
+    model: string;
+    tierId: GpuTierEconomics['id'];
+    tierLabel: string;
+  };
+  liveNetwork: {
+    headBlock: number;
+    feeMultiplier: number;
+    liveSettleTipFlop: number;
+    liveOpenTipFlop: number;
+  };
+  recommendedSettings: {
+    concurrentSeats: number;
+    perSlotCapGnPerSec: number;
+    signedOfferMinEscrowFlop: number;
+    signedOfferMinEscrowRaw: string;
+    doorMinEscrowFlop: number;
+    signedOfferMaxTurns: number;
+    signedOfferMaxDurationBlocks: number;
+    acceptMaxOrderWindowBlocks: number;
+    txTipFlop: number;
+    txTipRaw: string;
+    d0418RequiredStakeFlop: number;
+    d0418RecommendedStakeFlop: number;
+    topUpStakeHint: string | null;
+  };
+  peerBenchmarkContext: {
+    tierMedianPeriodGn: number;
+    tierP90PeriodGn: number;
+    tierP90EstPayoutFlop: number;
+    tierCrowdMedianEscrowFlop: number | null;
+    tierTop10MedianEscrowFlop: number | null;
+    expectedHourlyGnBand: string;
+  };
+  warnings: string[];
+  envSnippet: string;
+}
+
+export function flopToPlancksString(flop: number): string {
+  const safe = Math.max(0, Number.isFinite(flop) ? flop : 0);
+  const microFlop = BigInt(Math.round(safe * 1_000_000));
+  return (microFlop * 1_000_000_000_000n).toString();
+}
+
+const GPU_CAP_HINTS: Array<{ match: RegExp; cap: number; defaultModel: string }> = [
+  { match: /b200/i, cap: 750_000, defaultModel: 'Qwen3-32B-FP8' },
+  { match: /h200/i, cap: 580_000, defaultModel: 'Qwen3-32B-FP8' },
+  { match: /h100/i, cap: 480_000, defaultModel: 'Qwen3-32B-FP8' },
+  { match: /pro\s*6000|rtx\s*6000\s*blackwell/i, cap: 340_000, defaultModel: 'Qwen3-14B' },
+  { match: /5090/i, cap: 270_000, defaultModel: 'Qwen3-14B' },
+  { match: /a100/i, cap: 260_000, defaultModel: 'Qwen3-14B' },
+  { match: /l40s|6000\s*ada/i, cap: 210_000, defaultModel: 'Qwen3-14B' },
+  { match: /4090/i, cap: 165_000, defaultModel: 'Qwen3-14B' },
+  { match: /a6000/i, cap: 135_000, defaultModel: 'Qwen3-14B' },
+  { match: /5080|4080|3090/i, cap: 95_000, defaultModel: 'Qwen3-8B' },
+  { match: /4070|3080|a4000|l4\b/i, cap: 60_000, defaultModel: 'Qwen3-8B' },
+];
+
+export async function optimizeMinerConfig(input: {
+  miner?: string | null;
+  gpu?: string | null;
+  cap?: number | null;
+  model?: string | null;
+  goal?: OptimizeGoal;
+}): Promise<MinerOptimizeReport> {
+  const goal: OptimizeGoal =
+    input.goal === 'max_gn' || input.goal === 'flop_neutral' ? input.goal : 'balanced';
+  const cleanMiner = input.miner?.trim() ? validateSs58(input.miner.trim()) : null;
+
+  const [market, tips, minerRep] = await Promise.all([
+    fetchGpuMarketEconomics(),
+    fetchLiveTipOracle(8).catch(() => null),
+    cleanMiner ? diagnoseMiner(cleanMiner).catch(() => null) : Promise.resolve(null),
+  ]);
+
+  let capGflops =
+    typeof input.cap === 'number' && Number.isFinite(input.cap) && input.cap > 0
+      ? Math.round(input.cap)
+      : 0;
+  let model = (input.model || '').trim();
+  const gpuHint = (input.gpu || '').trim() || null;
+
+  if (minerRep) {
+    const liveCap =
+      minerRep.miner.gpuProbe?.effectiveCapGnPerSec ??
+      minerRep.miner.calibration.capGflopsPerSec ??
+      0;
+    if (liveCap > 0) capGflops = Math.round(liveCap);
+    if (!model && minerRep.miner.directoryProfile?.model) {
+      model = minerRep.miner.directoryProfile.model;
+    }
+  }
+  if (capGflops <= 0 && gpuHint) {
+    const preset = GPU_CAP_HINTS.find((p) => p.match.test(gpuHint));
+    if (preset) {
+      capGflops = preset.cap;
+      if (!model) model = preset.defaultModel;
+    }
+  }
+  if (capGflops <= 0) capGflops = 135_000;
+
+  const tier =
+    market.tiers.find(
+      (t) =>
+        capGflops >= t.capMinGnPerSec &&
+        (t.capMaxGnPerSec === null || capGflops < t.capMaxGnPerSec)
+    ) ?? market.tiers[1] ?? market.tiers[0];
+
+  if (!model) model = tier?.dominantModel ?? 'Qwen3-14B';
+
+  const feeMul = market.feeMultiplier;
+  const liveSettleTipFlop = Number(
+    Math.max(0.05, tips?.recommendedTipsFlop.settle ?? 0.25).toFixed(3)
+  );
+  const liveOpenTipFlop = Number(
+    Math.max(0.05, tips?.recommendedTipsFlop.openChannel ?? 0.25).toFixed(3)
+  );
+
+  let concurrentSeats = 4;
+  if (capGflops < 80_000) concurrentSeats = goal === 'flop_neutral' ? 2 : 3;
+  else if (capGflops < 180_000) concurrentSeats = goal === 'flop_neutral' ? 3 : 4;
+  else if (capGflops < 360_000) concurrentSeats = goal === 'flop_neutral' ? 4 : 6;
+  else concurrentSeats = goal === 'flop_neutral' ? 6 : 8;
+
+  const perSlotCapGnPerSec = Math.floor(capGflops / concurrentSeats);
+
+  const top10Escrow = tier?.topDecileMedianEscrowFlop ?? tier?.medianMinEscrowFlop ?? 2.8;
+  const gasBreakEvenEscrow = Math.max(3.5, Math.ceil(feeMul * 0.065 * 2) / 2);
+
+  let signedOfferMinEscrowFlop: number;
+  let doorMinEscrowFlop: number;
+  if (goal === 'max_gn') {
+    signedOfferMinEscrowFlop = Number(Math.min(2.8, Math.max(1.2, top10Escrow)).toFixed(2));
+    doorMinEscrowFlop = Number(Math.max(1.5, signedOfferMinEscrowFlop - 0.5).toFixed(2));
+  } else if (goal === 'flop_neutral') {
+    signedOfferMinEscrowFlop = Number(Math.max(4.5, Math.min(12, gasBreakEvenEscrow)).toFixed(2));
+    doorMinEscrowFlop = signedOfferMinEscrowFlop;
+  } else {
+    signedOfferMinEscrowFlop = Number(Math.min(3.5, Math.max(2.0, top10Escrow)).toFixed(2));
+    doorMinEscrowFlop = Number(Math.max(2.0, signedOfferMinEscrowFlop - 0.5).toFixed(2));
+  }
+
+  const signedOfferMaxTurns = 48;
+  const signedOfferMaxDurationBlocks = 3600;
+  const acceptMaxOrderWindowBlocks = 14400;
+  const d0418RequiredStakeFlop = Number((10_000 + capGflops * 0.025).toFixed(2));
+  const d0418RecommendedStakeFlop = Number((d0418RequiredStakeFlop + 10).toFixed(2));
+
+  let topUpStakeHint: string | null = null;
+  const warnings: string[] = [];
+
+  if (minerRep?.miner.capacityStake?.underBonded) {
+    topUpStakeHint = minerRep.miner.capacityStake.topUpExtrinsicHint;
+    warnings.push(
+      `CRITICAL (#4782): Miner is currently UNDER-BONDED (${minerRep.miner.capacityStake.marginFlop} FLOP). Submit ${topUpStakeHint} immediately before restarting.`
+    );
+  } else if (minerRep?.miner.capacityStake?.registered && minerRep.miner.capacityStake.marginFlop < 5) {
+    const neededFlop = Math.max(5, Math.ceil(5 - minerRep.miner.capacityStake.marginFlop));
+    topUpStakeHint = `minerStaking.topUpSelfStake(${flopToPlancksString(neededFlop)})`;
+    warnings.push(
+      `Thin D-0418 stake cushion (+${minerRep.miner.capacityStake.marginFlop.toFixed(4)} FLOP): add +${neededFlop} FLOP via ${topUpStakeHint} to survive micro-slashes (#4782).`
+    );
+  }
+  if (minerRep?.miner.recentSettleHealth?.suspect4384Loop) {
+    warnings.push(
+      `Recent #4384 failed-settle loop detected (~${minerRep.miner.recentSettleHealth.estBurnedFlop} FLOP burned). Keep seats at ${concurrentSeats} so per-slot cap stays at ${perSlotCapGnPerSec.toLocaleString('en-US')} G_n/s.`
+    );
+  }
+  if (feeMul >= 70 && goal === 'max_gn') {
+    warnings.push(
+      `High gas (${feeMul}x): max_gn mode prioritizes Period BlockReward share over per-job FLOP neutrality. Keep >= 300 FLOP operating reserve.`
+    );
+  }
+  warnings.push(
+    'Keep vLLM prefix caching OFF (prevents TOPLOC proof divergence) and accept incoming whale orders up to 14,400 blocks while signing 3,600-block offers.'
+  );
+
+  const signedOfferMinEscrowRaw = flopToPlancksString(signedOfferMinEscrowFlop);
+  const txTipRaw = flopToPlancksString(liveSettleTipFlop);
+
+  const envLines = [
+    `# FLOP Doctor v4.2 Live Optimized worker.env (${goal} | ${tier.label} | cap ${capGflops.toLocaleString('en-US')} G_n/s)`,
+    `# Generated at block #${market.headBlock} | Gas ${feeMul}x | Live settle tip ${liveSettleTipFlop} FLOP`,
+    `# Exact 18-decimal raw planck values (verified via BigInt - zero missing-zero bugs)`,
+    `MINER_MAX_CONCURRENT_SESSIONS=${concurrentSeats}`,
+    `SESSION_OFFER_MIN_ESCROW_RAW=${signedOfferMinEscrowRaw}   # ${signedOfferMinEscrowFlop} FLOP (door min: ${doorMinEscrowFlop} FLOP)`,
+    `SESSION_OFFER_MAX_TURNS=${signedOfferMaxTurns}`,
+    `SESSION_OFFER_MAX_DURATION_BLOCKS=${signedOfferMaxDurationBlocks}   # Accept incoming orders up to ${acceptMaxOrderWindowBlocks} blocks`,
+    `MINER_TX_TIP_RAW=${txTipRaw}   # ${liveSettleTipFlop} FLOP live winning settle tip`,
+    `# D-0418 (#4782) Stake Floor: ${d0418RequiredStakeFlop.toLocaleString('en-US')} FLOP (recommended >= ${d0418RecommendedStakeFlop.toLocaleString('en-US')} FLOP)`,
+    ...(topUpStakeHint ? [`# URGENT STAKE TOP-UP: ${topUpStakeHint}`] : []),
+  ];
+  const envSnippet = envLines.join('\n');
+
+  const p50Hr = Math.round((tier.medianPeriodGn / 24) / 1e6);
+  const p90Hr = Math.round((tier.p90PeriodGn / 24) / 1e6);
+  const expectedHourlyGnBand = `${p50Hr}M - ${p90Hr}M G_n/hr (top-10% tier peers)`;
+
+  const aiSummary = `Optimized ${tier.label} (${capGflops.toLocaleString('en-US')} G_n/s, ${model}, goal=${goal}) at block #${market.headBlock} (${feeMul}x gas): ${concurrentSeats} seats (${perSlotCapGnPerSec.toLocaleString('en-US')} G_n/s/slot), signed offer minEscrow=${signedOfferMinEscrowFlop} FLOP (${signedOfferMinEscrowRaw}), tx tip=${liveSettleTipFlop} FLOP (${txTipRaw}), D-0418 floor=${d0418RequiredStakeFlop} FLOP${topUpStakeHint ? `, ACTION: ${topUpStakeHint}` : ''}. Expected output: ${expectedHourlyGnBand}.`;
+
+  return {
+    checkedAt: new Date().toISOString(),
+    goal,
+    aiSummary,
+    input: {
+      miner: cleanMiner,
+      gpuHint,
+      capGflopsPerSec: capGflops,
+      model,
+      tierId: tier.id,
+      tierLabel: tier.label,
+    },
+    liveNetwork: {
+      headBlock: market.headBlock,
+      feeMultiplier: feeMul,
+      liveSettleTipFlop,
+      liveOpenTipFlop,
+    },
+    recommendedSettings: {
+      concurrentSeats,
+      perSlotCapGnPerSec,
+      signedOfferMinEscrowFlop,
+      signedOfferMinEscrowRaw,
+      doorMinEscrowFlop,
+      signedOfferMaxTurns,
+      signedOfferMaxDurationBlocks,
+      acceptMaxOrderWindowBlocks,
+      txTipFlop: liveSettleTipFlop,
+      txTipRaw,
+      d0418RequiredStakeFlop,
+      d0418RecommendedStakeFlop,
+      topUpStakeHint,
+    },
+    peerBenchmarkContext: {
+      tierMedianPeriodGn: tier.medianPeriodGn,
+      tierP90PeriodGn: tier.p90PeriodGn,
+      tierP90EstPayoutFlop: tier.p90EstPayoutFlop,
+      tierCrowdMedianEscrowFlop: tier.medianMinEscrowFlop,
+      tierTop10MedianEscrowFlop: tier.topDecileMedianEscrowFlop,
+      expectedHourlyGnBand,
+    },
+    warnings,
+    envSnippet,
+  };
+}
+
+export function formatChannelReportMarkdown(r: ChannelInspectionReport): string {
+  const lines: string[] = [
+    `# FLOP Channel Inspector [${r.verdict}] - \`${r.channelId}\``,
+    `> Block #${r.network.headBlock.toLocaleString('en-US')} | Runtime ${r.network.specVersion} | Gas ${r.network.feeMultiplier}x`,
+    '',
+    `**Summary:** ${r.aiSummary}`,
+    '',
+  ];
+  if (r.found && r.channel && r.economics && r.minerHealth) {
+    lines.push(
+      '## On-Chain State',
+      `- **State:** ${r.channel.state} | Escrow: ${r.channel.escrowFlop} FLOP (miner 85% = ${r.economics.estMinerPayoutFlop} FLOP) | Consumed: ${r.channel.lockedComputeConsumed.toLocaleString('en-US')} G_n (${r.channel.isZeroWork ? '0-work' : 'worked'})`,
+      `- **Agent:** \`${r.channel.agent}\` (free ${r.economics.agentFreeBalanceFlop ?? '?'} FLOP, spendable after 0.01 ED: ${r.economics.agentSpendableFlop ?? '?'} FLOP)`,
+      `- **Miner:** \`${r.channel.miner}\` (D-0418 underBonded=${r.minerHealth.underBonded4782}, margin=${r.minerHealth.stakeMarginFlop ?? '?'} FLOP)`,
+      `- **Deadline:** opened #${r.channel.openedAt} + ${r.channel.maxDurationBlocks} blks = #${r.channel.deadlineBlock} (${r.channel.pastDeadline ? `EXPIRED by ${Math.abs(r.channel.blocksDelta)} blks` : `${r.channel.blocksDelta} blks / ~${r.channel.estMinutesDelta}m left`})`,
+      `- **Rescue Economics:** est reclaim ~${r.economics.estTotalReclaimFeeFlop ?? '?'} FLOP (fee ${r.economics.estTimeoutFeeFlop ?? '?'} + tip ${r.economics.estTipFlop}) | net ${r.economics.netProfitFlop ?? '?'} FLOP | selfRescueNow=${r.economics.canAgentSelfRescueNow} | needsPermissionless=${r.economics.needsPermissionlessRescue}`,
+      '',
+      '## Recommended Action',
+      `- **Actor:** ${r.recommendedAction.who}`,
+      `- **Guidance:** ${r.recommendedAction.action}`,
+      ...(r.recommendedAction.extrinsicHint ? [`- **Extrinsic:** \`${r.recommendedAction.extrinsicHint}\``] : []),
+      ''
+    );
+  }
+  return lines.join('\n');
+}
+
+export function formatOptimizerMarkdown(r: MinerOptimizeReport): string {
+  return [
+    `# FLOP Live Miner Config Optimizer (${r.input.tierLabel} | ${r.goal})`,
+    `> Block #${r.liveNetwork.headBlock.toLocaleString('en-US')} | Gas ${r.liveNetwork.feeMultiplier}x | Cap ${r.input.capGflopsPerSec.toLocaleString('en-US')} G_n/s | Model ${r.input.model}`,
+    '',
+    `**Summary:** ${r.aiSummary}`,
+    '',
+    '```bash',
+    r.envSnippet,
+    '```',
+    '',
+    '## Peer Benchmark Context',
+    `- **Expected Output:** ${r.peerBenchmarkContext.expectedHourlyGnBand}`,
+    `- **Tier Median vs P90:** ${fmtCompact(r.peerBenchmarkContext.tierMedianPeriodGn)} vs ${fmtCompact(r.peerBenchmarkContext.tierP90PeriodGn)} G_n (~${r.peerBenchmarkContext.tierP90EstPayoutFlop} FLOP payout)`,
+    `- **Crowd vs Top-10% Escrow:** ${r.peerBenchmarkContext.tierCrowdMedianEscrowFlop ?? '?'} FLOP vs ${r.peerBenchmarkContext.tierTop10MedianEscrowFlop ?? '?'} FLOP`,
+    '',
+    ...(r.warnings.length > 0 ? ['## Guardrails', ...r.warnings.map((w) => `- ${w}`), ''] : []),
+  ].join('\n');
 }

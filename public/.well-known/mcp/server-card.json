@@ -2,9 +2,9 @@
   "schemaVersion": "2025-06-18",
   "serverInfo": {
     "name": "flop-miner-doctor",
-    "title": "FLOP Doctor | AI-Native FLOP Testnet Triage, Pre-Flight, Oracle & Diagnostics",
-    "version": "4.1.0",
-    "description": "FLOP Doctor (flopdoctor.xyz, formerly flop-miner-doctor): Zero-dependency, 100% read-only Tier-1 MCP server (18 tools + 5 resources + 5 prompts, Remote Streamable HTTP + stdio), AI Error Triage (/api/v1/triage), GO/CAUTION/BLOCK Pre-Flight Gate (/api/v1/preflight), token-saving ?format=md & aiSummary, OpenAPI 3.1 REST Intelligence OS (runtime 1014062), Live GPU Tier & Model Economics (/api/v1/market), Fleet-Wide D-0418 Stake Floor Radar (/api/v1/stake-radar, #4782), Multi-Miner Fleet Watchtower (/api/v1/fleet), #4782-protected /api/v1/pick, and 5-source FLOP_INDEXER_URL."
+    "title": "FLOP Doctor | AI-Native FLOP Testnet Triage, Channel Inspector, Optimizer & 20-Tool MCP",
+    "version": "4.2.0",
+    "description": "FLOP Doctor (flopdoctor.xyz, formerly flop-miner-doctor): Zero-dependency, 100% read-only Tier-1 MCP server (20 tools + 5 resources + 6 prompts, Remote Streamable HTTP + stdio), Auto-Extracting AI Error Triage (/api/v1/triage), GO/CAUTION/BLOCK Pre-Flight Gate (/api/v1/preflight), On-Chain Channel Inspector (/api/v1/channel), Live worker.env Optimizer (/api/v1/optimize), ?format=md & aiSummary, Live GPU Economics, Fleet-Wide D-0418 Stake Radar (#4782), Fleet Watchtower, #4782-protected /api/v1/pick, and 5-source FLOP_INDEXER_URL."
   },
   "websiteUrl": "https://flopdoctor.xyz",
   "repository": "https://github.com/necoweb3/flop-miner-doctor",
@@ -25,7 +25,7 @@
     {
       "type": "streamable-http",
       "url": "https://flopdoctor.xyz/mcp",
-      "note": "Zero-install remote Streamable HTTP JSON-RPC 2.0 MCP endpoint (18 tools + 5 resources + 5 prompts)"
+      "note": "Zero-install remote Streamable HTTP JSON-RPC 2.0 MCP endpoint (20 tools + 5 resources + 6 prompts)"
     },
     {
       "type": "stdio",
@@ -48,6 +48,8 @@
       "GET /summary.md",
       "GET|POST /api/v1/triage",
       "GET /api/v1/preflight?action=open|timeout|settle|claim|upgrade",
+      "GET /api/v1/channel/<0xCHANNEL_ID>?format=md",
+      "GET /api/v1/optimize?miner=<SS58>&goal=balanced&format=env",
       "GET /api/v1/oracle",
       "GET /api/v1/market",
       "GET /api/v1/stake-radar",
@@ -81,16 +83,25 @@
     "triage_my_error",
     "preflight_open_session",
     "rescue_my_agent",
-    "audit_my_fleet"
+    "audit_my_fleet",
+    "optimize_my_miner"
   ],
   "tools": [
     {
       "name": "triage_flop_error",
-      "description": "AI-native FLOP Testnet error & log triage engine: paste any raw error or log line (+ optional miner/agent/validator SS58) to get root cause, doNotDo guardrails, live chain cross-checks, and ordered fix steps."
+      "description": "AI-native FLOP Testnet error & log triage engine: paste any raw error or log line (auto-extracts 0x channel IDs & SS58) to get root cause, doNotDo guardrails, live chain cross-checks, and ordered fix steps."
     },
     {
       "name": "preflight_flop_action",
-      "description": "Live GO | CAUTION | BLOCK safety gate before signing open, timeout, settle, claim, or upgrade actions. Checks #4707 refund reserve, #4782 under-bonded target miner, #4452 underwater timeout loss, tips, mortal era, mailbox, and faucet."
+      "description": "Live GO | CAUTION | BLOCK safety gate before signing open, timeout, settle, claim, or upgrade actions. Checks #4707 refund reserve, #4786 Turn-1 gas-budget guard, #4782 under-bonded target miner, #4452 underwater timeout loss, tips, mortal era, mailbox, and faucet."
+    },
+    {
+      "name": "inspect_flop_channel",
+      "description": "Inspect any single 0x... 32-byte compute channel ID directly on-chain: state, escrow, consumed G_n, #4784 post-deadline timeout-only rule, #4786 0.01 FLOP ED self-rescue vs permissionless math, D-0542 0-work drop, and miner D-0418 stake (#4782)."
+    },
+    {
+      "name": "optimize_flop_miner_config",
+      "description": "Generate exact zero-math-error worker.env settings (18-decimal BigInt planck strings, seats, per-slot cap, D-0418 stake floor & topUpSelfStake call, expected G_n/hr band) from live GPU P90 peers and live winning tips."
     },
     {
       "name": "get_network_oracle",

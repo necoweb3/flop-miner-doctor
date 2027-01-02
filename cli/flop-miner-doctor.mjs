@@ -34,7 +34,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameS
 import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const VERSION = '4.1.0';
+const VERSION = '4.2.0';
 const DEFAULT_API_BASE = 'https://flopdoctor.xyz';
 const DEFAULT_RPCS = [
   'https://flop-testnet-rpc.publicnode.com',
@@ -63,6 +63,12 @@ function parseArgs(argv) {
     fleet: '',
     triage: '',
     preflight: '',
+    channel: '',
+    optimize: false,
+    gpu: '',
+    cap: '',
+    goal: '',
+    envOnly: false,
     address: '',
     escrow: '',
     turns: '',
@@ -105,6 +111,12 @@ function parseArgs(argv) {
     else if (k === '--fleet') args.fleet = next();
     else if (k === '--triage') args.triage = next();
     else if (k === '--preflight') args.preflight = next();
+    else if (k === '--channel') args.channel = next();
+    else if (k === '--optimize') args.optimize = true;
+    else if (k === '--gpu') args.gpu = next();
+    else if (k === '--cap') args.cap = next();
+    else if (k === '--goal') args.goal = next();
+    else if (k === '--env') args.envOnly = true;
     else if (k === '--address' || k === '--agent') args.address = next();
     else if (k === '--escrow') args.escrow = next();
     else if (k === '--turns') args.turns = next();
@@ -1217,6 +1229,44 @@ async function runV3Mode(opts) {
     return d.decision === 'BLOCK' ? 2 : d.decision === 'CAUTION' ? 1 : 0;
   }
 
+  if (opts.channel) {
+    const d = await fetchV3(`/api/v1/channel/${encodeURIComponent(opts.channel.trim())}`);
+    if (opts.json) { console.log(JSON.stringify(d, null, 2)); return d.verdict === 'BLOCKED_NEEDS_RESCUE' ? 2 : 0; }
+    console.log(`\nFLOP Doctor v${VERSION} - On-Chain Channel Inspector [${d.verdict}] (${d.channelId})`);
+    console.log(`  Summary : ${d.aiSummary}`);
+    if (d.found && d.channel && d.economics) {
+      console.log(`  State   : ${d.channel.state} | escrow=${d.channel.escrowFlop}F | consumed=${d.channel.lockedComputeConsumed} G_n | deadline=#${d.channel.deadlineBlock} (${d.channel.pastDeadline ? 'EXPIRED' : d.channel.blocksDelta + ' blks left'})`);
+      console.log(`  Rescue  : fee=~${d.economics.estTotalReclaimFeeFlop ?? '?'}F | net=${d.economics.netProfitFlop ?? '?'}F | spendable=${d.economics.agentSpendableFlop ?? '?'}F | selfRescue=${d.economics.canAgentSelfRescueNow}`);
+      if (d.recommendedAction?.extrinsicHint) console.log(`  Call    : ${d.recommendedAction.extrinsicHint}`);
+    }
+    console.log('');
+    return d.verdict === 'BLOCKED_NEEDS_RESCUE' ? 2 : 0;
+  }
+
+  if (opts.optimize) {
+    const qs = new URLSearchParams();
+    if (opts.miner) qs.set('miner', opts.miner.trim());
+    if (opts.gpu) qs.set('gpu', opts.gpu.trim());
+    if (opts.cap) qs.set('cap', opts.cap.trim());
+    if (opts.model) qs.set('model', opts.model.trim());
+    if (opts.goal) qs.set('goal', opts.goal.trim());
+    if (opts.envOnly) {
+      qs.set('format', 'env');
+      const r = await fetch(`${base}/api/v1/optimize?${qs.toString()}`, { signal: AbortSignal.timeout(25_000) });
+      const text = await r.text();
+      if (!r.ok) throw new Error(`HTTP ${r.status}: ${text.slice(0, 160)}`);
+      process.stdout.write(text);
+      return 0;
+    }
+    const d = await fetchV3(`/api/v1/optimize${qs.toString() ? `?${qs.toString()}` : ''}`);
+    if (opts.json) { console.log(JSON.stringify(d, null, 2)); return 0; }
+    console.log(`\nFLOP Doctor v${VERSION} - Live Miner Config Optimizer (${d.input?.tierLabel} | ${d.goal})`);
+    console.log(`  Summary : ${d.aiSummary}\n`);
+    console.log(d.envSnippet);
+    console.log('');
+    return 0;
+  }
+
   if (opts.market) {
     const d = await fetchV3('/api/v1/market');
     if (opts.json) { console.log(JSON.stringify(d, null, 2)); return 0; }
@@ -1462,7 +1512,7 @@ if (opts.printSystemd) {
   printSystemdUnits(opts);
   process.exit(0);
 }
-if (opts.summary || opts.incidents || opts.triage || opts.preflight || opts.market || opts.stakeRadar || opts.fleet || opts.diagnose || opts.validator || opts.oracle || opts.tips || opts.rpcHealth || opts.pick || opts.settlements || opts.wallet) {
+if (opts.summary || opts.incidents || opts.triage || opts.preflight || opts.channel || opts.optimize || opts.market || opts.stakeRadar || opts.fleet || opts.diagnose || opts.validator || opts.oracle || opts.tips || opts.rpcHealth || opts.pick || opts.settlements || opts.wallet) {
   try {
     const code = await runV3Mode(opts);
     process.exit(code ?? 0);

@@ -1,21 +1,25 @@
 ---
 name: flop-miner-doctor
-description: FLOP Doctor (flopdoctor.xyz) 100% read-only AI-native HTTPS JSON/Markdown API & Tier-1 MCP skill (18 tools + 5 resources + 5 prompts) for FLOP Network Testnet (runtime 1014062): AI Error & Log Triage (/api/v1/triage), GO/CAUTION/BLOCK Action Pre-Flight Gate (/api/v1/preflight), token-saving ?format=md & aiSummary, 1-call Network Oracle + Faucet Treasury Radar (#4739), Live GPU Market Economics (/api/v1/market), Fleet-Wide D-0418 Stake Radar (/api/v1/stake-radar, #4782), Fleet Watchtower (/api/v1/fleet), Auto-Detected Live Incidents (/api/v1/incidents), Validator & DA Audit (#4717/#4743), Live Tips (/api/v1/tips), #4782-protected /api/v1/pick, and 5-source FLOP_INDEXER_URL.
+description: FLOP Doctor (flopdoctor.xyz) 100% read-only AI-native HTTPS JSON/Markdown API & Tier-1 MCP skill (20 tools + 5 resources + 6 prompts) for FLOP Network Testnet (runtime 1014062): Auto-Extracting AI Error Triage (/api/v1/triage), GO/CAUTION/BLOCK Pre-Flight Gate (/api/v1/preflight), On-Chain Channel Inspector (/api/v1/channel), Live worker.env Optimizer (/api/v1/optimize), ?format=md & aiSummary, Network Oracle, GPU Market Economics (/api/v1/market), Fleet-Wide D-0418 Stake Radar (/api/v1/stake-radar, #4782), Fleet Watchtower, Live Incidents, Validator & DA Audit, Live Tips, #4782-protected /api/v1/pick, and 5-source FLOP_INDEXER_URL.
 ---
 
-# FLOP Doctor Skill (v4.1.0, 100% Read-Only AI-Native HTTP & Tier-1 MCP)
+# FLOP Doctor Skill (v4.2.0, 100% Read-Only AI-Native HTTP & Tier-1 MCP)
 
 Use this read-only skill whenever an AI agent or operator needs live, verified **FLOP Network Testnet** chain telemetry via public HTTPS endpoints or MCP (no wallet keys, no private tokens, no remote script downloads, no local shell mutations).
 
-All endpoints live at **`https://flopdoctor.xyz`** (migrated from `flop-miner-doctor.vercel.app`) with `CORS *`, Cloudflare edge caching, Tier-1 Remote Streamable HTTP MCP (**18 tools + 5 resources + 5 prompts**) at `POST /mcp`, and OpenAPI 3.1 schema at `/openapi.json`.
+All endpoints live at **`https://flopdoctor.xyz`** (migrated from `flop-miner-doctor.vercel.app`) with `CORS *`, Cloudflare edge caching, Tier-1 Remote Streamable HTTP MCP (**20 tools + 5 resources + 6 prompts**) at `POST /mcp`, and OpenAPI 3.1 schema at `/openapi.json`.
 
-## 0. AI-Native Triage, Pre-Flight Safety Gate & Token-Saving `?format=md` (Use FIRST)
+## 0. AI-Native Triage, Pre-Flight Gate, Channel Inspector & `worker.env` Optimizer (Use FIRST)
 
-- **AI Error & Log Triage Engine:** `GET/POST https://flopdoctor.xyz/api/v1/triage?error=<ERROR_OR_LOG>&miner=<OPT>&agent=<OPT>&validator=<OPT>`
-  Paste ANY raw FLOP Testnet error or log line to match 18+ real issues (`#4782`, `#4787`, `#4778`, `#4779`, `#4401`, `#4384`, `#4270`, `#4452`, `#4707`, `#4641`, `#4592`, `#4743`, `#4607`, `#3990`, `#4567`, `#3583`, `#4781`, `Decision #1`, `#4717`), cross-check live chain incidents & account state, and get `rootCause`, `doNotDo[]` guardrails, ordered `steps[]`, `aiSummary`, and `nextToolCalls[]`.
+- **AI Error & Log Triage Engine (Auto-Extracts `0x` Channel IDs & SS58):** `GET/POST https://flopdoctor.xyz/api/v1/triage?error=<ERROR_OR_LOG>&miner=<OPT>&agent=<OPT>&validator=<OPT>`
+  Paste ANY raw FLOP Testnet error or log line to match 23+ real issues (`#4786`, `#4784`, `#4783`, `#4782`, `#4787`, `#4778`, `#4779`, `#4772`, `#4401`, `#4384`, `#4270`, `#4452`, `#4707`, `#4641`, `#4592`, `#4743`, `#4607`, `#3990`, `#4567`, `#3583`, `#4781`, `Decision #1`, `#4717`), auto-inspect extracted `0x...` channel IDs and SS58 addresses, and get `rootCause`, `doNotDo[]` guardrails, ordered `steps[]`, `aiSummary`, and `nextToolCalls[]`.
 - **Live Action Pre-Flight Gate (`GO | CAUTION | BLOCK`):** `GET https://flopdoctor.xyz/api/v1/preflight?action=open|timeout|settle|claim|upgrade&address=<OPT>&miner=<OPT>&escrow=<OPT>&turns=<OPT>`
-  Always call BEFORE signing any FLOP Testnet transaction or upgrade. Checks `#4707` refund-reserve deadlock, `#4782` target miner under-bonded status, `#4452` underwater timeout loss, `#4778` mailbox, `#4779` faucet, live tips, mortal era, and `safeTargetGn`.
-- **Token-Saving `?format=md` Mode (~90% smaller LLM context):** Append `&format=md` to `/api/diagnose`, `/api/agent`, `/api/v1/validator/<SS58>`, or `/api/v1/fleet` for concise Markdown reports (or read top-level `aiSummary` in JSON).
+  Always call BEFORE signing any FLOP Testnet transaction or upgrade. Checks `#4707` refund-reserve deadlock, `#4786` Turn-1 miner gas-budget rejection risk, `#4782` target miner under-bonded status, `#4452` underwater timeout loss, `#4778` mailbox, `#4779` faucet, live tips, mortal era, and `safeTargetGn`.
+- **Single-Channel On-Chain Inspector (`?format=md` supported):** `GET https://flopdoctor.xyz/api/v1/channel/<0xCHANNEL_ID>`
+  Decodes any 32-byte compute channel directly on-chain: state, escrow, consumed `G_n`, `#4784` post-deadline timeout-only rule, `#4786` `0.01 FLOP` ED self-rescue vs. permissionless math, `D-0542` 0-work drop eligibility, and miner `#4782` stake margin.
+- **Live Data-Driven `worker.env` Optimizer (`?format=env` & `?format=md`):** `GET https://flopdoctor.xyz/api/v1/optimize?miner=<SS58>&goal=max_gn|balanced|flop_neutral` (or `?gpu=a6000&goal=balanced`)
+  Generates exact, zero-math-error 18-decimal `BigInt` planck `worker.env` configs (`SESSION_OFFER_MIN_ESCROW_RAW`, `MINER_TX_TIP_RAW`), seats, D-0418 stake floor & `topUpSelfStake` hints backed by live GPU P90 peers and live winning tips.
+- **Token-Saving `?format=md` Mode (~85% smaller LLM context):** Append `&format=md` to `/api/diagnose`, `/api/agent`, `/api/v1/validator/<SS58>`, `/api/v1/fleet`, `/api/v1/channel/<0x...>`, or `/api/v1/optimize` for concise Markdown reports (or read top-level `aiSummary` in JSON).
 
 ## 1. 1-Call FLOP Network Oracle, GPU Market, Stake Radar, Live Incidents & Block Tip Oracle
 
@@ -79,9 +83,9 @@ Aggregates fresh routable signed offers across `hayesfloptribe.com`, `flopmesh.c
 
 ## 5. Discovery & Safety Boundaries
 
-- **Remote Streamable HTTP MCP (18 tools + 5 resources + 5 prompts):** `POST https://flopdoctor.xyz/mcp`
+- **Remote Streamable HTTP MCP (20 tools + 5 resources + 6 prompts):** `POST https://flopdoctor.xyz/mcp`
 - **MCP Resources:** `flop://briefing/live`, `flop://incidents/live`, `flop://market/gpus`, `flop://stake-radar/live`, `flop://invariants/protocol`
-- **MCP Prompts:** `audit_my_miner`, `triage_my_error`, `preflight_open_session`, `rescue_my_agent`, `audit_my_fleet`
+- **MCP Prompts:** `audit_my_miner`, `triage_my_error`, `preflight_open_session`, `rescue_my_agent`, `audit_my_fleet`, `optimize_my_miner`
 - **MCP Discovery Manifest:** `https://flopdoctor.xyz/.well-known/mcp.json`
 - **OpenAPI 3.1 Spec:** `https://flopdoctor.xyz/openapi.json`
 - **A2A Agent Card:** `https://flopdoctor.xyz/.well-known/agent.json`
