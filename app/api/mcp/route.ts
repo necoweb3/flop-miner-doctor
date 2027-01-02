@@ -33,6 +33,7 @@ import {
   fetchDaConsensusHealth,
   fetchNetworkIntegrityReport,
   fetchRescueRadar,
+  generateFleetEvidenceBundle,
   generateSupportEvidenceBundle,
   type EvidenceBundleType,
 } from '@/lib/flop-observatory';
@@ -331,18 +332,18 @@ const MCP_TOOLS = [
   {
     name: 'generate_support_evidence_bundle',
     description:
-      'Generate a cryptographically block-anchored, standardized GitHub Issue Markdown Evidence Bundle for any FLOP miner (operating-gas top-up runway #4802/#4752 or D-0418 stake #4782), agent (#4786 permissionless timeout rescue), or validator (#4743 DA / #4717 producer) with live verification link.',
+      'Generate a cryptographically block-anchored, standardized GitHub Issue Markdown Evidence Bundle for any single FLOP miner (top-up runway #4802/#4752 or D-0418 stake #4782), agent (#4786 rescue), validator (#4743 DA / #4717 producer), OR a multi-miner fleet top-up bundle (comma-separated "miners", up to 16 rigs, #4808/#4791).',
     inputSchema: {
       type: 'object',
       properties: {
-        address: { type: 'string', description: 'FLOP Testnet SS58 address (miner, agent, or validator).' },
+        address: { type: 'string', description: 'Single FLOP Testnet SS58 address (miner, agent, or validator).' },
+        miners: { type: 'string', description: 'Optional comma-separated list of 1-16 miner SS58 addresses for a multi-miner Fleet Top-Up Evidence Bundle (#4808).' },
         type: {
           type: 'string',
           enum: ['auto', 'topup', 'rescue', 'da'],
-          description: 'Optional evidence bundle type (default auto-detects role).',
+          description: 'Optional evidence bundle type for single address (default auto-detects role).',
         },
       },
-      required: ['address'],
       additionalProperties: false,
     },
   },
@@ -758,8 +759,17 @@ async function executeTool(name: string, args: Record<string, any> = {}) {
     case 'get_da_consensus_health':
       return fetchEdgeJson('/api/v1/da-health', fetchDaConsensusHealth);
     case 'generate_support_evidence_bundle': {
+      const minersRaw = typeof args.miners === 'string' ? args.miners.trim() : Array.isArray(args.miners) ? args.miners.join(',') : '';
       const address = typeof args.address === 'string' ? args.address.trim() : '';
-      if (!address) throw new Error('Parameter "address" (SS58 address) is required.');
+      const fleetList = minersRaw
+        ? minersRaw.split(/[\s,;]+/).map((s: string) => s.trim()).filter(Boolean)
+        : address.includes(',')
+          ? address.split(/[\s,;]+/).map((s: string) => s.trim()).filter(Boolean)
+          : [];
+      if (fleetList.length > 1 || (minersRaw && fleetList.length >= 1)) {
+        return generateFleetEvidenceBundle(fleetList);
+      }
+      if (!address) throw new Error('Parameter "address" (single SS58) or "miners" (comma-separated SS58 list) is required.');
       const tRaw = typeof args.type === 'string' ? args.type.trim().toLowerCase() : 'auto';
       const type: EvidenceBundleType =
         tRaw === 'topup' || tRaw === 'rescue' || tRaw === 'da' ? tRaw : 'auto';

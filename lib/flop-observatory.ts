@@ -1,4 +1,5 @@
 import {
+  auditMinerFleet,
   connectApi,
   diagnoseAgent,
   diagnoseMiner,
@@ -1032,6 +1033,194 @@ export async function generateSupportEvidenceBundle(input: {
     aiSummary: `Verified Validator Evidence Bundle for ${address} at #${anchor.headBlock}: verdict=${eligibilityVerdict}, inSession=${v.validator.inSessionSet}, DA=${v.validator.da.endpointValidPublic ? 'VALID' : 'INVALID'}.`,
     verificationUrl,
     suggestedIssueTitle,
+    markdown,
+  };
+}
+
+export interface FleetEvidenceRow {
+  address: string;
+  model: string | null;
+  verdict: string;
+  capGnPerSec: number;
+  freeBalanceFlop: number;
+  periodGn: number;
+  periodRank: number | null;
+  estPayoutFlop: number;
+  realizedGnPerHour: number;
+  estBurnPerHourFlop: number;
+  estRunwayHours: number | null;
+  estDryAtUtc: string | null;
+  underBonded: boolean;
+  stakeMarginFlop: number | null;
+  recommendedTopUp48hFlop: number;
+}
+
+export interface FleetEvidenceBundle {
+  checkedAt: string;
+  bundleType: 'fleet_topup';
+  totalMiners: number;
+  anchor: {
+    headBlock: number;
+    blockHash: string;
+    specVersion: number;
+    feeMultiplier: number;
+  };
+  totals: {
+    totalFreeBalanceFlop: number;
+    totalPeriodGn: number;
+    totalEstPayoutFlop: number;
+    totalEstBurnPerHourFlop: number;
+    totalRecommendedTopUp48hFlop: number;
+    underBondedCount: number;
+    earliestDryMiner: string | null;
+    earliestDryAtUtc: string | null;
+  };
+  aiSummary: string;
+  verificationUrl: string;
+  suggestedIssueTitle: string;
+  miners: FleetEvidenceRow[];
+  markdown: string;
+}
+
+export async function generateFleetEvidenceBundle(rawMiners: string[]): Promise<FleetEvidenceBundle> {
+  const unique = Array.from(new Set(rawMiners.map((s) => s.trim()).filter(Boolean))).slice(0, 16);
+  if (unique.length === 0) {
+    throw new Error('At least 1 valid FLOP Testnet miner SS58 address is required.');
+  }
+  const validated = unique.map((a) => validateSs58(a));
+
+  const [anchor, fleet] = await Promise.all([
+    withSafeApi(async (api) => {
+      const [hdr, fmRaw] = await withRpcTimeout(
+        Promise.all([api.rpc.chain.getHeader(), api.query.transactionPayment.nextFeeMultiplier()]),
+        8_000,
+        'fleet evidence anchor'
+      );
+      const headBlock = hdr.number.toNumber();
+      const hash = await withRpcTimeout(api.rpc.chain.getBlockHash(headBlock), 4_000, 'fleet evidence block hash');
+      return {
+        headBlock,
+        blockHash: hash.toHex(),
+        specVersion: api.runtimeVersion.specVersion.toNumber(),
+        feeMultiplier: Number((Number(BigInt(fmRaw.toString())) / 1e18).toFixed(2)),
+      };
+    }),
+    auditMinerFleet(validated),
+  ]);
+
+  const rows: FleetEvidenceRow[] = fleet.miners.map((m) => {
+    const realizedHr = m.realizedGnPerHour ?? 0;
+    const rateGnHr =
+      realizedHr > 0
+        ? realizedHr
+        : m.periodGn > 0
+          ? Math.round(m.periodGn / 24)
+          : 0;
+    const estBurnPerHourFlop =
+      rateGnHr > 0
+        ? Number(Math.max(1, (rateGnHr / 1e6) * (0.006 * anchor.feeMultiplier)).toFixed(1))
+        : 0;
+    const estRunwayHours =
+      estBurnPerHourFlop >= 0.5
+        ? Number((Math.max(0, m.freeBalanceFlop - 20) / estBurnPerHourFlop).toFixed(1))
+        : null;
+    const estDryAtUtc =
+      estRunwayHours !== null && estRunwayHours <= 336
+        ? new Date(Date.now() + estRunwayHours * 3_600_000).toISOString()
+        : null;
+    const target48hFlop = estBurnPerHourFlop > 0 ? estBurnPerHourFlop * 48 + 200 : 0;
+    const recommendedTopUp48hFlop =
+      target48hFlop > m.freeBalanceFlop
+        ? Math.ceil((target48hFlop - m.freeBalanceFlop) / 100) * 100
+        : 0;
+
+    return {
+      address: m.address,
+      model: m.model,
+      verdict: m.verdict,
+      capGnPerSec: m.capGflopsPerSec,
+      freeBalanceFlop: m.freeBalanceFlop,
+      periodGn: m.periodGn,
+      periodRank: m.periodRank,
+      estPayoutFlop: m.estPayoutFlop,
+      realizedGnPerHour: realizedHr,
+      estBurnPerHourFlop,
+      estRunwayHours,
+      estDryAtUtc,
+      underBonded: m.underBonded,
+      stakeMarginFlop: m.stakeMarginFlop,
+      recommendedTopUp48hFlop,
+    };
+  });
+
+  const sortedByDry = rows
+    .filter((r) => r.estDryAtUtc !== null && r.estRunwayHours !== null)
+    .sort((a, b) => (a.estRunwayHours ?? 9999) - (b.estRunwayHours ?? 9999));
+  const earliest = sortedByDry[0] ?? null;
+
+  const totalEstBurnPerHourFlop = Number(rows.reduce((s, r) => s + r.estBurnPerHourFlop, 0).toFixed(1));
+  const totalRecommendedTopUp48hFlop = rows.reduce((s, r) => s + r.recommendedTopUp48hFlop, 0);
+
+  const verificationUrl = fleet.shareableUrl;
+  const earliestUtcShort = earliest?.estDryAtUtc
+    ? earliest.estDryAtUtc.replace('T', ' ').slice(0, 16) + ' UTC'
+    : null;
+  const suggestedIssueTitle = `access: Testnet operating-fee top-up for ${rows.length} active miners (${totalRecommendedTopUp48hFlop > 0 ? `~${totalRecommendedTopUp48hFlop.toLocaleString('en-US')} FLOP for 48h` : `${fleet.totalFreeBalanceFlop.toFixed(0)} FLOP total free`}${earliestUtcShort ? `, first may run dry ~${earliestUtcShort}` : ''})`;
+
+  const markdown = [
+    `## On-Chain Verified Multi-Miner Fleet Top-Up Evidence Bundle (FLOP Doctor v${SERVICE_VERSION})`,
+    '',
+    `> **Cryptographic Chain Anchor:** Block \`#${anchor.headBlock.toLocaleString('en-US')}\` (\`${anchor.blockHash}\`) | Runtime \`${anchor.specVersion}\` | Gas \`${anchor.feeMultiplier}x\` | Verified at \`${new Date().toISOString()}\``,
+    `> **Live Re-Verification Fleet Link:** ${verificationUrl}`,
+    '',
+    `### Fleet Totals (${rows.length} Miners)`,
+    `- **Combined Free Operating Balance:** **${fleet.totalFreeBalanceFlop.toLocaleString('en-US')} FLOP** (est. burn **~${totalEstBurnPerHourFlop} FLOP/hr** at ${anchor.feeMultiplier}x)`,
+    `- **Combined Period Output:** **${(fleet.totalPeriodGn / 1e9).toFixed(2)}B G_n** (~${fleet.totalEstPayoutFlop.toLocaleString('en-US')} FLOP est. payout)`,
+    `- **D-0418 Stake Health (#4782):** ${fleet.underBondedCount === 0 ? 'All rigs bonded above floor' : `**${fleet.underBondedCount} UNDER-BONDED**`}`,
+    ...(earliestUtcShort
+      ? [`- **Earliest Projected Depletion:** \`${earliest!.address}\` (~${earliest!.estRunwayHours}h left, est. **${earliestUtcShort}**)`]
+      : []),
+    ...(totalRecommendedTopUp48hFlop > 0
+      ? [`- **Estimated 48h Operating-Fee Top-Up Need:** **~${totalRecommendedTopUp48hFlop.toLocaleString('en-US')} FLOP**`]
+      : []),
+    '',
+    '| Miner SS58 | Model / Cap | Period Rank & G_n | Free FLOP | Est. Burn/hr | Est. Runway (UTC) | D-0418 Margin | Est. 48h Top-Up |',
+    '|---|---|---|---:|---:|---|---:|---:|',
+    ...rows.map((r) => {
+      const dryStr = r.estDryAtUtc
+        ? `~${r.estRunwayHours}h (${r.estDryAtUtc.slice(5, 16).replace('T', ' ')} UTC)`
+        : r.estBurnPerHourFlop > 0
+          ? '>14d'
+          : 'idle';
+      const marginStr =
+        r.stakeMarginFlop !== null
+          ? `${r.underBonded ? 'UNDER ' : ''}${r.stakeMarginFlop >= 0 ? '+' : ''}${r.stakeMarginFlop.toFixed(1)}F`
+          : 'n/a';
+      return `| \`${r.address}\` | ${r.model ? r.model.replace(/^Qwen\//i, '') : '?'} · ${(r.capGnPerSec / 1e3).toFixed(0)}k | #${r.periodRank ?? '-'} · ${(r.periodGn / 1e6).toFixed(0)}M | ${r.freeBalanceFlop.toFixed(1)}F | ~${r.estBurnPerHourFlop}F/hr | ${dryStr} | ${marginStr} | ${r.recommendedTopUp48hFlop > 0 ? `${r.recommendedTopUp48hFlop}F` : '0F'} |`;
+    }),
+    '',
+    `_Generated read-only via [FLOP Doctor](${verificationUrl}) - zero private keys accessed._`,
+  ].join('\n');
+
+  return {
+    checkedAt: new Date().toISOString(),
+    bundleType: 'fleet_topup',
+    totalMiners: rows.length,
+    anchor,
+    totals: {
+      totalFreeBalanceFlop: fleet.totalFreeBalanceFlop,
+      totalPeriodGn: fleet.totalPeriodGn,
+      totalEstPayoutFlop: fleet.totalEstPayoutFlop,
+      totalEstBurnPerHourFlop,
+      totalRecommendedTopUp48hFlop,
+      underBondedCount: fleet.underBondedCount,
+      earliestDryMiner: earliest?.address ?? null,
+      earliestDryAtUtc: earliest?.estDryAtUtc ?? null,
+    },
+    aiSummary: `Verified Fleet Top-Up Evidence Bundle (${rows.length} miners at #${anchor.headBlock}, ${anchor.feeMultiplier}x gas): combined free=${fleet.totalFreeBalanceFlop} FLOP, est burn ~${totalEstBurnPerHourFlop} FLOP/hr, est 48h top-up ~${totalRecommendedTopUp48hFlop} FLOP${earliestUtcShort ? `, earliest depletion ~${earliestUtcShort}` : ''}.`,
+    verificationUrl,
+    suggestedIssueTitle,
+    miners: rows,
     markdown,
   };
 }

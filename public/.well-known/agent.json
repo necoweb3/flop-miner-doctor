@@ -1,7 +1,7 @@
 {
   "name": "FLOP Doctor",
   "alternateName": "flop-miner-doctor",
-  "version": "5.1.0",
+  "version": "5.2.0",
   "description": "FLOP Doctor (flopdoctor.xyz): 100% read-only FLOP Network Protocol Observatory & AI Intelligence OS (runtime 1014062), Network-Wide Rescue Radar (/api/v1/rescue-radar), Live DA Custody & Consensus Observatory (/api/v1/da-health), Block-Anchored GitHub Support Evidence (/api/v1/evidence), Protocol Integrity & Gini (/api/v1/integrity), 30-Day Telemetry History, 0-100 Health Score, Live SVG Badges, 24/7 Watchdog, 30+ Issue Triage, Pre-Flight Gate, Channel Inspector, Live worker.env Optimizer, 5-source FLOP_INDEXER_URL, and Tier-1 Remote HTTP + stdio MCP server (25 tools + 8 resources + 6 prompts).",
   "url": "https://flopdoctor.xyz",
   "provider": {

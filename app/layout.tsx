@@ -22,7 +22,7 @@ export const metadata: Metadata = {
   alternates: {
     canonical: 'https://flopdoctor.xyz',
   },
-  title: 'FLOP Doctor v5.1 | FLOP Network Protocol Observatory, Rescue Radar, DA Health & 25-Tool MCP',
+  title: 'FLOP Doctor v5.2 | FLOP Network Protocol Observatory, Rescue Radar, DA Health & 25-Tool MCP',
   description:
     'FLOP Doctor (flopdoctor.xyz): 100% read-only FLOP Network Protocol Observatory & AI Intelligence OS: Network-Wide Deadlocked Channel Rescue Radar (/api/v1/rescue-radar), Live DA Custody & Consensus Observatory (/api/v1/da-health), Block-Anchored GitHub Evidence Bundles (/api/v1/evidence), Protocol Decentralization & Model Demand Integrity (/api/v1/integrity), 30-Day Telemetry History, 0-100 Health Score, Live SVG Badges, 24/7 Watchdog, 30+ Issue Triage, Pre-Flight Gate, Channel Inspector, Live worker.env Optimizer, and Remote HTTP + 25-tool/8-resource/6-prompt MCP.',
   keywords: [
@@ -49,13 +49,13 @@ export const metadata: Metadata = {
     type: 'website',
     siteName: 'FLOP Doctor',
     url: 'https://flopdoctor.xyz',
-    title: 'FLOP Doctor v5.1 | FLOP Protocol Observatory, Rescue Radar, DA Health & 25-Tool MCP',
+    title: 'FLOP Doctor v5.2 | FLOP Protocol Observatory, Rescue Radar, DA Health & 25-Tool MCP',
     description:
       '100% read-only FLOP Network Protocol Observatory at flopdoctor.xyz: Network-Wide Deadlocked Channel Rescue Radar, Live DA Custody & Consensus Observatory, Block-Anchored GitHub Support Evidence, Decentralization & Integrity, 30d History, 0-100 Health Score, SVG Badges & 25-tool/8-resource/6-prompt MCP.',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'FLOP Doctor v5.1 | FLOP Protocol Observatory, Rescue Radar & 25-Tool MCP',
+    title: 'FLOP Doctor v5.2 | FLOP Protocol Observatory, Rescue Radar & 25-Tool MCP',
     description:
       'FLOP Testnet Network-Wide Rescue Radar, Live DA Custody & Consensus Observatory, Block-Anchored Support Evidence, Decentralization Gini & 25-Tool MCP at flopdoctor.xyz.',
   },
@@ -107,7 +107,7 @@ const JSON_LD = {
       alternateName: 'flop-miner-doctor',
       applicationCategory: 'DeveloperApplication',
       operatingSystem: 'Web, Linux, macOS, Windows (Node.js 18+)',
-      softwareVersion: '5.1.0',
+      softwareVersion: '5.2.0',
       license: 'https://opensource.org/licenses/MIT',
       isAccessibleForFree: true,
       url: 'https://flopdoctor.xyz',

@@ -341,7 +341,7 @@ export function DiagnosticConsole() {
                 <LogoMark />
               </span>
               <span className="brand-name">FLOP Doctor</span>
-              <span className="brand-tag mono">v5.1</span>
+              <span className="brand-tag mono">v5.2</span>
             </a>
 
             <div className="header-meta">
@@ -662,7 +662,7 @@ export function DiagnosticConsole() {
 
         <footer className="footer">
           <div className="footer-left">
-            <span className="mono">FLOP Doctor v5.1.0</span>
+            <span className="mono">FLOP Doctor v5.2.0</span>
             <span className="sep">·</span>
             <a href="https://flopdoctor.xyz" className="mono">
               flopdoctor.xyz

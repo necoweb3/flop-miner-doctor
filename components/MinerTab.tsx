@@ -348,6 +348,12 @@ export function MinerTab({
               </span>
             </div>
             <div className="btn-group">
+              <CopyEvidenceButton
+                miners={fleetAudit.miners.map((m) => m.address)}
+                type="topup"
+                label="Fleet Top-Up Evidence"
+                compact
+              />
               <button
                 type="button"
                 className="btn btn-xs btn-subtle"
@@ -1236,6 +1242,41 @@ export function MinerTab({
                   </span>
                 </div>
               </div>
+
+              {report.miner.periodProjection && report.miner.periodProjection.realizedGnPerHour > 0 && (
+                <div
+                  className="mono"
+                  style={{
+                    marginTop: '12px',
+                    paddingTop: '10px',
+                    borderTop: '1px solid var(--border-1)',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    gap: '10px 18px',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    fontSize: '12px',
+                    color: 'var(--text-2)',
+                  }}
+                >
+                  <span>
+                    <strong style={{ color: 'var(--white)' }}>Period-End Projection</strong>{' '}
+                    ({formatCompactGn(report.miner.periodProjection.realizedGnPerHour)} Gₙ/hr × {report.miner.periodProjection.estHoursRemaining}h):{' '}
+                    <span className="val-ok">~{formatFlop(report.miner.periodProjection.projectedEndPayoutFlop, 1)} FLOP</span> payout vs{' '}
+                    <span className="val-warn">~{formatFlop(report.miner.periodProjection.estRemainingGasBurnFlop, 1)} FLOP</span> est. gas{' '}
+                    {'->'}{' '}
+                    <strong className={report.miner.periodProjection.estNetPeriodRoiFlop >= 0 ? 'val-ok' : 'val-warn'}>
+                      {report.miner.periodProjection.estNetPeriodRoiFlop >= 0 ? '+' : ''}
+                      {formatFlop(report.miner.periodProjection.estNetPeriodRoiFlop, 1)} FLOP net
+                    </strong>
+                  </span>
+                  {report.miner.periodProjection.estDryAtUtc && (
+                    <span style={{ color: 'var(--warn)' }}>
+                      Est. runway ~{report.miner.periodProjection.estRunwayHours}h (dry ~{report.miner.periodProjection.estDryAtUtc.slice(5, 16).replace('T', ' ')} UTC)
+                    </span>
+                  )}
+                </div>
+              )}
             </section>
           )}
 

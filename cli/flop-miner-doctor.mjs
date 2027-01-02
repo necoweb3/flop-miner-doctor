@@ -34,7 +34,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameS
 import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const VERSION = '5.1.0';
+const VERSION = '5.2.0';
 const DEFAULT_API_BASE = 'https://flopdoctor.xyz';
 const DEFAULT_RPCS = [
   'https://flop-testnet-rpc.publicnode.com',
@@ -1440,7 +1440,8 @@ async function runV3Mode(opts) {
   }
 
   if (opts.evidence) {
-    const qs = new URLSearchParams({ address: opts.evidence.trim() });
+    const rawEv = opts.evidence.trim();
+    const qs = new URLSearchParams(rawEv.includes(',') ? { miners: rawEv } : { address: rawEv });
     if (opts.evidenceType) qs.set('type', opts.evidenceType.trim());
     const d = await fetchV3(`/api/v1/evidence?${qs.toString()}`);
     if (opts.json) { console.log(JSON.stringify(d, null, 2)); return 0; }

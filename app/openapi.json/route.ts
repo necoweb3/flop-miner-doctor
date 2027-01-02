@@ -79,7 +79,7 @@ const OPENAPI_SPEC = {
   openapi: '3.1.0',
   info: {
     title: 'FLOP Doctor | FLOP Network Protocol Observatory, Rescue Radar, DA Health & Diagnostics API',
-    version: '5.1.0',
+    version: '5.2.0',
     description:
       'Zero-auth, strictly read-only, Cloudflare edge-cached FLOP Network Protocol Observatory & AI Intelligence OS API (runtime 1014062). Rate limit: 60 req/10s per IP (RateLimit-Limit: 60, RateLimit-Policy: 60;w=10, HTTP 429 with Retry-After). Versioning & Deprecation Policy: Stable endpoints live under /api/v1/* with X-API-Version: 1; additive fields are non-breaking; any breaking change ships under /api/v2/* with >=30 days notice via RFC 8594 Deprecation and Sunset headers and /docs announcements.',
     license: { name: 'MIT', url: 'https://github.com/necoweb3/flop-miner-doctor/blob/main/LICENSE' },
@@ -406,13 +406,14 @@ const OPENAPI_SPEC = {
     '/api/v1/evidence': {
       get: {
         operationId: 'generateSupportEvidenceBundle',
-        summary: 'Generate a cryptographically block-anchored GitHub Issue Markdown Evidence Bundle for any FLOP miner, agent, or validator. Supports ?format=md.',
+        summary: 'Generate a cryptographically block-anchored GitHub Issue Markdown Evidence Bundle for any single FLOP miner, agent, validator, OR multi-miner fleet top-up request (?miners=SS58_1,SS58_2,... up to 16 rigs, #4808/#4791). Supports ?format=md.',
         parameters: [
-          { name: 'address', in: 'query', required: true, schema: { type: 'string' }, description: 'FLOP Testnet SS58 address.' },
+          { name: 'address', in: 'query', schema: { type: 'string' }, description: 'Single FLOP Testnet SS58 address.' },
+          { name: 'miners', in: 'query', schema: { type: 'string' }, description: 'Comma-separated list of 1-16 miner SS58 addresses for a Fleet Top-Up Evidence Bundle (#4808).' },
           { name: 'type', in: 'query', schema: { type: 'string', enum: ['auto', 'topup', 'rescue', 'da'], default: 'auto' } },
           { name: 'format', in: 'query', schema: { type: 'string', enum: ['json', 'md'], default: 'json' } },
         ],
-        responses: mdOrJsonOp('SupportEvidenceBundle', 'SupportEvidenceBundle (60s edge cache).', true),
+        responses: mdOrJsonOp('SupportEvidenceBundle', 'SupportEvidenceBundle or FleetEvidenceBundle (60s edge cache).', true),
       },
     },
     '/api/v1/integrity': {

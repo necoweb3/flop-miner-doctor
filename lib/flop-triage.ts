@@ -646,6 +646,58 @@ const SIGNATURE_RULES: SignatureRule[] = [
     ],
     recommendedEndpoints: ['GET /api/v1/oracle', 'GET /api/v1/history?hours=24', 'GET /api/v1/preflight?action=claim'],
   },
+  {
+    id: 'pause_miner_matching_drain_gracefully',
+    issueRef: '#4807',
+    role: 'miner',
+    title: 'Temporarily Pausing New Matching Without Dropping Active Channels (#4807)',
+    patterns: [
+      /temporarily\s+pause\s+new\s+matching/i,
+      /pause\s+new\s+matching/i,
+      /drain\s+(miner|worker|slots?)\s+(safely|gracefully)/i,
+      /stop\s+accepting\s+new\s+(channels?|orders?|sessions?)/i,
+    ],
+    keywords: ['pause', 'matching', 'drain', 'maintenance', 'graceful', 'admission', 'stop'],
+    rootCause:
+      'Stopping the worker abruptly while active compute channels are open strands buyers and forfeits cooperative settlement credit. Safely pausing matching requires closing admission / stopping new signed offer publication while keeping the worker online to finish active turns and settle before deadlines (#4807).',
+    doNotDo: [
+      'Do NOT kill the worker or vLLM while activeLive > 0 channels have served turns waiting to settle.',
+      'Do NOT leave expired zombie slots behind when resuming; drain or timeout expired slots first.',
+    ],
+    steps: [
+      'Disable new session admission / offer publication (or raise minEscrow / set concurrency admission closed) while leaving the worker and vLLM running.',
+      'Monitor activeLive slots via GET /api/diagnose?miner=<SS58> until all served channels settle cleanly and activeLive == 0.',
+      'Once drained (activeLive == 0), stop the worker cleanly for maintenance; run GET /api/v1/preflight?action=upgrade before restarting.',
+    ],
+    recommendedEndpoints: ['GET /api/diagnose?miner=<SS58>', 'GET /api/v1/preflight?action=upgrade'],
+  },
+  {
+    id: 'fleet_operating_fee_topup_escalation',
+    issueRef: '#4808',
+    role: 'miner',
+    title: 'Multi-Miner Fleet Operating-Fee Depletion at 100x Gas (#4808 / #4791)',
+    patterns: [
+      /operating[\s-]*fee\s+top[\s-]*up/i,
+      /run\s+dry.*utc/i,
+      /fleet.*top[\s-]*up/i,
+      /free\s+balance.*falling/i,
+    ],
+    keywords: ['top-up', 'topup', 'operating', 'fee', 'runway', 'dry', 'fleet', '100x'],
+    rootCause:
+      'Under sustained 100x gas, active multi-GPU miner fleets burn ~15-60+ FLOP/hr per rig in per-turn registerSessionEvidence and settle fees, draining free operating balances faster than buyer escrow payouts (#4808 / #4791 / #4752).',
+    doNotDo: [
+      'Do NOT file an unverified top-up issue without current block height, active Period rank, burn rate, and per-miner depletion times.',
+    ],
+    steps: [
+      'Generate a single block-anchored Fleet Top-Up Evidence Bundle for up to 16 miners via GET /api/v1/evidence?miners=<SS58_1>,<SS58_2>&format=md (includes per-rig free balance, burn/hr, projected UTC dry time, D-0418 stake margin, and 48h top-up estimate).',
+      'Check live gas trends and potential dips via GET /api/v1/history?hours=24 and optimize worker.env via GET /api/v1/optimize?miner=<SS58>&goal=flop_neutral if conserving FLOP.',
+    ],
+    recommendedEndpoints: [
+      'GET /api/v1/evidence?miners=<SS58_1>,<SS58_2>&format=md',
+      'GET /api/v1/fleet?miners=<SS58_1>,<SS58_2>',
+      'GET /api/v1/history?hours=24',
+    ],
+  },
 ];
 
 function extractChannelIdsFromText(text: string): string[] {

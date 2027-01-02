@@ -471,6 +471,21 @@ export interface MinerCapacityStakeSummary {
   topUpExtrinsicHint: string | null;
 }
 
+export interface MinerPeriodProjection {
+  periodIndex: number;
+  estHoursRemaining: number;
+  paceSource: 'recent_settles' | 'period_average' | 'idle';
+  realizedGnPerHour: number;
+  projectedEndPeriodGn: number;
+  projectedEndPayoutFlop: number;
+  estNetGasBurnPerHourFlop: number;
+  estRemainingGasBurnFlop: number;
+  estNetPeriodRoiFlop: number;
+  estRunwayHours: number | null;
+  estDryAtUtc: string | null;
+  note: string;
+}
+
 export interface MinerDiagnosticReport {
   checkedAt: string;
   verdict: 'HEALTHY' | 'DEGRADED' | 'CRITICAL';
@@ -495,6 +510,7 @@ export interface MinerDiagnosticReport {
     recentSettleHealth: RecentSettleHealth | null;
     capacityStake?: MinerCapacityStakeSummary | null;
     feeEconomics?: MinerFeeEconomics;
+    periodProjection?: MinerPeriodProjection | null;
     directoryProfile?: MinerDirectoryProfile | null;
     peerBenchmark?: MinerPeerBenchmark | null;
     calibration: {
@@ -3327,7 +3343,77 @@ export async function diagnoseMiner(
       },
     });
 
-    const aiSummary = `Miner ${address} is ${verdict} at block #${headBlock} (gas ${feeMultiplier}x): cap ${totalCap?.toLocaleString('en-US') ?? 0} G_n/s (${estDaysRemaining ?? '?'}d lease), balance ${freeBalanceFlop} FLOP${capacityStake?.registered ? `, D-0418 stake ${capacityStake.marginFlop >= 0 ? '+' : ''}${capacityStake.marginFlop.toFixed(2)} FLOP${capacityStake.underBonded ? ' (UNDER-BONDED #4782)' : ''}` : ''}${blockRewards?.creditedGn ? `, Period #${blockRewards.periodIndex} ${(blockRewards.creditedGn / 1e6).toFixed(0)}M G_n (#${blockRewards.rank ?? '?'})` : ''}${peerBenchmark?.yourPercentileInClass != null ? `, GPU class P${peerBenchmark.yourPercentileInClass}` : ''}.${priorityActions[0] ? ` Top action [${priorityActions[0].priority}]: ${priorityActions[0].title} (${priorityActions[0].impact}).` : ''}`;
+    let periodProjection: MinerPeriodProjection | null = null;
+    if (blockRewards && blockRewards.distributionPeriodBlocks > 0) {
+      const elapsedBlocks = Math.max(1, blockRewards.distributionPeriodBlocks - blockRewards.blocksRemaining);
+      const elapsedHours = Math.max(0.25, (elapsedBlocks * liveBlockSeconds) / 3600);
+      const hrsLeft = Math.max(0, blockRewards.estHoursRemaining);
+      const recentRate =
+        recentSettleHealth?.realizedGnPerHour && recentSettleHealth.realizedGnPerHour > 0
+          ? recentSettleHealth.realizedGnPerHour
+          : 0;
+      const periodAvgRate = blockRewards.creditedGn > 0 ? blockRewards.creditedGn / elapsedHours : 0;
+      const paceSource: MinerPeriodProjection['paceSource'] =
+        recentRate > 0 ? 'recent_settles' : periodAvgRate > 0 ? 'period_average' : 'idle';
+      const minerGnPerHr = recentRate > 0 ? recentRate : periodAvgRate;
+
+      const networkGnPerHr = blockRewards.totalPeriodGn / elapsedHours;
+      const projectedEndPeriodGn = Math.round(blockRewards.creditedGn + minerGnPerHr * hrsLeft);
+      const projectedNetworkGn = Math.max(
+        projectedEndPeriodGn,
+        blockRewards.totalPeriodGn + networkGnPerHr * hrsLeft
+      );
+      const projectedEndPayoutFlop =
+        projectedNetworkGn > 0 && projectedEndPeriodGn > 0
+          ? Number(((projectedEndPeriodGn / projectedNetworkGn) * blockRewards.periodPoolFlop).toFixed(2))
+          : 0;
+
+      // Conservative net operating-gas burn/hr (accounts for buyer escrow offset & ~55% avg turn utilization)
+      const settlesPerHr =
+        recentSettleHealth?.spanHours && recentSettleHealth.spanHours >= 0.15 && recentSettleHealth.totalSettles >= 2
+          ? recentSettleHealth.totalSettles / recentSettleHealth.spanHours
+          : minerGnPerHr > 0
+            ? minerGnPerHr / 22_000_000
+            : 0;
+      const netBurnPerJob = feeEconomics.estFullJobNetFlop < 0 ? Math.abs(feeEconomics.estFullJobNetFlop) * 0.55 : 0;
+      const capBurnPerHr = (minerGnPerHr / 1e6) * (0.0085 * feeMultiplier);
+      const estNetGasBurnPerHourFlop =
+        minerGnPerHr > 0 && feeMultiplier >= 1
+          ? Number(
+              Math.min(
+                Math.max(capBurnPerHr, 0.5),
+                Math.max(settlesPerHr * netBurnPerJob, (minerGnPerHr / 1e6) * (0.0045 * feeMultiplier))
+              ).toFixed(2)
+            )
+          : 0;
+      const estRemainingGasBurnFlop = Number((estNetGasBurnPerHourFlop * hrsLeft).toFixed(2));
+      const estNetPeriodRoiFlop = Number((projectedEndPayoutFlop - estRemainingGasBurnFlop).toFixed(2));
+      const estRunwayHours =
+        estNetGasBurnPerHourFlop >= 0.1
+          ? Number((Math.max(0, freeBalanceFlop - 10) / estNetGasBurnPerHourFlop).toFixed(1))
+          : null;
+      const estDryAtUtc =
+        estRunwayHours !== null && estRunwayHours <= 336
+          ? new Date(Date.now() + estRunwayHours * 3_600_000).toISOString()
+          : null;
+
+      periodProjection = {
+        periodIndex: blockRewards.periodIndex,
+        estHoursRemaining: Number(hrsLeft.toFixed(1)),
+        paceSource,
+        realizedGnPerHour: Math.round(minerGnPerHr),
+        projectedEndPeriodGn,
+        projectedEndPayoutFlop,
+        estNetGasBurnPerHourFlop,
+        estRemainingGasBurnFlop,
+        estNetPeriodRoiFlop,
+        estRunwayHours,
+        estDryAtUtc,
+        note: `Dilution-adjusted at ${feeMultiplier}x gas (excludes MinerBlockReward vouchers earned 1:1 with payout).`,
+      };
+    }
+
+    const aiSummary = `Miner ${address} is ${verdict} at block #${headBlock} (gas ${feeMultiplier}x): cap ${totalCap?.toLocaleString('en-US') ?? 0} G_n/s (${estDaysRemaining ?? '?'}d lease), balance ${freeBalanceFlop} FLOP${capacityStake?.registered ? `, D-0418 stake ${capacityStake.marginFlop >= 0 ? '+' : ''}${capacityStake.marginFlop.toFixed(2)} FLOP${capacityStake.underBonded ? ' (UNDER-BONDED #4782)' : ''}` : ''}${blockRewards?.creditedGn ? `, Period #${blockRewards.periodIndex} ${(blockRewards.creditedGn / 1e6).toFixed(0)}M G_n (#${blockRewards.rank ?? '?'})` : ''}${periodProjection && periodProjection.projectedEndPayoutFlop > 0 ? `, proj. end payout ~${periodProjection.projectedEndPayoutFlop} FLOP vs ~${periodProjection.estRemainingGasBurnFlop} FLOP remaining gas` : ''}${peerBenchmark?.yourPercentileInClass != null ? `, GPU class P${peerBenchmark.yourPercentileInClass}` : ''}.${priorityActions[0] ? ` Top action [${priorityActions[0].priority}]: ${priorityActions[0].title} (${priorityActions[0].impact}).` : ''}`;
 
       const report: MinerDiagnosticReport = {
       checkedAt: new Date().toISOString(),
@@ -3353,6 +3439,7 @@ export async function diagnoseMiner(
         recentSettleHealth,
         capacityStake,
         feeEconomics,
+        periodProjection,
         directoryProfile,
         peerBenchmark,
         calibration: {

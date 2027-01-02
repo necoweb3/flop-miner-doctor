@@ -14,7 +14,7 @@
 import { createInterface } from 'node:readline';
 
 const SERVER_NAME = 'flop-miner-doctor';
-const SERVER_VERSION = '5.1.0';
+const SERVER_VERSION = '5.2.0';
 const PROTOCOL_VERSION = '2024-11-05';
 const API_BASE = (process.env.FLOP_DOCTOR_API_BASE || 'https://flopdoctor.xyz').replace(/\/+$/, '');
 
@@ -373,14 +373,14 @@ const TOOLS = [
   {
     name: 'generate_support_evidence_bundle',
     description:
-      'Generate a cryptographically block-anchored, standardized GitHub Issue Markdown Evidence Bundle for any FLOP miner (top-up runway or #4782 stake), agent (#4786 timeout rescue), or validator (#4743 DA / #4717 producer).',
+      'Generate a cryptographically block-anchored, standardized GitHub Issue Markdown Evidence Bundle for any FLOP miner (top-up runway or #4782 stake), agent (#4786 timeout rescue), validator (#4743 DA / #4717 producer), or multi-miner fleet top-up (comma-separated "miners", up to 16 rigs, #4808).',
     inputSchema: {
       type: 'object',
       properties: {
-        address: { type: 'string', description: 'FLOP Testnet SS58 address.' },
+        address: { type: 'string', description: 'Single FLOP Testnet SS58 address.' },
+        miners: { type: 'string', description: 'Optional comma-separated list of 1-16 miner SS58 addresses for a Fleet Top-Up Evidence Bundle (#4808).' },
         type: { type: 'string', enum: ['auto', 'topup', 'rescue', 'da'] },
       },
-      required: ['address'],
       additionalProperties: false,
     },
   },
@@ -690,13 +690,16 @@ async function handleToolCall(name, args = {}) {
   }
 
   if (name === 'generate_support_evidence_bundle') {
+    const miners = typeof args.miners === 'string' ? args.miners.trim() : Array.isArray(args.miners) ? args.miners.join(',') : '';
     const address = typeof args.address === 'string' ? args.address.trim() : '';
-    if (!address) {
-      return { isError: true, content: [{ type: 'text', text: 'Parameter "address" (SS58 address) is required.' }] };
+    if (!miners && !address) {
+      return { isError: true, content: [{ type: 'text', text: 'Parameter "address" or "miners" (SS58) is required.' }] };
     }
-    const qs = new URLSearchParams({ address });
+    const qs = new URLSearchParams();
+    if (miners) qs.set('miners', miners);
+    else qs.set('address', address);
     if (typeof args.type === 'string' && args.type.trim()) qs.set('type', args.type.trim());
-    return fetchJson(`${API_BASE}/api/v1/evidence?${qs.toString()}`, 30_000);
+    return fetchJson(`${API_BASE}/api/v1/evidence?${qs.toString()}`, 35_000);
   }
 
   if (name === 'get_network_integrity_report') {
