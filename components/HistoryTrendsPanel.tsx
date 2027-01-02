@@ -6,6 +6,7 @@ import type { HistoryPoint, NetworkHistoryReport } from '@/lib/flop-history';
 
 type MetricKey =
   | 'feeMultiplier'
+  | 'avgBlockTimeMs'
   | 'faucetBalanceFlop'
   | 'healthScore'
   | 'mempoolPending'
@@ -29,6 +30,14 @@ const METRICS: Array<{
     stroke: '#f59e0b',
     extract: (p) => p.feeMultiplier,
     format: (v) => `${v.toFixed(1)}x`,
+  },
+  {
+    key: 'avgBlockTimeMs',
+    label: 'Block Time (#4838)',
+    unit: 'ms',
+    stroke: '#c084fc',
+    extract: (p) => p.avgBlockTimeMs,
+    format: (v) => `${Math.round(v)}ms`,
   },
   {
     key: 'faucetBalanceFlop',
@@ -179,11 +188,11 @@ export function HistoryTrendsPanel({ copiedId, onCopy }: HistoryTrendsPanelProps
       <section className="panel" aria-label="30-day FLOP Testnet telemetry history">
         <div className="panel-head">
           <div>
-            <h2 className="panel-title">30-Day Network Telemetry History</h2>
+            <h2 className="panel-title">1-Minute &amp; 30-Day Network Telemetry History</h2>
             <span className="panel-meta mono">
               {history
-                ? `${history.stats.pointCount} points (${history.stats.historicalCount} hourly archived + live) · span ${history.stats.spanHours}h`
-                : 'Loading hourly FLOP Testnet archive + live tail...'}
+                ? `${history.stats.pointCount} points (${history.stats.localMinuteCount ?? 0} 1-min VPS + ${history.stats.historicalCount} hourly archived) · span ${history.stats.spanHours}h`
+                : 'Loading 1-minute persistent observatory + hourly archive…'}
             </span>
           </div>
           <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
@@ -228,7 +237,9 @@ export function HistoryTrendsPanel({ copiedId, onCopy }: HistoryTrendsPanelProps
                   : '--'}
               </span>
               <span className="control-sub">
-                {history?.stats.gasAvg != null ? `avg ${history.stats.gasAvg}x · now ${history.latest.feeMultiplier}x` : 'loading'}
+                {history?.stats.gasAvg != null
+                  ? `avg ${history.stats.gasAvg}x · <=25x: ${history.stats.pctTimeUnder25x ?? 0}% · now ${history.latest.feeMultiplier}x`
+                  : 'loading…'}
               </span>
             </div>
             <div className="control-item">
@@ -342,19 +353,25 @@ export function HistoryTrendsPanel({ copiedId, onCopy }: HistoryTrendsPanelProps
                     strokeLinecap="round"
                   />
                 )}
-                {coords.map((c, idx) => (
-                  <circle
-                    key={`${c.ts}-${idx}`}
-                    cx={c.x}
-                    cy={c.y}
-                    r={idx === coords.length - 1 ? 4 : 2.2}
-                    fill={idx === coords.length - 1 ? metric.stroke : '#18181b'}
-                    stroke={metric.stroke}
-                    strokeWidth="1.5"
-                  >
-                    <title>{`${c.ts.slice(0, 16).replace('T', ' ')} UTC: ${metric.format(c.val)}`}</title>
-                  </circle>
-                ))}
+                {coords
+                  .filter((_, idx) => {
+                    if (coords.length <= 60) return true;
+                    const step = Math.ceil(coords.length / 48);
+                    return idx === 0 || idx === coords.length - 1 || idx % step === 0;
+                  })
+                  .map((c, idx, arr) => (
+                    <circle
+                      key={`${c.ts}-${idx}`}
+                      cx={c.x}
+                      cy={c.y}
+                      r={idx === arr.length - 1 ? 4 : 2.2}
+                      fill={idx === arr.length - 1 ? metric.stroke : '#18181b'}
+                      stroke={metric.stroke}
+                      strokeWidth="1.5"
+                    >
+                      <title>{`${c.ts.slice(0, 16).replace('T', ' ')} UTC: ${metric.format(c.val)}`}</title>
+                    </circle>
+                  ))}
                 <text
                   x={padL}
                   y={H - 5}

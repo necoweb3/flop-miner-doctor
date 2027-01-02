@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ArrowUpRight, ChevronDown, ChevronUp, ShieldCheck } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, ChevronUp, Send, ShieldCheck } from 'lucide-react';
 import type {
   AgentDiagnosticReport,
   FleetAuditReport,
@@ -372,9 +372,21 @@ export function DiagnosticConsole() {
                 <span className="telemetry-chip mono">connecting…</span>
               )}
 
+              <a
+                href="https://t.me/flopdoctor_bot"
+                target="_blank"
+                rel="noreferrer"
+                className="nav-ext"
+                title="24/7 read-only FLOP Testnet Telegram Watchdog Bot"
+              >
+                <Send size={12} aria-hidden="true" />
+                <span>@flopdoctor_bot</span>
+                <ArrowUpRight size={12} aria-hidden="true" />
+              </a>
+
               <a href={REPO_URL} target="_blank" rel="noreferrer" className="nav-ext">
                 <span>GitHub</span>
-                <ArrowUpRight size={13} />
+                <ArrowUpRight size={13} aria-hidden="true" />
               </a>
             </div>
           </div>
@@ -389,7 +401,7 @@ export function DiagnosticConsole() {
                   ['agent', 'Agent Rescue'],
                   ['validator', 'Validators'],
                   ['probe', 'GPU Probe'],
-                  ['cli', 'API & MCP'],
+                  ['cli', 'Observatory & MCP'],
                 ] as const
               ).map(([key, label]) => (
                 <button
@@ -593,6 +605,7 @@ export function DiagnosticConsole() {
               setCompareError(null);
               setCompareInput('');
             }}
+            onOpenObservatory={() => switchTab('cli')}
           />
         )}
 
@@ -662,10 +675,14 @@ export function DiagnosticConsole() {
 
         <footer className="footer">
           <div className="footer-left">
-            <span className="mono">FLOP Doctor v5.3.0</span>
+            <span className="mono">FLOP Doctor v5.3.1</span>
             <span className="sep">·</span>
             <a href="https://flopdoctor.xyz" className="mono">
               flopdoctor.xyz
+            </a>
+            <span className="sep">·</span>
+            <a href="https://t.me/flopdoctor_bot" target="_blank" rel="noreferrer" className="mono">
+              @flopdoctor_bot
             </a>
             <span className="sep">·</span>
             <span>Independent MIT tool · 100% neutral routing</span>

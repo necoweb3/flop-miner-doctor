@@ -79,7 +79,7 @@ const OPENAPI_SPEC = {
   openapi: '3.1.0',
   info: {
     title: 'FLOP Doctor | FLOP Network Protocol Observatory, Rescue Radar, DA Health & Diagnostics API',
-    version: '5.2.0',
+    version: '5.3.1',
     description:
       'Zero-auth, strictly read-only, Cloudflare edge-cached FLOP Network Protocol Observatory & AI Intelligence OS API (runtime 1014062). Rate limit: 60 req/10s per IP (RateLimit-Limit: 60, RateLimit-Policy: 60;w=10, HTTP 429 with Retry-After). Versioning & Deprecation Policy: Stable endpoints live under /api/v1/* with X-API-Version: 1; additive fields are non-breaking; any breaking change ships under /api/v2/* with >=30 days notice via RFC 8594 Deprecation and Sunset headers and /docs announcements.',
     license: { name: 'MIT', url: 'https://github.com/necoweb3/flop-miner-doctor/blob/main/LICENSE' },

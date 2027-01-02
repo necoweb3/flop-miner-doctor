@@ -2,9 +2,9 @@
   "schemaVersion": "2025-06-18",
   "serverInfo": {
     "name": "flop-miner-doctor",
-    "title": "FLOP Doctor v5.3 | FLOP Protocol Observatory, 24h Leaderboard, Alerts & 27-Tool MCP",
-    "version": "5.3.0",
-    "description": "FLOP Doctor (flopdoctor.xyz): Zero-dependency, 100% read-only FLOP Network Protocol Observatory & Tier-1 MCP server (25 tools + 8 resources + 6 prompts, Remote Streamable HTTP + stdio): Network-Wide Deadlocked Channel Rescue Radar (/api/v1/rescue-radar), Live DA Custody & Consensus Observatory (/api/v1/da-health), Block-Anchored GitHub Evidence Bundles (/api/v1/evidence), Protocol Integrity & Gini (/api/v1/integrity), 30-Day Telemetry History, 0-100 Health Score, Live SVG Badges, 24/7 CLI Watchdog, 30+ Issue Triage, Pre-Flight Gate, Channel Inspector, Live worker.env Optimizer, and 5-source FLOP_INDEXER_URL."
+    "title": "FLOP Doctor v5.3 | 24/7 FLOP Protocol Observatory, 24h Leaderboard, Alerts & 27-Tool MCP",
+    "version": "5.3.1",
+    "description": "FLOP Doctor (flopdoctor.xyz): Zero-dependency, 100% read-only 24/7 FLOP Network Protocol Observatory & Tier-1 MCP server (27 tools + 9 resources + 6 prompts, Remote Streamable HTTP + stdio): 1-min Persistent History (/api/v1/history), 24h Verified Miner Reliability Leaderboard (/api/v1/leaderboard, #4838 block-time cap aware), 24/7 Watchdog Alerts (/api/v1/alerts & Telegram @flopdoctor_bot), Rescue Radar (/api/v1/rescue-radar), DA Custody & Consensus Observatory (/api/v1/da-health), Block-Anchored Support Evidence (/api/v1/evidence), Protocol Integrity & Gini (/api/v1/integrity), Triage, Pre-Flight Gate, Channel Inspector, Live worker.env Optimizer, and 5-source FLOP_INDEXER_URL."
   },
   "websiteUrl": "https://flopdoctor.xyz",
   "repository": "https://github.com/necoweb3/flop-miner-doctor",
@@ -17,7 +17,7 @@
     {
       "type": "streamable-http",
       "url": "https://flopdoctor.xyz/mcp",
-      "note": "Zero-install remote JSON-RPC 2.0 MCP endpoint (25 tools + 8 resources + 6 prompts)"
+      "note": "Zero-install remote JSON-RPC 2.0 MCP endpoint (27 tools + 9 resources + 6 prompts)"
     },
     {
       "type": "stdio",

@@ -1,6 +1,8 @@
 'use client';
 
 import {
+  ArrowUpRight,
+  Bell,
   Braces,
   Check,
   Copy,
@@ -9,6 +11,7 @@ import {
   Layers,
   Link2,
   Search,
+  Send,
   Sparkles,
   Star,
   X,
@@ -68,6 +71,7 @@ interface MinerTabProps {
   compareReport: MinerDiagnosticReport | null;
   onRunCompare: (addr: string) => void;
   onClearCompare: () => void;
+  onOpenObservatory?: () => void;
 }
 
 export function MinerTab({
@@ -102,6 +106,7 @@ export function MinerTab({
   compareReport,
   onRunCompare,
   onClearCompare,
+  onOpenObservatory,
 }: MinerTabProps) {
   const checkById = (id: string) => report?.checks.find((c) => c.id === id);
   const calStatus = checkById('calibration')?.status;
@@ -522,7 +527,9 @@ export function MinerTab({
               <span className="overview-val mono">
                 {network?.gpuProbeStats
                   ? network.gpuProbeStats.count.toLocaleString('en-US')
-                  : '…'}
+                  : network?.gpuProbeCount != null
+                    ? network.gpuProbeCount.toLocaleString('en-US')
+                    : '…'}
               </span>
               <span className="metric-sub mono">
                 {network?.gpuProbeStats
@@ -587,6 +594,51 @@ export function MinerTab({
               </div>
             </section>
           )}
+
+          {/* 24/7 Persistent Observatory & Telegram Watchdog Discovery Strip */}
+          <section
+            aria-label="24/7 Observatory Leaderboard and Telegram Watchdog Alerts"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '12px',
+              flexWrap: 'wrap',
+              padding: '10px 14px',
+              marginBottom: '16px',
+              borderRadius: '10px',
+              border: '1px solid var(--border)',
+              background: 'rgba(16, 16, 22, 0.72)',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', fontSize: '12.5px' }}>
+              <span className="pill pill-pass mono">24/7 LIVE</span>
+              <span style={{ color: 'var(--white)', fontWeight: 500 }}>
+                1-Min Observatory, 24h Verified Miner Leaderboard &amp; Watchdog Alerts
+              </span>
+              <span className="mono" style={{ color: 'var(--text-3)', fontSize: '11.5px' }}>
+                Gas dips · #4838 block cap · #4782 stake · zombies · 100% read-only
+              </span>
+            </div>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              {onOpenObservatory && (
+                <button type="button" className="btn btn-xs mono" onClick={onOpenObservatory}>
+                  <Bell size={11} aria-hidden="true" />
+                  <span>Leaderboard &amp; Alerts</span>
+                </button>
+              )}
+              <a
+                href="https://t.me/flopdoctor_bot"
+                target="_blank"
+                rel="noreferrer"
+                className="btn btn-primary btn-xs mono"
+              >
+                <Send size={11} aria-hidden="true" />
+                <span>@flopdoctor_bot</span>
+                <ArrowUpRight size={11} aria-hidden="true" />
+              </a>
+            </div>
+          </section>
 
           {/* Live GPU Tier & Model Economics + Live D-0418 Stake Floor Radar */}
           <MarketIntelPanel
