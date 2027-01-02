@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run security & SSRF allowlist tests
+        run: node scripts/test-feed-sanitize.mjs
+
+      - name: Verify CLI & MCP syntax
+        run: |
+          node --check cli/flop-miner-doctor.mjs
+          node --check mcp/server.mjs
+
+      - name: Verify stdio MCP server handshake (25 read-only tools, 8 resources, 6 prompts)
+        run: |
+          node - <<'EOF'
+          const { spawn } = require('node:child_process');
+          const pkg = require('./package.json');
+          const child = spawn(process.execPath, ['mcp/server.mjs'], { stdio: ['pipe', 'pipe', 'pipe'] });
+          const msgs = [
+            { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'ci', version: '1.0' } } },
+            { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },
+            { jsonrpc: '2.0', id: 3, method: 'resources/list', params: {} },
+            { jsonrpc: '2.0', id: 4, method: 'prompts/list', params: {} },
+          ];
+          let buf = '';
+          const res = {};
+          child.stdout.on('data', (d) => {
+            buf += d.toString();
+            for (const line of buf.split('\n')) {
+              if (!line.trim()) continue;
+              try {
+                const obj = JSON.parse(line);
+                if (obj.id) res[obj.id] = obj.result;
+              } catch {}
+            }
+            if (res[1] && res[2] && res[3] && res[4]) {
+              const ver = res[1]?.serverInfo?.version;
+              const tools = res[2]?.tools || [];
+              const resources = res[3]?.resources || [];
+              const prompts = res[4]?.prompts || [];
+              const allRO = tools.every((t) => t.annotations?.readOnlyHint === true);
+              console.log(JSON.stringify({ ver, expected: pkg.version, tools: tools.length, allRO, resources: resources.length, prompts: prompts.length }));
+              child.kill();
+              if (ver !== pkg.version || tools.length !== 25 || !allRO || resources.length !== 8 || prompts.length !== 6) {
+                process.exitCode = 1;
+              }
+            }
+          });
+          for (const m of msgs) child.stdin.write(JSON.stringify(m) + '\n');
+          setTimeout(() => { if (!res[4]) { console.error('MCP stdio timeout'); child.kill(); process.exitCode = 1; } }, 8000);
+          EOF
+
+      - name: Production Next.js build
+        run: npm run build

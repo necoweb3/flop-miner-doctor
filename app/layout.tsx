@@ -22,11 +22,13 @@ export const metadata: Metadata = {
   alternates: {
     canonical: 'https://flopdoctor.xyz',
   },
-  title: 'FLOP Doctor v5.0 | FLOP Network Protocol Observatory, Rescue Radar, DA Health & 25-Tool MCP',
+  title: 'FLOP Doctor v5.1 | FLOP Network Protocol Observatory, Rescue Radar, DA Health & 25-Tool MCP',
   description:
     'FLOP Doctor (flopdoctor.xyz): 100% read-only FLOP Network Protocol Observatory & AI Intelligence OS: Network-Wide Deadlocked Channel Rescue Radar (/api/v1/rescue-radar), Live DA Custody & Consensus Observatory (/api/v1/da-health), Block-Anchored GitHub Evidence Bundles (/api/v1/evidence), Protocol Decentralization & Model Demand Integrity (/api/v1/integrity), 30-Day Telemetry History, 0-100 Health Score, Live SVG Badges, 24/7 Watchdog, 30+ Issue Triage, Pre-Flight Gate, Channel Inspector, Live worker.env Optimizer, and Remote HTTP + 25-tool/8-resource/6-prompt MCP.',
   keywords: [
     'FLOP Doctor',
+    'FLOP Doctor API',
+    'FLOP Doctor MCP',
     'flopdoctor.xyz',
     'FLOP Network',
     'FLOP Testnet',
@@ -47,13 +49,13 @@ export const metadata: Metadata = {
     type: 'website',
     siteName: 'FLOP Doctor',
     url: 'https://flopdoctor.xyz',
-    title: 'FLOP Doctor v5.0 | FLOP Protocol Observatory, Rescue Radar, DA Health & 25-Tool MCP',
+    title: 'FLOP Doctor v5.1 | FLOP Protocol Observatory, Rescue Radar, DA Health & 25-Tool MCP',
     description:
       '100% read-only FLOP Network Protocol Observatory at flopdoctor.xyz: Network-Wide Deadlocked Channel Rescue Radar, Live DA Custody & Consensus Observatory, Block-Anchored GitHub Support Evidence, Decentralization & Integrity, 30d History, 0-100 Health Score, SVG Badges & 25-tool/8-resource/6-prompt MCP.',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'FLOP Doctor v5.0 | FLOP Protocol Observatory, Rescue Radar & 25-Tool MCP',
+    title: 'FLOP Doctor v5.1 | FLOP Protocol Observatory, Rescue Radar & 25-Tool MCP',
     description:
       'FLOP Testnet Network-Wide Rescue Radar, Live DA Custody & Consensus Observatory, Block-Anchored Support Evidence, Decentralization Gini & 25-Tool MCP at flopdoctor.xyz.',
   },
@@ -61,23 +63,66 @@ export const metadata: Metadata = {
 
 const JSON_LD = {
   '@context': 'https://schema.org',
-  '@type': 'SoftwareApplication',
-  name: 'FLOP Doctor',
-  alternateName: 'flop-miner-doctor',
-  applicationCategory: 'DeveloperApplication',
-  operatingSystem: 'Web, Linux, macOS, Windows (Node.js 18+)',
-  softwareVersion: '5.0.0',
-  license: 'https://opensource.org/licenses/MIT',
-  isAccessibleForFree: true,
-  url: 'https://flopdoctor.xyz',
-  codeRepository: 'https://github.com/necoweb3/flop-miner-doctor',
-  description:
-    'FLOP Doctor (flopdoctor.xyz): 100% read-only FLOP Network Protocol Observatory & AI Intelligence OS: Network-Wide Deadlocked Channel Rescue Radar, Live DA Custody & Consensus Observatory, Block-Anchored GitHub Evidence Bundles, Decentralization & Model Demand Integrity, 30-Day Telemetry History, 6-Pillar 0-100 Health Score, Live SVG Badges, 24/7 Watchdog, 30+ Issue Triage, Pre-Flight Gate, Channel Inspector, Live worker.env Optimizer, 5-source FLOP_INDEXER_URL, OpenAPI 3.1, Tier-1 Remote HTTP + stdio MCP (25 tools + 8 resources + 6 prompts), and zero-dep Node.js 18+ CLI.',
-  offers: {
-    '@type': 'Offer',
-    price: '0',
-    priceCurrency: 'USD',
-  },
+  '@graph': [
+    {
+      '@type': 'Organization',
+      '@id': 'https://flopdoctor.xyz/#organization',
+      name: 'FLOP Doctor',
+      alternateName: 'FLOP Miner Doctor',
+      url: 'https://flopdoctor.xyz',
+      logo: 'https://flopdoctor.xyz/icon.svg',
+      email: 'bot@flopdoctor.xyz',
+      description:
+        'Open-source, 100% read-only FLOP Network Testnet Protocol Observatory, REST API, CLI, and Tier-1 Remote MCP server.',
+      sameAs: [
+        'https://github.com/necoweb3/flop-miner-doctor',
+        'https://www.npmjs.com/package/flop-miner-doctor',
+        'https://x.com/necoweb3',
+      ],
+      address: {
+        '@type': 'PostalAddress',
+        addressLocality: 'Istanbul',
+        addressCountry: 'TR',
+      },
+      contactPoint: {
+        '@type': 'ContactPoint',
+        contactType: 'technical support',
+        email: 'bot@flopdoctor.xyz',
+        url: 'https://flopdoctor.xyz/contact',
+        availableLanguage: ['English', 'Turkish'],
+      },
+      knowsAbout: [
+        'FLOP Doctor',
+        'FLOP Network Testnet',
+        'FLOP Protocol Observatory',
+        'FLOP_INDEXER_URL',
+        'Substrate RPC Diagnostics',
+        'Model Context Protocol (MCP)',
+      ],
+    },
+    {
+      '@type': 'SoftwareApplication',
+      '@id': 'https://flopdoctor.xyz/#software',
+      name: 'FLOP Doctor',
+      alternateName: 'flop-miner-doctor',
+      applicationCategory: 'DeveloperApplication',
+      operatingSystem: 'Web, Linux, macOS, Windows (Node.js 18+)',
+      softwareVersion: '5.1.0',
+      license: 'https://opensource.org/licenses/MIT',
+      isAccessibleForFree: true,
+      url: 'https://flopdoctor.xyz',
+      softwareHelp: 'https://flopdoctor.xyz/docs',
+      codeRepository: 'https://github.com/necoweb3/flop-miner-doctor',
+      publisher: { '@id': 'https://flopdoctor.xyz/#organization' },
+      description:
+        'FLOP Doctor (flopdoctor.xyz): 100% read-only FLOP Network Protocol Observatory & AI Intelligence OS with Rescue Radar, DA & Consensus Health, Block-Anchored Support Evidence, Decentralization Integrity, 30-Day History, OpenAPI 3.1, Remote HTTP + stdio MCP (25 tools + 8 resources + 6 prompts), and zero-dep CLI.',
+      offers: {
+        '@type': 'Offer',
+        price: '0',
+        priceCurrency: 'USD',
+      },
+    },
+  ],
 };
 
 export default function RootLayout({

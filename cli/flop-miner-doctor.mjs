@@ -34,7 +34,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameS
 import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const VERSION = '5.0.0';
+const VERSION = '5.1.0';
 const DEFAULT_API_BASE = 'https://flopdoctor.xyz';
 const DEFAULT_RPCS = [
   'https://flop-testnet-rpc.publicnode.com',

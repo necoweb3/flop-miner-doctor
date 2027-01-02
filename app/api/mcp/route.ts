@@ -449,50 +449,81 @@ const MCP_PROMPTS = [
   },
 ];
 
+async function fetchEdgeJson<T>(path: string, fallback: () => Promise<T>, timeoutMs = 4_500): Promise<T> {
+  try {
+    const res = await fetch(`${API_BASE}${path}`, {
+      headers: { Accept: 'application/json', 'User-Agent': 'flop-doctor-mcp-edge/5.1' },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (res.ok) return (await res.json()) as T;
+  } catch {
+    // Fallback to direct in-process compute when edge cache is cold
+  }
+  return fallback();
+}
+
+async function fetchEdgeText(path: string, fallback: () => Promise<string>, timeoutMs = 4_500): Promise<string> {
+  try {
+    const res = await fetch(`${API_BASE}${path}`, {
+      headers: { Accept: 'text/markdown, text/plain', 'User-Agent': 'flop-doctor-mcp-edge/5.1' },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (res.ok) {
+      const txt = await res.text();
+      if (txt.trim().length > 0) return txt;
+    }
+  } catch {
+    // Fallback to direct in-process compute
+  }
+  return fallback();
+}
+
 async function readResource(uri: string) {
   if (uri === 'flop://briefing/live') {
-    const [oracle, incidents, market, radar] = await Promise.all([
-      fetchNetworkOracle(),
-      fetchNetworkIncidents().catch(() => null),
-      fetchGpuMarketEconomics().catch(() => null),
-      fetchStakeRadar().catch(() => null),
-    ]);
-    const text = [
-      `# FLOP Testnet Live Briefing (FLOP Doctor v${SERVICE_VERSION})`,
-      `Block #${oracle.chain.head} | Runtime ${oracle.chain.specVersion} | Gas ${oracle.gas.feeMultiplier}x | Status: ${incidents?.overallStatus ?? 'OK'}${incidents?.healthScore ? ` | Health: ${incidents.healthScore.score}/100 (${incidents.healthScore.grade})` : ''}`,
-      incidents ? `Headline: ${incidents.headline}` : '',
-      market ? `Directory: ${market.totalDirectoryMiners} miners (${market.totalEarningDirectoryMiners} earning in Period #${market.periodIndex ?? '?'})` : '',
-      radar ? `D-0418 Stake Radar (#4782): ${radar.underBondedCount} under-bonded, ${radar.zeroMarginCount} zero-margin (<0.05F) of ${radar.scannedMiners} scanned` : '',
-      `Full Markdown briefing: https://flopdoctor.xyz/summary.md`,
-    ].filter(Boolean).join('\n');
+    const text = await fetchEdgeText('/summary.md', async () => {
+      const [oracle, incidents, market, radar] = await Promise.all([
+        fetchNetworkOracle(),
+        fetchNetworkIncidents().catch(() => null),
+        fetchGpuMarketEconomics().catch(() => null),
+        fetchStakeRadar().catch(() => null),
+      ]);
+      return [
+        `# FLOP Testnet Live Briefing (FLOP Doctor v${SERVICE_VERSION})`,
+        `Block #${oracle.chain.head} | Runtime ${oracle.chain.specVersion} | Gas ${oracle.gas.feeMultiplier}x | Status: ${incidents?.overallStatus ?? 'OK'}${incidents?.healthScore ? ` | Health: ${incidents.healthScore.score}/100 (${incidents.healthScore.grade})` : ''}`,
+        incidents ? `Headline: ${incidents.headline}` : '',
+        market ? `Directory: ${market.totalDirectoryMiners} miners (${market.totalEarningDirectoryMiners} earning in Period #${market.periodIndex ?? '?'})` : '',
+        radar ? `D-0418 Stake Radar (#4782): ${radar.underBondedCount} under-bonded, ${radar.zeroMarginCount} zero-margin (<0.05F) of ${radar.scannedMiners} scanned` : '',
+        `Full Markdown briefing: https://flopdoctor.xyz/summary.md`,
+      ].filter(Boolean).join('\n');
+    });
     return { contents: [{ uri, mimeType: 'text/markdown', text }] };
   }
   if (uri === 'flop://incidents/live') {
-    const data = await fetchNetworkIncidents();
+    const data = await fetchEdgeJson('/api/v1/incidents', fetchNetworkIncidents);
     return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(data, null, 2) }] };
   }
   if (uri === 'flop://history/24h') {
-    const data = await fetchNetworkHistory(24);
+    const data = await fetchEdgeJson('/api/v1/history?hours=24', () => fetchNetworkHistory(24));
     return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(data, null, 2) }] };
   }
   if (uri === 'flop://observatory/da-health') {
-    const data = await fetchDaConsensusHealth();
+    const data = await fetchEdgeJson('/api/v1/da-health', fetchDaConsensusHealth);
     return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(data, null, 2) }] };
   }
   if (uri === 'flop://observatory/rescue-radar') {
-    const data = await fetchRescueRadar();
+    const data = await fetchEdgeJson('/api/v1/rescue-radar', fetchRescueRadar);
     return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(data, null, 2) }] };
   }
   if (uri === 'flop://market/gpus') {
-    const data = await fetchGpuMarketEconomics();
+    const data = await fetchEdgeJson('/api/v1/market', fetchGpuMarketEconomics);
     return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(data, null, 2) }] };
   }
   if (uri === 'flop://stake-radar/live') {
-    const data = await fetchStakeRadar();
+    const data = await fetchEdgeJson('/api/v1/stake-radar', fetchStakeRadar);
     return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(data, null, 2) }] };
   }
   if (uri === 'flop://invariants/protocol') {
-    const oracle = await fetchNetworkOracle();
+    const oracle = await fetchEdgeJson('/api/v1/oracle', fetchNetworkOracle);
     return {
       contents: [
         {
@@ -594,7 +625,7 @@ function getPromptMessages(name: string, args: Record<string, string> = {}) {
 async function executeTool(name: string, args: Record<string, any> = {}) {
   switch (name) {
     case 'get_network_oracle':
-      return fetchNetworkOracle();
+      return fetchEdgeJson('/api/v1/oracle', fetchNetworkOracle);
     case 'get_live_tip_oracle':
       return fetchLiveTipOracle(typeof args.blocks === 'number' ? args.blocks : 8);
     case 'pick_best_flop_miner':
@@ -663,11 +694,11 @@ async function executeTool(name: string, args: Record<string, any> = {}) {
       };
     }
     case 'get_flop_incidents':
-      return fetchNetworkIncidents();
+      return fetchEdgeJson('/api/v1/incidents', fetchNetworkIncidents);
     case 'get_gpu_market_economics':
-      return fetchGpuMarketEconomics();
+      return fetchEdgeJson('/api/v1/market', fetchGpuMarketEconomics);
     case 'get_underbonded_miners_radar':
-      return fetchStakeRadar();
+      return fetchEdgeJson('/api/v1/stake-radar', fetchStakeRadar);
     case 'audit_flop_fleet': {
       const raw = typeof args.miners === 'string' ? args.miners : Array.isArray(args.miners) ? args.miners.join(',') : '';
       const list = raw
@@ -720,12 +751,12 @@ async function executeTool(name: string, args: Record<string, any> = {}) {
     }
     case 'get_flop_network_history': {
       const hours = typeof args.hours === 'number' && Number.isFinite(args.hours) ? args.hours : 24;
-      return fetchNetworkHistory(hours);
+      return fetchEdgeJson(`/api/v1/history?hours=${hours}`, () => fetchNetworkHistory(hours));
     }
     case 'get_deadlocked_channels_radar':
-      return fetchRescueRadar();
+      return fetchEdgeJson('/api/v1/rescue-radar', fetchRescueRadar);
     case 'get_da_consensus_health':
-      return fetchDaConsensusHealth();
+      return fetchEdgeJson('/api/v1/da-health', fetchDaConsensusHealth);
     case 'generate_support_evidence_bundle': {
       const address = typeof args.address === 'string' ? args.address.trim() : '';
       if (!address) throw new Error('Parameter "address" (SS58 address) is required.');
@@ -735,7 +766,7 @@ async function executeTool(name: string, args: Record<string, any> = {}) {
       return generateSupportEvidenceBundle({ address, type });
     }
     case 'get_network_integrity_report':
-      return fetchNetworkIntegrityReport();
+      return fetchEdgeJson('/api/v1/integrity', fetchNetworkIntegrityReport);
     default:
       throw new Error(`Unknown tool: ${name}`);
   }

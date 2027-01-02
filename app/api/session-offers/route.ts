@@ -7,7 +7,7 @@ import {
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-export const maxDuration = 25;
+export const maxDuration = 45;
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -179,9 +179,9 @@ export async function GET(req: NextRequest) {
         headers: {
           ...CORS_HEADERS,
           ETag: etag,
-          'Cache-Control': 'public, max-age=60, s-maxage=120, stale-while-revalidate=600',
-          'Cloudflare-CDN-Cache-Control': 'public, max-age=120, stale-while-revalidate=360',
-          'CDN-Cache-Control': 'public, max-age=120, stale-while-revalidate=360',
+          'Cache-Control': 'public, max-age=60, s-maxage=180, stale-while-revalidate=600',
+          'Cloudflare-CDN-Cache-Control': 'public, max-age=180, stale-while-revalidate=600',
+          'CDN-Cache-Control': 'public, max-age=180, stale-while-revalidate=600',
         },
       });
     }
@@ -197,9 +197,9 @@ export async function GET(req: NextRequest) {
           }
         : {
             ETag: etag!,
-            'Cache-Control': 'public, max-age=60, s-maxage=120, stale-while-revalidate=600',
-            'Cloudflare-CDN-Cache-Control': 'public, max-age=120, stale-while-revalidate=360',
-            'CDN-Cache-Control': 'public, max-age=120, stale-while-revalidate=360',
+            'Cache-Control': 'public, max-age=60, s-maxage=180, stale-while-revalidate=600',
+            'Cloudflare-CDN-Cache-Control': 'public, max-age=180, stale-while-revalidate=600',
+            'CDN-Cache-Control': 'public, max-age=180, stale-while-revalidate=600',
           }),
     };
 

@@ -6,9 +6,9 @@ const LEGACY_HOST = 'flop-miner-doctor.vercel.app';
 const CANONICAL_HOST = 'flopdoctor.xyz';
 const CANONICAL_ORIGIN = `https://${CANONICAL_HOST}`;
 
-const CF_CACHE_120 = [
-  { key: 'Cloudflare-CDN-Cache-Control', value: 'public, max-age=120, stale-while-revalidate=360' },
-  { key: 'CDN-Cache-Control', value: 'public, max-age=120, stale-while-revalidate=360' },
+const CF_CACHE_180 = [
+  { key: 'Cloudflare-CDN-Cache-Control', value: 'public, max-age=180, stale-while-revalidate=600' },
+  { key: 'CDN-Cache-Control', value: 'public, max-age=180, stale-while-revalidate=600' },
 ];
 
 const CF_CACHE_240 = [
@@ -24,6 +24,18 @@ const CF_CACHE_60 = [
 const CF_CACHE_STATIC = [
   { key: 'Cloudflare-CDN-Cache-Control', value: 'public, max-age=3600, stale-while-revalidate=86400' },
   { key: 'CDN-Cache-Control', value: 'public, max-age=3600, stale-while-revalidate=86400' },
+];
+
+const API_STD_HEADERS = [
+  { key: 'RateLimit-Limit', value: '60' },
+  { key: 'RateLimit-Policy', value: '60;w=10' },
+  { key: 'X-RateLimit-Limit', value: '60' },
+  { key: 'X-API-Version', value: '1' },
+  {
+    key: 'Link',
+    value:
+      '<https://flopdoctor.xyz/docs>; rel="service-doc", <https://flopdoctor.xyz/openapi.json>; rel="service-desc", <https://flopdoctor.xyz/llms.txt>; rel="describedby"',
+  },
 ];
 
 /** @type {import('next').NextConfig} */
@@ -62,6 +74,10 @@ const nextConfig = {
           },
         ],
       },
+      {
+        source: '/api/:path*',
+        headers: API_STD_HEADERS,
+      },
       // Explicit Cloudflare Edge CDN cache headers on flopdoctor.xyz (Vercel strips s-maxage before Cloudflare)
       ...[
         '/api/v1/pick',
@@ -77,7 +93,7 @@ const nextConfig = {
       ].map((source) => ({
         source,
         has: [{ type: 'host', value: CANONICAL_HOST }],
-        headers: CF_CACHE_120,
+        headers: CF_CACHE_180,
       })),
       ...[
         '/api/v1/market',
@@ -187,6 +203,7 @@ const nextConfig = {
       afterFiles: [
         { source: '/mcp', destination: '/api/mcp' },
         { source: '/summary.md', destination: '/api/v1/summary' },
+        { source: '/developers', destination: '/docs' },
         { source: '/.well-known/agent-card.json', destination: '/.well-known/agent.json' },
         { source: '/api/offers', destination: '/api/session-offers' },
       ],
