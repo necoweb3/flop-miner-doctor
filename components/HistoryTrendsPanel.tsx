@@ -191,7 +191,7 @@ export function HistoryTrendsPanel({ copiedId, onCopy }: HistoryTrendsPanelProps
             <h2 className="panel-title">1-Minute &amp; 30-Day Network Telemetry History</h2>
             <span className="panel-meta mono">
               {history
-                ? `${history.stats.pointCount} points (${history.stats.localMinuteCount ?? 0} 1-min VPS + ${history.stats.historicalCount} hourly archived) · span ${history.stats.spanHours}h`
+                ? `${history.stats.pointCount} charted points · ${history.stats.localMinuteCount ?? 0} 1-min VPS ticks + ${history.stats.historicalCount} hourly archived · span ${history.stats.spanHours}h`
                 : 'Loading 1-minute persistent observatory + hourly archive…'}
             </span>
           </div>

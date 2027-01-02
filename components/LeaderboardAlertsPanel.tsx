@@ -23,7 +23,7 @@ export function LeaderboardAlertsPanel({
   const [board, setBoard] = useState<MinerLeaderboardReport | null>(null);
   const [boardLoading, setBoardLoading] = useState(false);
   const [modelFilter, setModelFilter] = useState<string>('');
-  const [readyOnly, setReadyOnly] = useState<boolean>(true);
+  const [readyOnly, setReadyOnly] = useState<boolean>(false);
 
   const [alertStatus, setAlertStatus] = useState<AlertsStatusResponse | null>(null);
   const [channel, setChannel] = useState<'telegram' | 'discord' | 'webhook'>('telegram');
@@ -198,14 +198,14 @@ export function LeaderboardAlertsPanel({
             <thead>
               <tr>
                 <th>#</th>
-                <th>Miner (click to inspect)</th>
+                <th>Miner</th>
                 <th>Model</th>
-                <th>Reliability</th>
+                <th>Score</th>
                 <th>Status</th>
-                <th>Min Escrow</th>
-                <th>Latency</th>
+                <th>Escrow</th>
+                <th>Ping</th>
                 <th>Eff. Cap (#4838)</th>
-                <th>24h Uptime / Settles</th>
+                <th>24h Up/Set</th>
                 <th style={{ textAlign: 'right' }}>Alert</th>
               </tr>
             </thead>
@@ -232,7 +232,9 @@ export function LeaderboardAlertsPanel({
                       {shortSs58(m.miner)}
                     </button>
                   </td>
-                  <td className="mono" style={{ fontSize: '12px' }}>{m.model}</td>
+                  <td className="mono" style={{ fontSize: '12px' }} title={m.model}>
+                    {m.model.replace(/^(qwen|deepseek-ai)\//i, '')}
+                  </td>
                   <td className="mono">
                     <span className={`pill ${m.reliabilityScore >= 85 ? 'pill-pass' : m.reliabilityScore >= 70 ? 'pill-warn' : 'pill-neutral'}`}>
                       {m.reliabilityScore} · {m.grade}
