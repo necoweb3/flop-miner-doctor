@@ -1,8 +1,8 @@
 {
   "name": "FLOP Doctor",
   "alternateName": "flop-miner-doctor",
-  "version": "4.2.0",
-  "description": "FLOP Doctor (flopdoctor.xyz, formerly flop-miner-doctor): AI-native FLOP Network Testnet Intelligence OS (runtime 1014062), Auto-Extracting AI Error Triage (/api/v1/triage), GO/CAUTION/BLOCK Action Pre-Flight Gate (/api/v1/preflight), On-Chain Channel Inspector (/api/v1/channel), Live worker.env Optimizer (/api/v1/optimize), token-saving ?format=md & aiSummary, Live GPU Tier & Model Economics (/api/v1/market), Fleet-Wide D-0418 Stake Floor Radar (/api/v1/stake-radar, #4782), Multi-Miner Fleet Watchtower (/api/v1/fleet), #4782-protected /api/v1/pick router, 5-source FLOP_INDEXER_URL, Tier-1 Remote HTTP + stdio MCP server (20 tools + 5 resources + 6 prompts), and read-only miner/agent/validator diagnostics.",
+  "version": "4.3.0",
+  "description": "FLOP Doctor (flopdoctor.xyz, formerly flop-miner-doctor): AI-native FLOP Network Testnet Intelligence OS (runtime 1014062), 30-Day Telemetry History (/api/v1/history), 6-Pillar 0-100 Health Score, Embeddable Live SVG Badges (/api/badge/*), 24/7 Proactive CLI Watchdog (--watch --webhook), Auto-Extracting AI Error Triage (/api/v1/triage), GO/CAUTION/BLOCK Action Pre-Flight Gate (/api/v1/preflight), On-Chain Channel Inspector (/api/v1/channel), Live worker.env Optimizer (/api/v1/optimize), token-saving ?format=md & aiSummary, Live GPU Tier & Model Economics (/api/v1/market), Fleet-Wide D-0418 Stake Floor Radar (/api/v1/stake-radar, #4782), Multi-Miner Fleet Watchtower (/api/v1/fleet), #4782-protected /api/v1/pick router, 5-source FLOP_INDEXER_URL, Tier-1 Remote HTTP + stdio MCP server (21 tools + 6 resources + 6 prompts), and read-only miner/agent/validator diagnostics.",
   "url": "https://flopdoctor.xyz",
   "provider": {
     "organization": "necoweb3",

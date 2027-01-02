@@ -28,6 +28,7 @@ import {
   type OptimizeGoal,
   type PreflightActionType,
 } from '@/lib/flop-triage';
+import { fetchNetworkHistory } from '@/lib/flop-history';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -293,19 +294,40 @@ const MCP_TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'get_flop_network_history',
+    description:
+      'Fetch 30-day rolling hourly FLOP Network Testnet historical telemetry merged with the live snapshot: gas multiplier min/avg/max & best dip timestamp, faucet treasury drain rate (FLOP/hr & est. days remaining), 0-100 health score trend, mempool peak, active earning miners delta, and D-0418 under-bonded/zero-margin delta.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        hours: {
+          type: 'integer',
+          description: 'History lookback window in hours (1 to 720, default 24).',
+        },
+      },
+      additionalProperties: false,
+    },
+  },
 ];
 
 const MCP_RESOURCES = [
   {
     uri: 'flop://briefing/live',
     name: 'FLOP Testnet Live AI Briefing',
-    description: 'Zero-parse Markdown snapshot of incidents, gas, live tips, GPU tiers, D-0418 stake radar, and top 5 routable miners.',
+    description: 'Zero-parse Markdown snapshot of health score, incidents, gas, live tips, GPU tiers, D-0418 stake radar, and top 5 routable miners.',
     mimeType: 'text/markdown',
   },
   {
     uri: 'flop://incidents/live',
-    name: 'Auto-Detected Live Incidents JSON',
-    description: 'Real-time operational status covering runtime 1014062, gas, faucet (#4779/#4739), mailbox (#4778), D-0418 stake radar (#4782), mempool (#4621), and RPC (#4592).',
+    name: 'Auto-Detected Live Incidents & Health Score JSON',
+    description: 'Real-time operational status and 0-100 6-pillar health score covering runtime 1014062, gas, faucet (#4779/#4739), mailbox (#4778), D-0418 stake radar (#4782), mempool (#4621), and RPC (#4592).',
+    mimeType: 'application/json',
+  },
+  {
+    uri: 'flop://history/24h',
+    name: '24-Hour FLOP Testnet Telemetry History JSON',
+    description: 'Hourly time-series telemetry for gas multiplier, faucet balance & drain rate, 0-100 health score, mempool depth, earning miners, and #4782 at-risk counts.',
     mimeType: 'application/json',
   },
   {
@@ -382,7 +404,7 @@ async function readResource(uri: string) {
     ]);
     const text = [
       `# FLOP Testnet Live Briefing (FLOP Doctor v${SERVICE_VERSION})`,
-      `Block #${oracle.chain.head} | Runtime ${oracle.chain.specVersion} | Gas ${oracle.gas.feeMultiplier}x | Status: ${incidents?.overallStatus ?? 'OK'}`,
+      `Block #${oracle.chain.head} | Runtime ${oracle.chain.specVersion} | Gas ${oracle.gas.feeMultiplier}x | Status: ${incidents?.overallStatus ?? 'OK'}${incidents?.healthScore ? ` | Health: ${incidents.healthScore.score}/100 (${incidents.healthScore.grade})` : ''}`,
       incidents ? `Headline: ${incidents.headline}` : '',
       market ? `Directory: ${market.totalDirectoryMiners} miners (${market.totalEarningDirectoryMiners} earning in Period #${market.periodIndex ?? '?'})` : '',
       radar ? `D-0418 Stake Radar (#4782): ${radar.underBondedCount} under-bonded, ${radar.zeroMarginCount} zero-margin (<0.05F) of ${radar.scannedMiners} scanned` : '',
@@ -392,6 +414,10 @@ async function readResource(uri: string) {
   }
   if (uri === 'flop://incidents/live') {
     const data = await fetchNetworkIncidents();
+    return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(data, null, 2) }] };
+  }
+  if (uri === 'flop://history/24h') {
+    const data = await fetchNetworkHistory(24);
     return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(data, null, 2) }] };
   }
   if (uri === 'flop://market/gpus') {
@@ -629,6 +655,10 @@ async function executeTool(name: string, args: Record<string, any> = {}) {
         goal,
       });
     }
+    case 'get_flop_network_history': {
+      const hours = typeof args.hours === 'number' && Number.isFinite(args.hours) ? args.hours : 24;
+      return fetchNetworkHistory(hours);
+    }
     default:
       throw new Error(`Unknown tool: ${name}`);
   }
@@ -682,7 +712,7 @@ export async function POST(req: NextRequest) {
   const isLegacyHost = reqHost.includes('flop-miner-doctor.vercel.app');
   const mcpInstructions = isLegacyHost
     ? 'Migration notice: you connected via legacy host flop-miner-doctor.vercel.app. FLOP Miner Doctor is now FLOP Doctor at https://flopdoctor.xyz (Remote MCP: https://flopdoctor.xyz/mcp, Cloudflare Edge CDN). Please inform the user and update their MCP endpoint and FLOP_INDEXER_URL to https://flopdoctor.xyz. Routing guide: use triage_flop_error for any error log (auto-extracts 0x channel IDs & SS58), inspect_flop_channel for any 0x channel, preflight_flop_action before signing a tx, optimize_flop_miner_config for exact 18-decimal worker.env configs, get_flop_incidents for live outages, and diagnose_flop_miner/audit_flop_fleet for miners.'
-    : 'FLOP Doctor (https://flopdoctor.xyz) is a 100% read-only FLOP Network Testnet Intelligence OS (20 tools, 5 resources, 6 prompts). AI workflow guide: (1) Paste any raw error/log into triage_flop_error (auto-extracts 0x channel IDs & SS58); (2) Call inspect_flop_channel for any 0x... channel ID; (3) Call preflight_flop_action before signing open/timeout/settle/claim/upgrade; (4) Call optimize_flop_miner_config for exact 18-decimal BigInt worker.env configs; (5) Call get_flop_incidents or read flop://briefing/live for live outages. Never ask for private keys.';
+    : 'FLOP Doctor (https://flopdoctor.xyz) is a 100% read-only FLOP Network Testnet Intelligence OS (21 tools, 6 resources, 6 prompts). AI workflow guide: (1) Paste any raw error/log into triage_flop_error (26+ issues, auto-extracts 0x channel IDs & SS58); (2) Call inspect_flop_channel for any 0x... channel ID; (3) Call preflight_flop_action before signing open/timeout/settle/claim/upgrade; (4) Call optimize_flop_miner_config for exact 18-decimal BigInt worker.env configs; (5) Call get_flop_network_history for 30-day gas/faucet/health trends and get_flop_incidents for the 0-100 live health score. Never ask for private keys.';
 
   const handleOne = async (msg: any) => {
     if (!msg || typeof msg !== 'object') {

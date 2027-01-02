@@ -483,6 +483,79 @@ const SIGNATURE_RULES: SignatureRule[] = [
     ],
     recommendedEndpoints: ['GET /api/v1/wallet/<SS58>'],
   },
+  {
+    id: 'multi_gpu_tp2_toploc_capture_fail',
+    issueRef: '#4794',
+    role: 'miner',
+    title: 'Multi-GPU TP=2 Repeated-Prefix TOPLOC Capture Check Failure (#4794)',
+    patterns: [
+      /repeated[\s_-]*prefix.*toploc/i,
+      /toploc.*capture\s+check/i,
+      /tp\s*=\s*2.*toploc/i,
+      /tensor[\s_-]*parallel.*toploc/i,
+      /5090.*tp.*2/i,
+    ],
+    keywords: ['tp=2', 'toploc', 'repeated-prefix', 'capture', '5090', 'tensor-parallel'],
+    rootCause:
+      'Running Qwen3-14B across 2 GPUs with tensor parallelism (TP=2, e.g. 2x RTX 5090) can fail repeated-prefix TOPLOC capture checks due to cross-GPU reduction divergence (#4794).',
+    doNotDo: [
+      'Do NOT enable vLLM prefix caching or keep serving paid channels on a TP=2 setup that fails TOPLOC capture checks (risks verification slashes).',
+    ],
+    steps: [
+      'Run Qwen3-14B as independent TP=1 single-GPU miner instances (one per 32 GB GPU) instead of TP=2; Qwen3-14B bf16 fits comfortably on a single 32 GB card with higher aggregate throughput and deterministic TOPLOC proofs.',
+      'Ensure vLLM prefix caching remains OFF and track flop-labs/network#4794 for upstream TP=2 capture fixes.',
+    ],
+    recommendedEndpoints: ['GET /api/v1/optimize?gpu=5090&goal=balanced', 'GET /api/diagnose?miner=<SS58>'],
+  },
+  {
+    id: 'shared_worker_signer_timeout_nonce_hazard',
+    issueRef: '#4793',
+    role: 'miner',
+    title: 'Shared Worker Signer Nonce Collision on External Timeout Refunds (#4793)',
+    patterns: [
+      /external\s+timeout.*signer/i,
+      /share.*worker.*signer/i,
+      /timeout\s+refund.*nonce/i,
+      /nonce\s+collision.*timeout/i,
+      /permissionless\s+timeout.*account/i,
+    ],
+    keywords: ['timeout', 'signer', 'nonce', 'collision', 'permissionless', 'sweeper', 'fence'],
+    rootCause:
+      'Reusing the miner-worker hot signing account for external timeout refund scripts causes nonce collisions, "Priority is too low" drops, and .signer-fence contention with active settlements (#4793).',
+    doNotDo: [
+      'Do NOT reuse the live miner-worker hot key in external cron jobs, timeout sweepers, or custom refund scripts.',
+    ],
+    steps: [
+      'computeChannel.timeout(channelId) is 100% permissionless on-chain: fund a separate dedicated utility account with a small FLOP gas buffer to submit external timeouts without ever touching the miner-worker nonce stream.',
+      'Verify exact channel recoverability and permissionless hints via GET /api/v1/channel/<0xCHANNEL_ID>.',
+    ],
+    recommendedEndpoints: ['GET /api/v1/channel/<0xCHANNEL_ID>', 'GET /api/v1/preflight?action=timeout'],
+  },
+  {
+    id: 'long_window_silent_channel_slot_lockout',
+    issueRef: '#4790',
+    role: 'miner',
+    title: 'Long-Window Silent Channels Locking Miner Slots Unpaid (#4790)',
+    patterns: [
+      /silent\s+(customer|buyer|channel)/i,
+      /blocking\s+(miner\s+)?slots?\s+for\s+hours/i,
+      /long\s+direct\s+channel/i,
+      /order_too_long/i,
+      /0[\s-]*turn.*slot.*block/i,
+    ],
+    keywords: ['silent', 'customer', 'slot', 'blocked', 'lockout', 'dropcapacityreservation', 'window'],
+    rootCause:
+      'Buyers can open long-window channels (7,050 to 14,400 blocks) and stop sending turns, holding a miner capacity slot until deadline (#4790). On-chain D-0542 dropCapacityReservation only works when lockedComputeConsumed == 0 (0-work channels); once turns are served, the slot stays bound until openedAt + maxDuration.',
+    doNotDo: [
+      'Do NOT call dropCapacityReservation on a channel that already served turns (lockedComputeConsumed > 0) - it reverts on-chain and wastes gas.',
+      'Do NOT blindly reject all 14,400-block whale orders if your slots are underutilized; filter dust via minEscrow instead.',
+    ],
+    steps: [
+      'Check each occupied slot via GET /api/v1/channel/<0xCHANNEL_ID> or GET /api/diagnose?miner=<SS58>: release 0-work idle slots cleanly via computeChannel.dropCapacityReservation(channelId) (returns 100% escrow, zero slash).',
+      'For worked silent channels (lockedComputeConsumed > 0), wait until deadlineBlock; tune signed offers (3,600b, 2.0-2.8 FLOP) and optimal seat count via GET /api/v1/optimize?miner=<SS58> so silent buyers represent a smaller share of capacity.',
+    ],
+    recommendedEndpoints: ['GET /api/v1/channel/<0xCHANNEL_ID>', 'GET /api/v1/optimize?miner=<SS58>', 'GET /api/diagnose?miner=<SS58>'],
+  },
 ];
 
 function extractChannelIdsFromText(text: string): string[] {
@@ -1203,7 +1276,7 @@ export async function optimizeMinerConfig(input: {
   const txTipRaw = flopToPlancksString(liveSettleTipFlop);
 
   const envLines = [
-    `# FLOP Doctor v4.2 Live Optimized worker.env (${goal} | ${tier.label} | cap ${capGflops.toLocaleString('en-US')} G_n/s)`,
+    `# FLOP Doctor v4.3 Live Optimized worker.env (${goal} | ${tier.label} | cap ${capGflops.toLocaleString('en-US')} G_n/s)`,
     `# Generated at block #${market.headBlock} | Gas ${feeMul}x | Live settle tip ${liveSettleTipFlop} FLOP`,
     `# Exact 18-decimal raw planck values (verified via BigInt - zero missing-zero bugs)`,
     `MINER_MAX_CONCURRENT_SESSIONS=${concurrentSeats}`,

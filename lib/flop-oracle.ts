@@ -31,7 +31,7 @@ import {
   sanitizeSs58Miner,
 } from './feed-sanitize';
 
-export const SERVICE_VERSION = '4.2.0';
+export const SERVICE_VERSION = '4.3.0';
 export const FLOP_TESTNET_GENESIS =
   '0x918abd58fb16306b30ef3886514cfaebffecb4de43e82b6f8ec4795c43cfd800';
 export const EPOCH_PRICE_PER_GFLOP_FLOP = 2e-8;
@@ -574,10 +574,27 @@ export interface NetworkIncidentItem {
   issueRef: string | null;
 }
 
+export interface NetworkHealthPillar {
+  id: 'rpc_finality' | 'fee_market' | 'stake_floor' | 'offer_routing' | 'faucet' | 'settlement_cadence';
+  label: string;
+  score: number;
+  max: number;
+  status: 'OK' | 'WARN' | 'CRITICAL';
+  reason: string;
+}
+
+export interface NetworkHealthScore {
+  score: number;
+  grade: 'A+' | 'A' | 'B' | 'C' | 'D' | 'F';
+  summary: string;
+  pillars: NetworkHealthPillar[];
+}
+
 export interface NetworkIncidentsReport {
   checkedAt: string;
   overallStatus: 'OPERATIONAL' | 'DEGRADED' | 'INCIDENT';
   headline: string;
+  healthScore: NetworkHealthScore;
   counts: { critical: number; warning: number; advisory: number; ok: number };
   chain: {
     headBlock: number;
@@ -3058,10 +3075,241 @@ export async function fetchNetworkIncidents(): Promise<NetworkIncidentsReport> {
               .join(' | ')
           : 'All monitored FLOP Testnet subsystems operational';
 
+    // Compute objective 6-pillar 0-100 Mainnet-Readiness Network Health Score
+    const pillarStatus = (score: number, max: number): NetworkHealthPillar['status'] => {
+      const pct = max > 0 ? score / max : 1;
+      if (pct >= 0.75) return 'OK';
+      if (pct >= 0.45) return 'WARN';
+      return 'CRITICAL';
+    };
+
+    // Pillar 1: Finality & RPC Consensus (max 20)
+    let rpcScore = 20;
+    const rpcNotes: string[] = [];
+    const finalityLag =
+      oracle.chain.finalizedHead != null ? Math.max(0, oracle.chain.head - oracle.chain.finalizedHead) : 0;
+    if (rpc?.consensusStatus === 'DEGRADED') {
+      rpcScore -= 12;
+      rpcNotes.push('RPC degraded');
+    } else if (rpc?.consensusStatus === 'DIVERGED') {
+      rpcScore -= 6;
+      rpcNotes.push(`skew ${rpc.maxHeadSkewBlocks}b`);
+    }
+    if (rpc && !rpc.fastestArchiveWss) {
+      rpcScore -= 4;
+      rpcNotes.push('no archive RPC');
+    }
+    if (finalityLag > 12) {
+      rpcScore -= 6;
+      rpcNotes.push(`finality lag ${finalityLag}b`);
+    } else if (finalityLag > 4) {
+      rpcScore -= 2;
+      rpcNotes.push(`finality lag ${finalityLag}b`);
+    }
+    rpcScore = Math.max(0, rpcScore);
+
+    // Pillar 2: Fee Market & Inclusion (max 20)
+    let feeScore = 20;
+    const feeNotes: string[] = [`${feeMul}x gas`];
+    if (feeMul >= 90) feeScore -= 8;
+    else if (feeMul >= 25) feeScore -= 4;
+    else if (feeMul >= 5) feeScore -= 1;
+    if (mempool?.status === 'SPAM_FLOOD') {
+      feeScore -= 8;
+      feeNotes.push(`mempool spam (${mempool.pendingCount})`);
+    } else if (mempool?.status === 'CONGESTED') {
+      feeScore -= 5;
+      feeNotes.push(`mempool congested (${mempool.pendingCount})`);
+    } else if (mempool?.status === 'ELEVATED') {
+      feeScore -= 2;
+      feeNotes.push(`mempool elevated (${mempool.pendingCount})`);
+    }
+    if (tips?.inclusionVerdict === 'TIP_REQUIRED_0PCT_UNTIPPED') {
+      feeScore -= 4;
+      feeNotes.push('0% untipped');
+    } else if (tips?.inclusionVerdict === 'TIP_RECOMMENDED') {
+      feeScore -= 2;
+      feeNotes.push(`${tips.untippedInclusionPct}% untipped`);
+    }
+    feeScore = Math.max(0, feeScore);
+
+    // Pillar 3: D-0418 Stake Floor Health (max 15)
+    let stakeScore = 15;
+    let stakeReason = 'D-0418 fleet stake floor healthy';
+    if (stakeRadar && stakeRadar.registeredMiners > 0) {
+      if (stakeRadar.underBondedCount > 10) stakeScore -= 9;
+      else if (stakeRadar.underBondedCount > 3) stakeScore -= 6;
+      else if (stakeRadar.underBondedCount > 0) stakeScore -= 4;
+      if (stakeRadar.zeroMarginCount >= 100) stakeScore -= 5;
+      else if (stakeRadar.zeroMarginCount >= 30) stakeScore -= 3;
+      else if (stakeRadar.zeroMarginCount >= 10) stakeScore -= 1;
+      stakeScore = Math.max(0, stakeScore);
+      stakeReason = `${stakeRadar.underBondedCount} under-bonded, ${stakeRadar.zeroMarginCount} zero-margin (${stakeRadar.atRiskPct}% at risk)`;
+    }
+
+    // Pillar 4: Offer Routing & Mailbox (max 15)
+    let routingScore = 15;
+    let routingReason = `Mailbox healthy (${forcePct}% forceOpen)`;
+    if (!mailboxProbe.ok) {
+      routingScore -= 12;
+      routingReason = `Official mailbox HTTP ${mailboxProbe.status ?? 'timeout'} (#4778)`;
+    } else if (forceCount >= 3 && forcePct >= 25) {
+      routingScore -= 9;
+      routingReason = `forceOpen storm (${forcePct}%)`;
+    } else if (forceCount >= 3 && forcePct >= 15) {
+      routingScore -= 5;
+      routingReason = `elevated forceOpen (${forcePct}%)`;
+    } else if (forceCount >= 3 && forcePct >= 8) {
+      routingScore -= 2;
+      routingReason = `${forcePct}% forceOpen`;
+    }
+    routingScore = Math.max(0, routingScore);
+
+    // Pillar 5: Faucet & Onboarding (max 15)
+    let faucetScore = 15;
+    let faucetReason = 'Faucet funded & accepting';
+    if (faucet) {
+      const fBal = faucet.walletBalanceFlop ?? null;
+      const fQueuePct =
+        faucet.agentQueueCapacity > 0
+          ? Math.round((faucet.agentQueueWaiting / faucet.agentQueueCapacity) * 100)
+          : 0;
+      const fLow = String(faucet.status || '').toLowerCase();
+      const fDown =
+        faucet.indexerReady === false ||
+        fLow === 'unknown' ||
+        fLow === 'disconnected' ||
+        fLow === 'down' ||
+        fLow === 'unavailable';
+      if (fDown) {
+        faucetScore -= 13;
+        faucetReason = `Faucet disconnected (status=${faucet.status}, #4779)`;
+      } else {
+        const fParts: string[] = [];
+        if (fBal !== null) {
+          fParts.push(`${(fBal / 1e6).toFixed(1)}M FLOP`);
+          if (fBal < 15_000_000) faucetScore -= 10;
+          else if (fBal < 35_000_000) faucetScore -= 5;
+        }
+        if (!faucet.agentQueueAccepting || fQueuePct >= 90) {
+          faucetScore -= 5;
+          fParts.push(`queue ${fQueuePct}%`);
+        } else if (fQueuePct >= 60) {
+          faucetScore -= 2;
+          fParts.push(`queue ${fQueuePct}%`);
+        }
+        faucetReason = fParts.length > 0 ? fParts.join(', ') : 'Faucet operational';
+      }
+      faucetScore = Math.max(0, faucetScore);
+    }
+
+    // Pillar 6: Settlement & Block Cadence (max 15)
+    let cadenceScore = 15;
+    const cadenceNotes: string[] = [`${(oracle.chain.avgBlockTimeMs / 1000).toFixed(2)}s/blk`];
+    if (oracle.chain.avgBlockTimeMs > 4500) {
+      cadenceScore -= 7;
+      cadenceNotes.push('slow blocks');
+    } else if (oracle.chain.avgBlockTimeMs > 3000) {
+      cadenceScore -= 3;
+      cadenceNotes.push('elevated block time');
+    }
+    const earningMiners = oracle.period?.activeEarningMiners ?? null;
+    if (earningMiners !== null) {
+      cadenceNotes.push(`${earningMiners.toLocaleString('en-US')} earning miners`);
+      if (earningMiners < 100) cadenceScore -= 8;
+      else if (earningMiners < 500) cadenceScore -= 4;
+    }
+    if (tips && tips.totalSignedExtrinsics === 0) {
+      cadenceScore -= 5;
+      cadenceNotes.push('0 signed txs in window');
+    }
+    cadenceScore = Math.max(0, cadenceScore);
+
+    const pillars: NetworkHealthPillar[] = [
+      {
+        id: 'rpc_finality',
+        label: 'Finality & RPC',
+        score: rpcScore,
+        max: 20,
+        status: pillarStatus(rpcScore, 20),
+        reason: rpcNotes.length > 0 ? rpcNotes.join(', ') : `Synced (${finalityLag}b finality lag, archive OK)`,
+      },
+      {
+        id: 'fee_market',
+        label: 'Fee Market & Mempool',
+        score: feeScore,
+        max: 20,
+        status: pillarStatus(feeScore, 20),
+        reason: feeNotes.join(', '),
+      },
+      {
+        id: 'stake_floor',
+        label: 'D-0418 Stake Health',
+        score: stakeScore,
+        max: 15,
+        status: pillarStatus(stakeScore, 15),
+        reason: stakeReason,
+      },
+      {
+        id: 'offer_routing',
+        label: 'Mailbox & Routing',
+        score: routingScore,
+        max: 15,
+        status: pillarStatus(routingScore, 15),
+        reason: routingReason,
+      },
+      {
+        id: 'faucet',
+        label: 'Faucet & Onboarding',
+        score: faucetScore,
+        max: 15,
+        status: pillarStatus(faucetScore, 15),
+        reason: faucetReason,
+      },
+      {
+        id: 'settlement_cadence',
+        label: 'Block & Miner Cadence',
+        score: cadenceScore,
+        max: 15,
+        status: pillarStatus(cadenceScore, 15),
+        reason: cadenceNotes.join(', '),
+      },
+    ];
+
+    const totalHealthScore = Math.max(
+      0,
+      Math.min(100, pillars.reduce((acc, p) => acc + p.score, 0))
+    );
+    const healthGrade: NetworkHealthScore['grade'] =
+      totalHealthScore >= 90
+        ? 'A+'
+        : totalHealthScore >= 80
+          ? 'A'
+          : totalHealthScore >= 70
+            ? 'B'
+            : totalHealthScore >= 55
+              ? 'C'
+              : totalHealthScore >= 40
+                ? 'D'
+                : 'F';
+    const weakPillars = pillars
+      .filter((p) => p.status !== 'OK')
+      .map((p) => `${p.label} ${p.score}/${p.max}`);
+    const healthScore: NetworkHealthScore = {
+      score: totalHealthScore,
+      grade: healthGrade,
+      summary:
+        weakPillars.length > 0
+          ? `FLOP Testnet Health ${totalHealthScore}/100 (${healthGrade}) - drag from ${weakPillars.join(', ')}.`
+          : `FLOP Testnet Health ${totalHealthScore}/100 (${healthGrade}) - all 6 operational pillars healthy.`,
+      pillars,
+    };
+
     const report: NetworkIncidentsReport = {
       checkedAt: new Date().toISOString(),
       overallStatus,
       headline,
+      healthScore,
       counts,
       chain: {
         headBlock: oracle.chain.head,

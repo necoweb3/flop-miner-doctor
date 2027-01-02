@@ -341,7 +341,7 @@ export function DiagnosticConsole() {
                 <LogoMark />
               </span>
               <span className="brand-name">FLOP Doctor</span>
-              <span className="brand-tag mono">v4.2</span>
+              <span className="brand-tag mono">v4.3</span>
             </a>
 
             <div className="header-meta">
@@ -438,6 +438,20 @@ export function DiagnosticConsole() {
                   />
                   {incidents.overallStatus}
                 </span>
+                {incidents.healthScore && (
+                  <span
+                    className={`tag mono ${
+                      incidents.healthScore.score >= 75
+                        ? 'tag-ok'
+                        : incidents.healthScore.score >= 50
+                          ? 'tag-warn'
+                          : 'tag-fail'
+                    }`}
+                    title={incidents.healthScore.summary}
+                  >
+                    {incidents.healthScore.score}/100 ({incidents.healthScore.grade})
+                  </span>
+                )}
                 <span className="incident-strip-headline">{incidents.headline}</span>
               </div>
               <div className="incident-strip-actions mono">
@@ -457,6 +471,43 @@ export function DiagnosticConsole() {
             </div>
             {incidentsOpen && (
               <div className="incident-strip-list">
+                {incidents.healthScore && (
+                  <div
+                    className="mono"
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
+                      gap: '8px',
+                      padding: '10px 12px',
+                      borderRadius: '8px',
+                      border: '1px solid var(--border)',
+                      background: 'rgba(12, 12, 16, 0.72)',
+                      fontSize: '11.5px',
+                    }}
+                  >
+                    {incidents.healthScore.pillars.map((p) => (
+                      <div key={p.id} style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '6px' }}>
+                          <span style={{ color: 'var(--text-2)' }}>{p.label}</span>
+                          <span
+                            style={{
+                              color:
+                                p.status === 'OK'
+                                  ? 'var(--ok)'
+                                  : p.status === 'WARN'
+                                    ? 'var(--warn)'
+                                    : 'var(--fail)',
+                              fontWeight: 700,
+                            }}
+                          >
+                            {p.score}/{p.max}
+                          </span>
+                        </div>
+                        <span style={{ color: 'var(--text-3)', fontSize: '10.5px' }}>{p.reason}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 {incidents.incidents.map((item) => {
                   const issueNum = item.issueRef?.replace(/^#/, '');
                   const badgeCls =
@@ -611,7 +662,7 @@ export function DiagnosticConsole() {
 
         <footer className="footer">
           <div className="footer-left">
-            <span className="mono">FLOP Doctor v4.2.0</span>
+            <span className="mono">FLOP Doctor v4.3.0</span>
             <span className="sep">·</span>
             <a href="https://flopdoctor.xyz" className="mono">
               flopdoctor.xyz
@@ -626,6 +677,12 @@ export function DiagnosticConsole() {
           <div className="footer-links mono">
             <a href="/summary.md" target="_blank" rel="noreferrer">
               /summary.md
+            </a>
+            <a href="/api/v1/history" target="_blank" rel="noreferrer">
+              /v1/history
+            </a>
+            <a href="/api/badge/network" target="_blank" rel="noreferrer">
+              /badge
             </a>
             <a href="/api/v1/market" target="_blank" rel="noreferrer">
               /v1/market

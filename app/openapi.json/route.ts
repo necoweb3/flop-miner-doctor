@@ -12,9 +12,9 @@ const OPENAPI_SPEC = {
   openapi: '3.1.0',
   info: {
     title: 'FLOP Doctor | FLOP Testnet Oracle, Incidents, Validator, Live Tip & Mempool Oracle, Smart Router & Diagnostics API',
-    version: '4.2.0',
+    version: '4.3.0',
     description:
-      'Zero-auth, read-only, edge-cached FLOP Network Testnet Intelligence OS API (runtime 1014062) for AI agents, trading/farming bots, Testnet brokers, multi-GPU fleet operators, validators, CLI tools, and miner operators. Includes AI Error Triage with auto entity extraction (/api/v1/triage), GO/CAUTION/BLOCK Pre-Flight Gate (/api/v1/preflight), On-Chain Channel-ID Inspector (/api/v1/channel/{channelId}), Live Data-Driven worker.env Optimizer (/api/v1/optimize), token-saving ?format=md & aiSummary, Live GPU Tier & Model Economics (/api/v1/market), Fleet-Wide D-0418 Stake Floor Radar (/api/v1/stake-radar, #4782), Multi-Miner Fleet Watchtower (/api/v1/fleet), 1-call Network Oracle, Auto-Detected Live Incidents, Validator & DA Diagnostics, Live Block Tip & Mempool Radar, 5-source FLOP_INDEXER_URL, #4782-protected /api/v1/pick, and Tier-1 Remote Streamable HTTP MCP (20 tools + 5 resources + 6 prompts, /mcp).',
+      'Zero-auth, read-only, edge-cached FLOP Network Testnet Intelligence OS API (runtime 1014062) for AI agents, trading/farming bots, Testnet brokers, multi-GPU fleet operators, validators, CLI tools, and miner operators. Includes 30-Day Telemetry History & Faucet/Gas Trends (/api/v1/history), 6-Pillar 0-100 Mainnet-Readiness Health Score (/api/v1/incidents), Embeddable Live SVG Status Badges (/api/badge/*), 24/7 Proactive CLI Watchdog (--watch --webhook), AI Error Triage with 26+ signatures & auto entity extraction (/api/v1/triage), GO/CAUTION/BLOCK Pre-Flight Gate (/api/v1/preflight), On-Chain Channel-ID Inspector (/api/v1/channel/{channelId}), Live Data-Driven worker.env Optimizer (/api/v1/optimize), token-saving ?format=md & aiSummary, Live GPU Tier & Model Economics (/api/v1/market), Fleet-Wide D-0418 Stake Floor Radar (/api/v1/stake-radar, #4782), Multi-Miner Fleet Watchtower (/api/v1/fleet), 1-call Network Oracle, Validator & DA Diagnostics, Live Block Tip & Mempool Radar, 5-source FLOP_INDEXER_URL, #4782-protected /api/v1/pick, and Tier-1 Remote Streamable HTTP MCP (21 tools + 6 resources + 6 prompts, /mcp).',
     license: { name: 'MIT', url: 'https://github.com/necoweb3/flop-miner-doctor/blob/main/LICENSE' },
     contact: { name: 'necoweb3', url: 'https://github.com/necoweb3/flop-miner-doctor' },
   },
@@ -87,6 +87,48 @@ const OPENAPI_SPEC = {
         responses: { '200': { description: 'Live FLOP Testnet oracle snapshot (20s cache).' } },
       },
     },
+    '/api/v1/history': {
+      get: {
+        operationId: 'getNetworkHistory',
+        summary: '30-day rolling hourly FLOP Testnet telemetry time-series merged with live tail: gas multiplier min/avg/max & best dip window, faucet treasury drain rate (FLOP/hr & est. days left), 0-100 health score trend, mempool peak, active miners delta, and D-0418 #4782 delta. Supports ?format=md.',
+        parameters: [
+          { name: 'hours', in: 'query', schema: { type: 'integer', default: 24, minimum: 1, maximum: 720 }, description: 'Lookback window in hours (default 24, max 720 = 30d).' },
+          { name: 'format', in: 'query', schema: { type: 'string', enum: ['json', 'md'], default: 'json' } },
+        ],
+        responses: { '200': { description: 'NetworkHistoryReport (180s edge cache).' } },
+      },
+    },
+    '/api/badge/network': {
+      get: {
+        operationId: 'getNetworkStatusBadgeSvg',
+        summary: 'Embeddable live dark monochrome SVG status badge for GitHub READMEs (default: 0-100 health score, gas & active miners; optional ?metric=gas|faucet|stake)',
+        parameters: [
+          { name: 'metric', in: 'query', schema: { type: 'string', enum: ['health', 'gas', 'faucet', 'stake'], default: 'health' } },
+        ],
+        responses: { '200': { description: 'image/svg+xml live status badge (120s edge cache).' } },
+      },
+    },
+    '/api/badge/miner/{address}': {
+      get: {
+        operationId: 'getMinerStatusBadgeSvg',
+        summary: 'Embeddable live SVG status badge for any FLOP Testnet miner SS58 address (verdict, cap G_n/s, Period rank, and red #4782 UNDER-BONDED alert)',
+        parameters: [
+          { name: 'address', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'label', in: 'query', schema: { type: 'string', enum: ['default', 'short'] } },
+        ],
+        responses: { '200': { description: 'image/svg+xml live miner badge (120s edge cache).' } },
+      },
+    },
+    '/api/badge/validator/{address}': {
+      get: {
+        operationId: 'getValidatorStatusBadgeSvg',
+        summary: 'Embeddable live SVG status badge for any FLOP Testnet validator SS58 address (ACTIVE/STANDBY, block production %, DA endpoint health, jail/ban alerts)',
+        parameters: [
+          { name: 'address', in: 'path', required: true, schema: { type: 'string' } },
+        ],
+        responses: { '200': { description: 'image/svg+xml live validator badge (120s edge cache).' } },
+      },
+    },
     '/api/v1/market': {
       get: {
         operationId: 'getGpuMarketEconomics',
@@ -114,8 +156,8 @@ const OPENAPI_SPEC = {
     '/api/v1/incidents': {
       get: {
         operationId: 'getNetworkIncidents',
-        summary: 'Auto-detected live FLOP Testnet status & incidents feed derived from chain, tips, mempool, faucet treasury (#4739), mailbox (#4710), and RPC archive health (#4592)',
-        responses: { '200': { description: 'Live FLOP Testnet status and incident items (60s edge cache).' } },
+        summary: 'Auto-detected live FLOP Testnet status, 6-pillar 0-100 Mainnet-Readiness healthScore & incidents feed derived from chain, tips, mempool, faucet treasury (#4739), mailbox (#4710/#4778), D-0418 stake radar (#4782), and RPC archive health (#4592)',
+        responses: { '200': { description: 'Live FLOP Testnet status, healthScore and incident items (60s edge cache).' } },
       },
     },
     '/api/v1/validator/{address}': {
@@ -207,7 +249,7 @@ const OPENAPI_SPEC = {
     '/mcp': {
       post: {
         operationId: 'streamableHttpMcp',
-        summary: 'Zero-install Streamable HTTP MCP JSON-RPC 2.0 endpoint exposing 20 read-only FLOP Testnet tools, 5 live MCP resources, and 6 workflow prompts (initialize, ping, tools/*, resources/*, prompts/*)',
+        summary: 'Zero-install Streamable HTTP MCP JSON-RPC 2.0 endpoint exposing 21 read-only FLOP Testnet tools, 6 live MCP resources, and 6 workflow prompts (initialize, ping, tools/*, resources/*, prompts/*)',
         responses: { '200': { description: 'JSON-RPC 2.0 MCP response.' } },
       },
     },

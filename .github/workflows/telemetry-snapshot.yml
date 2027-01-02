@@ -1,0 +1,111 @@
+name: FLOP Testnet Hourly Telemetry Snapshot
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: telemetry-snapshot
+  cancel-in-progress: false
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Collect live FLOP Testnet telemetry snapshot
+        id: collect
+        run: |
+          node - <<'EOF'
+          const BASE = 'https://flopdoctor.xyz';
+          async function getJson(path) {
+            try {
+              const r = await fetch(`${BASE}${path}`, {
+                signal: AbortSignal.timeout(25000),
+                headers: { accept: 'application/json', 'user-agent': 'flop-doctor-telemetry-snapshot/4.3.0' },
+              });
+              if (!r.ok) return null;
+              return await r.json();
+            } catch {
+              return null;
+            }
+          }
+          (async () => {
+            const [oracle, incidents, tips, stakeRadar, market] = await Promise.all([
+              getJson('/api/v1/oracle'),
+              getJson('/api/v1/incidents'),
+              getJson('/api/v1/tips?blocks=8'),
+              getJson('/api/v1/stake-radar'),
+              getJson('/api/v1/market'),
+            ]);
+            if (!oracle || !oracle.chain || typeof oracle.chain.head !== 'number') {
+              console.error('Oracle snapshot failed - aborting write to keep archive clean.');
+              process.exit(1);
+            }
+            const a6000 = Array.isArray(market?.tiers)
+              ? market.tiers.find((t) => t.id === 'workstation')
+              : null;
+            const point = {
+              ts: new Date().toISOString(),
+              head: oracle.chain.head,
+              specVersion: oracle.chain.specVersion ?? 0,
+              feeMultiplier: oracle.gas?.feeMultiplier ?? 1,
+              avgBlockTimeMs: oracle.chain.avgBlockTimeMs ?? null,
+              tps: oracle.chain.tps ?? null,
+              faucetBalanceFlop: oracle.faucet?.walletBalanceFlop ?? null,
+              faucetStatus: oracle.faucet?.status ?? null,
+              faucetQueueWaiting: oracle.faucet?.agentQueueWaiting ?? null,
+              mempoolPending: tips?.mempool?.pendingCount ?? oracle.mempool?.pendingCount ?? null,
+              mempoolStatus: tips?.mempool?.status ?? oracle.mempool?.status ?? null,
+              openTipFlop: tips?.recommendedTipsFlop?.openChannel ?? oracle.liveTips?.recommendedOpenTipFlop ?? null,
+              settleTipFlop: tips?.recommendedTipsFlop?.settle ?? oracle.liveTips?.recommendedSettleTipFlop ?? null,
+              forceOpenSharePct: tips?.openRouteTelemetry?.forceOpenSharePct ?? oracle.liveTips?.forceOpenSharePct ?? null,
+              activeEarningMiners: oracle.period?.activeEarningMiners ?? null,
+              periodIndex: oracle.period?.periodIndex ?? null,
+              underBondedCount: stakeRadar?.underBondedCount ?? null,
+              zeroMarginCount: stakeRadar?.zeroMarginCount ?? null,
+              a6000MedianGn: a6000?.medianPeriodGn ?? null,
+              a6000P90Gn: a6000?.p90PeriodGn ?? null,
+              healthScore: incidents?.healthScore?.score ?? null,
+              overallStatus: incidents?.overallStatus ?? null,
+            };
+            const fs = require('node:fs');
+            const line = JSON.stringify(point);
+            fs.writeFileSync('/tmp/snapshot-line.json', line + '\n', 'utf8');
+            console.log('Collected snapshot:', line);
+          })();
+          EOF
+
+      - name: Append snapshot to orphan telemetry-data branch (rolling 720h / 30d)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          WORK=/tmp/telemetry-repo
+          rm -rf "$WORK"
+          mkdir -p "$WORK"
+          cd "$WORK"
+          git init
+          git config user.name "flop-doctor-bot"
+          git config user.email "bot@flopdoctor.xyz"
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
+
+          if git ls-remote --exit-code --heads origin telemetry-data >/dev/null 2>&1; then
+            git fetch --depth=1 origin telemetry-data
+            git checkout -B telemetry-data FETCH_HEAD
+          else
+            git checkout --orphan telemetry-data
+            touch history.jsonl
+          fi
+
+          cat /tmp/snapshot-line.json >> history.jsonl
+          tail -n 720 history.jsonl > history.jsonl.tmp
+          mv history.jsonl.tmp history.jsonl
+
+          COUNT=$(wc -l < history.jsonl | tr -d ' ')
+          git add history.jsonl
+          git commit -m "telemetry: hourly snapshot (${COUNT}/720 points)"
+          git push origin HEAD:telemetry-data

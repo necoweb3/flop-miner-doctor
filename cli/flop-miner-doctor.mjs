@@ -34,7 +34,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameS
 import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const VERSION = '4.2.0';
+const VERSION = '4.3.0';
 const DEFAULT_API_BASE = 'https://flopdoctor.xyz';
 const DEFAULT_RPCS = [
   'https://flop-testnet-rpc.publicnode.com',
@@ -58,6 +58,14 @@ function parseArgs(argv) {
     apiBase: process.env.FLOP_DOCTOR_API_BASE || DEFAULT_API_BASE,
     summary: false,
     incidents: false,
+    history: false,
+    hours: '',
+    watch: '',
+    webhook: '',
+    telegramChatId: '',
+    interval: '',
+    minBalance: '',
+    once: false,
     market: false,
     stakeRadar: false,
     fleet: '',
@@ -106,6 +114,14 @@ function parseArgs(argv) {
     else if (k === '--json') args.json = true;
     else if (k === '--summary') args.summary = true;
     else if (k === '--incidents' || k === '--status') args.incidents = true;
+    else if (k === '--history') args.history = true;
+    else if (k === '--hours') args.hours = next();
+    else if (k === '--watch') args.watch = next();
+    else if (k === '--webhook') args.webhook = next();
+    else if (k === '--telegram-chat-id') args.telegramChatId = next();
+    else if (k === '--interval') args.interval = next();
+    else if (k === '--min-balance') args.minBalance = next();
+    else if (k === '--once') args.once = true;
     else if (k === '--market' || k === '--gpu-market') args.market = true;
     else if (k === '--stake-radar' || k === '--underbonded') args.stakeRadar = true;
     else if (k === '--fleet') args.fleet = next();
@@ -184,15 +200,24 @@ OPTIONS:
   --miner <SS58>             Optional miner SS58 address to include live gpu-probe-v1 & Block Rewards
   --api-base <url>           Optional API base (default: https://flopdoctor.xyz)
 
-V4.1 AI-NATIVE INTELLIGENCE OS, TRIAGE, PRE-FLIGHT, GPU MARKET, STAKE RADAR, FLEET WATCHTOWER & ORACLE MODES:
-  --triage "<error>"         AI-native error/log triage engine (matches 18+ FLOP issues + live chain state; optional --miner/--address)
+V4.3 AI-NATIVE INTELLIGENCE OS, WATCHDOG, HISTORY, TRIAGE, PRE-FLIGHT, OPTIMIZER & ORACLE MODES:
+  --history [--hours 24]     30-day rolling Testnet telemetry history (gas dips, faucet drain rate, health score, #4782 delta)
+  --watch <SS58_1,SS58_2>    24/7 read-only proactive fleet watchdog (D-0418 #4782, #4384 burn, low balance, lease expiry, zombies)
+    --webhook <HTTPS_URL>    Optional Discord, Slack, Telegram, or generic HTTPS webhook URL (strict https:// only)
+    --telegram-chat-id <id>  Optional chat_id when --webhook points to Telegram Bot API sendMessage
+    --interval <seconds>     Poll interval in seconds (default 300, min 60)
+    --min-balance <FLOP>     Low operating balance alert threshold (default 50)
+    --once                   Run a single watch check and exit (0=ok, 1=warn, 2=critical; ideal for cron/CI)
+  --triage "<error>"         AI-native error/log triage engine (26+ FLOP issues + auto 0x/SS58 extraction; optional --miner/--address)
   --preflight <action>       Live Go/No-Go safety gate (open|timeout|settle|claim|upgrade) with --address/--miner/--escrow/--turns
+  --channel <0xCHANNEL_ID>   On-chain single-channel inspector (#4784 post-deadline, #4786 0.01 ED self-rescue, D-0542, #4782)
+  --optimize                 Live data-driven worker.env optimizer (--miner|--gpu|--cap, --goal max_gn|balanced|flop_neutral, --env)
   --market                   Live GPU Tier & Model Economics across 2,600+ miners (median/P90 payouts, crowd vs top-10% escrow)
   --stake-radar              Live Fleet-Wide D-0418 Stake Floor Radar (#4782: under-bonded & zero-margin miners)
   --fleet <SS58_1,SS58_2>    Multi-Miner Fleet Watchtower (batch audit up to 16 miners in 1 call)
   --diagnose <SS58>          Remote read-only Miner Audit (Priority Actions, D-0418 stake #4782, realized G_n/hr, Same-GPU Peer Benchmark)
-  --summary                  Zero-parse Markdown AI briefing (incidents, gas, live tips, archive RPC, top 5 picks)
-  --incidents                Auto-detected live FLOP Testnet status & incidents feed (exit 0/1/2)
+  --summary                  Zero-parse Markdown AI briefing (health score, incidents, gas, live tips, archive RPC, top 5 picks)
+  --incidents                Auto-detected live FLOP Testnet status, 0-100 health score & incidents feed (exit 0/1/2)
   --validator <SS58>         Read-only Validator & DA diagnostics (session set, keys, stake, producer #4717, DA #4743)
   --oracle                   1-call live Testnet Oracle (gas, live tips, faucet, 3-pool vouchers, RPC)
   --tips                     Live finalized-block Tip & Inclusion Oracle (--blocks <n>, untipped %, per-call minTip)
@@ -465,7 +490,7 @@ async function runDiagnostics(opts) {
         );
       }
 
-      // 7) State Directory Backlog (#3710) — only stale (>35m) .da-publication files & >2h /tmp/flop-session-da-*
+      // 7) State Directory Backlog (#3710) - only stale (>35m) .da-publication files & >2h /tmp/flop-session-da-*
       const nowMs = Date.now();
       const pendingClose = dirFiles.filter((f) => f.endsWith('.pending-close')).length;
       const staleDaPubFiles = dirFiles.filter((f) => {
@@ -647,7 +672,7 @@ async function runDiagnostics(opts) {
           'Local Worker /session/offer',
           '#3990',
           'HTTP 503 (Full Capacity)',
-          'All concurrency slots are occupied with live sessions — healthy saturation.'
+          'All concurrency slots are occupied with live sessions (healthy saturation).'
         );
       } else {
         add(
@@ -813,7 +838,7 @@ async function runDiagnostics(opts) {
           '#3813',
           `reg:${reg} · sub:${subOk}/${totalSub}${pct !== null ? ` (${pct}%)` : ''} · settle:${settle}`,
           daBad
-            ? 'Zero successful da.submit completions in 60m — check upstream DA validator 429s or local da-validator worker.'
+            ? 'Zero successful da.submit completions in 60m - check upstream DA validator 429s or local da-validator worker.'
             : 'DA registration and submission pipeline operating normally.'
         );
       }
@@ -1341,8 +1366,12 @@ async function runV3Mode(opts) {
   if (opts.incidents) {
     const d = await fetchV3('/api/v1/incidents');
     if (opts.json) { console.log(JSON.stringify(d, null, 2)); return d.overallStatus === 'INCIDENT' ? 2 : d.overallStatus === 'DEGRADED' ? 1 : 0; }
-    console.log(`\nFLOP Doctor v${VERSION} - Live FLOP Testnet Status & Incidents [${d.overallStatus}] (#${d.chain?.headBlock?.toLocaleString?.('en-US')}, spec ${d.chain?.specVersion}, gas ${d.chain?.feeMultiplier}x)`);
+    const hsTxt = d.healthScore ? ` | Health ${d.healthScore.score}/100 (${d.healthScore.grade})` : '';
+    console.log(`\nFLOP Doctor v${VERSION} - Live FLOP Testnet Status & Incidents [${d.overallStatus}${hsTxt}] (#${d.chain?.headBlock?.toLocaleString?.('en-US')}, spec ${d.chain?.specVersion}, gas ${d.chain?.feeMultiplier}x)`);
     console.log(`  Headline : ${d.headline}`);
+    if (d.healthScore?.pillars) {
+      console.log(`  Pillars  : ${d.healthScore.pillars.map((p) => `${p.label} ${p.score}/${p.max}`).join(' | ')}`);
+    }
     for (const item of d.incidents || []) {
       const ref = item.issueRef ? ` (${item.issueRef})` : '';
       console.log(`  [${item.severity.padEnd(8)}] ${item.title}${ref}`);
@@ -1351,6 +1380,213 @@ async function runV3Mode(opts) {
     }
     console.log('');
     return d.overallStatus === 'INCIDENT' ? 2 : d.overallStatus === 'DEGRADED' ? 1 : 0;
+  }
+
+  if (opts.history) {
+    const hrs = Math.max(1, Math.min(720, Number(opts.hours) || 24));
+    const d = await fetchV3(`/api/v1/history?hours=${hrs}`);
+    if (opts.json) { console.log(JSON.stringify(d, null, 2)); return 0; }
+    console.log(`\nFLOP Doctor v${VERSION} - 30-Day Telemetry History (${d.windowHours}h window, ${d.stats?.pointCount ?? 0} points)`);
+    console.log(`  Summary : ${d.aiSummary}`);
+    console.log(`  Gas     : min=${d.stats?.gasMin ?? '?'}x | avg=${d.stats?.gasAvg ?? '?'}x | max=${d.stats?.gasMax ?? '?'}x | now=${d.latest?.feeMultiplier ?? '?'}x`);
+    if (d.stats?.faucetLatestFlop != null) {
+      const drainTxt = d.stats.faucetDrainPerHourFlop != null ? ` | drain=${d.stats.faucetDrainPerHourFlop} FLOP/hr` : '';
+      const daysTxt = d.stats.estFaucetDaysRemaining != null ? ` (~${d.stats.estFaucetDaysRemaining}d remaining)` : '';
+      console.log(`  Faucet  : ${(d.stats.faucetLatestFlop / 1e6).toFixed(2)}M FLOP${drainTxt}${daysTxt}`);
+    }
+    for (const p of (d.points || []).slice(-10)) {
+      console.log(`  ${String(p.ts).slice(0, 16).replace('T', ' ')}  #${String(p.head).padEnd(8)} gas=${String(p.feeMultiplier + 'x').padEnd(6)} hp=${String(p.healthScore ?? '?').padEnd(4)} faucet=${p.faucetBalanceFlop != null ? (p.faucetBalanceFlop / 1e6).toFixed(2) + 'M' : '?'}  #4782=${p.underBondedCount ?? '?'}/${p.zeroMarginCount ?? '?'}`);
+    }
+    console.log('');
+    return 0;
+  }
+
+  if (opts.watch) {
+    const validateSafeWebhook = (raw) => {
+      if (!raw) return null;
+      let u;
+      try {
+        u = new URL(raw.trim());
+      } catch {
+        throw new Error('Invalid --webhook URL.');
+      }
+      if (u.protocol !== 'https:') {
+        throw new Error('--webhook must use https:// (plain http:// is blocked).');
+      }
+      const host = u.hostname.toLowerCase();
+      if (
+        host === 'localhost' ||
+        host.endsWith('.local') ||
+        host.endsWith('.internal') ||
+        /^\d+\.\d+\.\d+\.\d+$/.test(host) ||
+        host.includes(':')
+      ) {
+        throw new Error('--webhook blocks localhost, private hostnames, and raw IP addresses.');
+      }
+      return u.toString();
+    };
+
+    const webhookUrl = validateSafeWebhook(opts.webhook);
+    const intervalSec = Math.max(60, Math.round(Number(opts.interval) || 300));
+    const minBal = Number.isFinite(Number(opts.minBalance)) && opts.minBalance !== '' ? Number(opts.minBalance) : 50;
+    const minersList = opts.watch.split(/[\s,;]+/).map((s) => s.trim()).filter(Boolean).slice(0, 16);
+    if (minersList.length === 0) throw new Error('--watch requires at least one miner SS58 address.');
+
+    const postWebhook = async (text, payload) => {
+      if (!webhookUrl) return;
+      let body;
+      if (webhookUrl.includes('discord.com/api/webhooks/') || webhookUrl.includes('discordapp.com/api/webhooks/')) {
+        body = { content: text.slice(0, 1950) };
+      } else if (webhookUrl.includes('hooks.slack.com/')) {
+        body = { text: text.slice(0, 3500) };
+      } else if (webhookUrl.includes('api.telegram.org/bot')) {
+        body = { chat_id: opts.telegramChatId || '', text: text.slice(0, 4000), disable_web_page_preview: true };
+      } else {
+        body = { source: 'flop-doctor-watchdog', version: VERSION, text, ...payload };
+      }
+      const res = await fetch(webhookUrl, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'user-agent': `flop-doctor-watchdog/${VERSION}` },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!res.ok) {
+        process.stderr.write(`[watchdog] webhook HTTP ${res.status}\n`);
+      }
+    };
+
+    const activeAlerts = new Map();
+    let stopped = false;
+    const onStop = () => { stopped = true; };
+    process.on('SIGINT', onStop);
+    process.on('SIGTERM', onStop);
+
+    const runCycle = async () => {
+      const fleet = await fetchV3(`/api/v1/fleet?miners=${encodeURIComponent(minersList.join(','))}`);
+      const currentAlerts = new Map();
+      let worstSeverity = 0;
+
+      for (const m of fleet.miners || []) {
+        const short = `${m.address.slice(0, 8)}..${m.address.slice(-4)}`;
+        const link = `https://flopdoctor.xyz/?miner=${m.address}`;
+        if (m.underBonded) {
+          worstSeverity = 2;
+          currentAlerts.set(`${m.address}:underbonded`, {
+            severity: 'P0',
+            msg: `[P0 #4782] ${short} UNDER-BONDED (${m.stakeMarginFlop?.toFixed?.(4) ?? '?'} FLOP) - settlements refused! ${link}`,
+          });
+        } else if (typeof m.stakeMarginFlop === 'number' && m.stakeMarginFlop < 2) {
+          worstSeverity = Math.max(worstSeverity, 1);
+          currentAlerts.set(`${m.address}:thinstake`, {
+            severity: 'P1',
+            msg: `[P1 #4782] ${short} thin D-0418 stake margin (+${m.stakeMarginFlop.toFixed(4)} FLOP) - add >=5 FLOP buffer. ${link}`,
+          });
+        }
+        if (m.verdict === 'CRITICAL' && !m.underBonded) {
+          worstSeverity = 2;
+          currentAlerts.set(`${m.address}:critical`, {
+            severity: 'P0',
+            msg: `[P0 CRITICAL] ${short}: ${m.topAction || 'critical miner check failed'}. ${link}`,
+          });
+        }
+        if (typeof m.freeBalanceFlop === 'number' && m.freeBalanceFlop < minBal) {
+          worstSeverity = Math.max(worstSeverity, 1);
+          currentAlerts.set(`${m.address}:lowbal`, {
+            severity: 'P1',
+            msg: `[P1 LOW BAL] ${short} has ${m.freeBalanceFlop.toFixed(2)} FLOP (< ${minBal} FLOP threshold). ${link}`,
+          });
+        }
+        if (typeof m.leaseDaysRemaining === 'number' && m.leaseDaysRemaining < 2) {
+          worstSeverity = Math.max(worstSeverity, 1);
+          currentAlerts.set(`${m.address}:lease`, {
+            severity: 'P1',
+            msg: `[P1 LEASE] ${short} gpu-probe lease expires in ${m.leaseDaysRemaining}d. ${link}`,
+          });
+        }
+        if (typeof m.expiredSlots === 'number' && m.expiredSlots > 0) {
+          worstSeverity = Math.max(worstSeverity, 1);
+          currentAlerts.set(`${m.address}:zombies`, {
+            severity: 'P1',
+            msg: `[P1 ZOMBIES] ${short} has ${m.expiredSlots} expired zombie slot(s) blocking capacity. ${link}`,
+          });
+        }
+      }
+
+      const newItems = [];
+      for (const [key, val] of currentAlerts.entries()) {
+        if (!activeAlerts.has(key)) newItems.push(val);
+      }
+      const resolvedKeys = [];
+      for (const key of activeAlerts.keys()) {
+        if (!currentAlerts.has(key)) resolvedKeys.push(key);
+      }
+      activeAlerts.clear();
+      for (const [k, v] of currentAlerts.entries()) activeAlerts.set(k, v);
+
+      const summaryObj = {
+        checkedAt: new Date().toISOString(),
+        headBlock: fleet.headBlock,
+        feeMultiplier: fleet.feeMultiplier,
+        minersWatched: minersList.length,
+        activeAlertCount: currentAlerts.size,
+        newAlertCount: newItems.length,
+        resolvedCount: resolvedKeys.length,
+        alerts: Array.from(currentAlerts.values()),
+        shareableUrl: fleet.shareableUrl,
+      };
+
+      if (opts.json) {
+        console.log(JSON.stringify(summaryObj, null, 2));
+      } else {
+        console.log(
+          `[${summaryObj.checkedAt}] FLOP Watchdog | #${fleet.headBlock} (${fleet.feeMultiplier}x) | watched=${minersList.length} | alerts=${currentAlerts.size} (new=${newItems.length}, resolved=${resolvedKeys.length})`
+        );
+        for (const a of currentAlerts.values()) console.log(`  ${a.msg}`);
+      }
+
+      if (webhookUrl && (newItems.length > 0 || resolvedKeys.length > 0)) {
+        const lines = [
+          `**FLOP Doctor Watchdog Alert** (Block #${fleet.headBlock}, Gas ${fleet.feeMultiplier}x)`,
+          ...newItems.map((x) => `- ${x.msg}`),
+          ...(resolvedKeys.length > 0 ? [`- [RESOLVED] ${resolvedKeys.length} previous alert(s) cleared.`] : []),
+          `Fleet View: ${fleet.shareableUrl}`,
+        ];
+        await postWebhook(lines.join('\n'), summaryObj);
+      }
+
+      return worstSeverity;
+    };
+
+    const firstCode = await runCycle();
+    if (opts.once) {
+      process.off('SIGINT', onStop);
+      process.off('SIGTERM', onStop);
+      return firstCode;
+    }
+
+    while (!stopped) {
+      await new Promise((resolve) => {
+        const t = setTimeout(resolve, intervalSec * 1000);
+        const tick = setInterval(() => {
+          if (stopped) {
+            clearTimeout(t);
+            clearInterval(tick);
+            resolve();
+          }
+        }, 500);
+        t.unref?.();
+        tick.unref?.();
+      });
+      if (stopped) break;
+      try {
+        await runCycle();
+      } catch (err) {
+        process.stderr.write(`[watchdog] cycle error: ${err?.message || err}\n`);
+      }
+    }
+    process.off('SIGINT', onStop);
+    process.off('SIGTERM', onStop);
+    return 0;
   }
 
   if (opts.validator) {
@@ -1512,7 +1748,7 @@ if (opts.printSystemd) {
   printSystemdUnits(opts);
   process.exit(0);
 }
-if (opts.summary || opts.incidents || opts.triage || opts.preflight || opts.channel || opts.optimize || opts.market || opts.stakeRadar || opts.fleet || opts.diagnose || opts.validator || opts.oracle || opts.tips || opts.rpcHealth || opts.pick || opts.settlements || opts.wallet) {
+if (opts.summary || opts.incidents || opts.history || opts.watch || opts.triage || opts.preflight || opts.channel || opts.optimize || opts.market || opts.stakeRadar || opts.fleet || opts.diagnose || opts.validator || opts.oracle || opts.tips || opts.rpcHealth || opts.pick || opts.settlements || opts.wallet) {
   try {
     const code = await runV3Mode(opts);
     process.exitCode = code ?? 0;

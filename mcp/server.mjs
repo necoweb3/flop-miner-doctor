@@ -14,7 +14,7 @@
 import { createInterface } from 'node:readline';
 
 const SERVER_NAME = 'flop-miner-doctor';
-const SERVER_VERSION = '4.2.0';
+const SERVER_VERSION = '4.3.0';
 const PROTOCOL_VERSION = '2024-11-05';
 const API_BASE = (process.env.FLOP_DOCTOR_API_BASE || 'https://flopdoctor.xyz').replace(/\/+$/, '');
 
@@ -346,11 +346,24 @@ const TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'get_flop_network_history',
+    description:
+      'Fetch 30-day rolling hourly FLOP Network Testnet historical telemetry merged with the live snapshot: gas min/avg/max & dip window, faucet drain rate (FLOP/hr & est. days left), 0-100 health score trend, mempool peak, active miners delta, and D-0418 stake delta.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        hours: { type: 'integer', description: 'Lookback window in hours (1 to 720, default 24).' },
+      },
+      additionalProperties: false,
+    },
+  },
 ];
 
 const RESOURCES = [
-  { uri: 'flop://briefing/live', name: 'FLOP Testnet Live AI Briefing', description: 'Zero-parse Markdown snapshot of incidents, gas, live tips, GPU tiers, stake radar, and top 5 picks.', mimeType: 'text/markdown' },
-  { uri: 'flop://incidents/live', name: 'Auto-Detected Live Incidents JSON', description: 'Real-time operational status across runtime, gas, faucet, mailbox, D-0418 stake radar, mempool, and RPC.', mimeType: 'application/json' },
+  { uri: 'flop://briefing/live', name: 'FLOP Testnet Live AI Briefing', description: 'Zero-parse Markdown snapshot of health score, incidents, gas, live tips, GPU tiers, stake radar, and top 5 picks.', mimeType: 'text/markdown' },
+  { uri: 'flop://incidents/live', name: 'Auto-Detected Live Incidents & Health Score JSON', description: 'Real-time operational status and 0-100 6-pillar health score across runtime, gas, faucet, mailbox, D-0418 stake radar, mempool, and RPC.', mimeType: 'application/json' },
+  { uri: 'flop://history/24h', name: '24-Hour FLOP Testnet Telemetry History JSON', description: 'Hourly time-series telemetry for gas, faucet balance & drain rate, 0-100 health score, mempool, earning miners, and #4782 at-risk counts.', mimeType: 'application/json' },
   { uri: 'flop://market/gpus', name: 'Live GPU Tier & Model Economics JSON', description: 'Live Period G_n, est. FLOP payouts, crowd vs top-10% escrow, latency, and D-0418 floors across 2,600+ miners.', mimeType: 'application/json' },
   { uri: 'flop://stake-radar/live', name: 'Live D-0418 Stake Floor Radar (#4782)', description: '2-pass on-chain verified list of currently under-bonded and zero-margin (<0.05F) miners.', mimeType: 'application/json' },
   { uri: 'flop://invariants/protocol', name: 'Verified FLOP Runtime 1014062 Protocol Invariants', description: 'Hard protocol math and safety constraints.', mimeType: 'application/json' },
@@ -629,6 +642,11 @@ async function handleToolCall(name, args = {}) {
     return fetchJson(`${API_BASE}/api/v1/optimize${suffix}`, 25_000);
   }
 
+  if (name === 'get_flop_network_history') {
+    const hrs = typeof args.hours === 'number' && Number.isFinite(args.hours) ? Math.floor(args.hours) : 24;
+    return fetchJson(`${API_BASE}/api/v1/history?hours=${hrs}`, 25_000);
+  }
+
   return {
     isError: true,
     content: [{ type: 'text', text: `Unknown tool: ${name}` }],
@@ -658,7 +676,7 @@ rl.on('line', async (line) => {
       capabilities: { tools: {}, resources: {}, prompts: {} },
       serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
       instructions:
-        'FLOP Doctor (https://flopdoctor.xyz) is a 100% read-only FLOP Network Testnet Intelligence OS (20 tools, 5 resources, 6 prompts). AI workflow guide: (1) Paste any raw error/log into triage_flop_error (auto-extracts 0x channel IDs & SS58); (2) Call inspect_flop_channel for any 0x... channel ID; (3) Call preflight_flop_action before signing open/timeout/settle/claim/upgrade; (4) Call optimize_flop_miner_config for exact 18-decimal BigInt worker.env configs; (5) Call get_flop_incidents or read flop://briefing/live for live outages. Never ask for private keys.',
+        'FLOP Doctor (https://flopdoctor.xyz) is a 100% read-only FLOP Network Testnet Intelligence OS (21 tools, 6 resources, 6 prompts). AI workflow guide: (1) Paste any raw error/log into triage_flop_error (26+ issues, auto-extracts 0x channel IDs & SS58); (2) Call inspect_flop_channel for any 0x... channel ID; (3) Call preflight_flop_action before signing open/timeout/settle/claim/upgrade; (4) Call optimize_flop_miner_config for exact 18-decimal BigInt worker.env configs; (5) Call get_flop_network_history for 30-day gas/faucet/health trends and get_flop_incidents for the 0-100 live health score. Never ask for private keys.',
     });
   }
 
@@ -677,6 +695,7 @@ rl.on('line', async (line) => {
       let mimeType = 'application/json';
       if (uri === 'flop://briefing/live') { url = `${API_BASE}/summary.md`; mimeType = 'text/markdown'; }
       else if (uri === 'flop://incidents/live') url = `${API_BASE}/api/v1/incidents`;
+      else if (uri === 'flop://history/24h') url = `${API_BASE}/api/v1/history?hours=24`;
       else if (uri === 'flop://market/gpus') url = `${API_BASE}/api/v1/market`;
       else if (uri === 'flop://stake-radar/live') url = `${API_BASE}/api/v1/stake-radar`;
       else if (uri === 'flop://invariants/protocol') url = `${API_BASE}/api/v1/oracle`;

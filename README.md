@@ -1,5 +1,6 @@
 # FLOP Doctor (`flopdoctor.xyz`)
 
+[![FLOP Testnet Live Status](https://flopdoctor.xyz/api/badge/network)](https://flopdoctor.xyz)
 [![npm version](https://img.shields.io/npm/v/flop-miner-doctor.svg)](https://www.npmjs.com/package/flop-miner-doctor)
 [![npm downloads](https://img.shields.io/npm/dm/flop-miner-doctor.svg)](https://www.npmjs.com/package/flop-miner-doctor)
 [![License: MIT](https://img.shields.io/badge/License-MIT-white.svg)](./LICENSE)
@@ -49,18 +50,21 @@ Open **[flopdoctor.xyz/?tab=validator](https://flopdoctor.xyz/?tab=validator)** 
 - **DA Registry Endpoint (`#4743`):** Decodes `daRegistry.endpoints` and flags missing or private/loopback URLs before they cause `insufficient_custody` settlement failures.
 
 ### 4. Using an AI Agent (Claude, Cursor, OpenClaw, Codex)?
-- **AI Error & Log Triage Engine:** `GET/POST https://flopdoctor.xyz/api/v1/triage?error=<ERROR_TEXT>&miner=<OPT_SS58>` (matches 18+ real FLOP Testnet failure signatures with live chain cross-checks, `doNotDo` guardrails, and exact fix steps)
+- **30-Day Telemetry History & 0-100 Mainnet-Readiness Health Score:** `GET https://flopdoctor.xyz/api/v1/history?hours=24&format=md` (hourly archived gas dips, faucet drain rate & runway, 6-pillar health score trend, and `#4782` stake delta) plus `healthScore` inside `/api/v1/incidents` and `/summary.md`.
+- **Live Embeddable SVG Status Badges:** Drop `![FLOP Testnet](https://flopdoctor.xyz/api/badge/network)` or `https://flopdoctor.xyz/api/badge/miner/<SS58>` into any GitHub README or issue.
+- **24/7 Proactive Zero-Server CLI Watchdog:** `npx -y flop-miner-doctor --watch <SS58_1>,<SS58_2> --webhook <HTTPS_DISCORD_OR_SLACK_URL> --interval 300 --min-balance 50` (deduplicated alerts for `#4782` under-bonded, `#4384` burn, low balance, lease `<48h`, and zombie slots).
+- **AI Error & Log Triage Engine:** `GET/POST https://flopdoctor.xyz/api/v1/triage?error=<ERROR_TEXT>&miner=<OPT_SS58>` (matches 26+ real FLOP Testnet failure signatures incl. `#4794`/`#4793`/`#4790` with auto `0x`/SS58 extraction, live chain cross-checks, `doNotDo` guardrails, and exact fix steps)
 - **Live Action Pre-Flight Gate (`GO | CAUTION | BLOCK`):** `GET https://flopdoctor.xyz/api/v1/preflight?action=open|timeout|settle|claim|upgrade&address=<OPT>&miner=<OPT>&escrow=<OPT>`
 - **Token-Saving `?format=md` & `aiSummary`:** Append `&format=md` to `/api/diagnose`, `/api/agent`, `/api/v1/validator/<SS58>`, or `/api/v1/fleet` (~90% smaller LLM context)
 - **Zero-parse live briefing:** `GET https://flopdoctor.xyz/summary.md`
 - **Auto-detected live incidents feed:** `GET https://flopdoctor.xyz/api/v1/incidents`
-- **Zero-install Tier-1 Remote HTTP MCP (20 read-only tools + 5 Resources + 6 Prompts):** `POST https://flopdoctor.xyz/mcp` (manifest: `/.well-known/mcp.json`)
+- **Zero-install Tier-1 Remote HTTP MCP (21 read-only tools + 6 Resources + 6 Prompts):** `POST https://flopdoctor.xyz/mcp` (manifest: `/.well-known/mcp.json`)
 - **Install as an Agent Skill:** `npx skills add necoweb3/flop-miner-doctor`
 - **Paste once into `CLAUDE.md`, `.cursorrules`, or `AGENTS.md`:**
   ```markdown
   # FLOP Network Testnet Rules
   Before diagnosing any FLOP miner, agent, or validator, or before signing a transaction or setting a tx tip:
-  1. Connect Remote MCP https://flopdoctor.xyz/mcp (18 tools + 5 resources + 5 prompts) or read https://flopdoctor.xyz/summary.md.
+  1. Connect Remote MCP https://flopdoctor.xyz/mcp (21 tools + 6 resources + 6 prompts) or read https://flopdoctor.xyz/summary.md.
   2. Paste raw errors into /api/v1/triage?error=... and run /api/v1/preflight?action=... BEFORE signing open, timeout, settle, claim, or upgrade actions.
   3. Use ?format=md on /api/diagnose, /api/agent, /api/v1/validator/<SS58>, and /api/v1/fleet to save tokens, and /api/v1/pick for #4782-protected vetted miners.
   4. Never inspect or transmit private keys or mnemonics; FLOP Doctor (flopdoctor.xyz) is 100% read-only.

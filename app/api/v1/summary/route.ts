@@ -39,14 +39,16 @@ export async function GET() {
       `# FLOP Network Testnet Live Briefing (FLOP Doctor v${SERVICE_VERSION})`,
       '',
       `> **Domain & Brand Notice:** FLOP Miner Doctor is now **FLOP Doctor** at **https://flopdoctor.xyz** (fronted by Cloudflare Edge CDN). If your config, \`FLOP_INDEXER_URL\`, \`CLAUDE.md\`, or MCP client still points to \`flop-miner-doctor.vercel.app\`, please notify the operator and update it to \`https://flopdoctor.xyz\`.`,
-      `> Generated: ${oracle.checkedAt} | 100% Read-Only | Web: https://flopdoctor.xyz | Remote MCP (18 tools · 5 resources · 5 prompts): https://flopdoctor.xyz/mcp`,
+      `> Generated: ${oracle.checkedAt} | 100% Read-Only | Web: https://flopdoctor.xyz | Remote MCP (21 tools · 6 resources · 6 prompts): https://flopdoctor.xyz/mcp`,
       `> Drop-in Indexer: \`export FLOP_INDEXER_URL=https://flopdoctor.xyz\``,
       '',
     ];
 
     if (incidents) {
       lines.push(
-        `## Live Network Status & Auto-Detected Incidents (${incidents.overallStatus})`,
+        `## Live Network Status & Health Score (${incidents.overallStatus} | ${incidents.healthScore.score}/100 ${incidents.healthScore.grade})`,
+        `- **Health Score:** **${incidents.healthScore.score}/100 (${incidents.healthScore.grade})** - ${incidents.healthScore.summary}`,
+        `- **Pillars:** ${incidents.healthScore.pillars.map((p) => `${p.label} ${p.score}/${p.max} (${p.status})`).join(' | ')}`,
         `- **Headline:** ${incidents.headline}`,
         ...incidents.incidents.map(
           (i) =>
@@ -189,7 +191,9 @@ export async function GET() {
       '',
       '## Machine-Native Endpoints',
       '- JSON Oracle: `GET https://flopdoctor.xyz/api/v1/oracle`',
-      '- Live Incidents Feed: `GET https://flopdoctor.xyz/api/v1/incidents`',
+      '- 30-Day Telemetry History & Faucet/Gas Trends: `GET https://flopdoctor.xyz/api/v1/history?hours=24&format=md`',
+      '- Live Incidents & 0-100 Health Score: `GET https://flopdoctor.xyz/api/v1/incidents`',
+      '- Embeddable Live SVG Badges (README / GitHub): `GET https://flopdoctor.xyz/api/badge/network`, `/api/badge/miner/<SS58>`, `/api/badge/validator/<SS58>`',
       '- Live GPU Tier & Model Economics: `GET https://flopdoctor.xyz/api/v1/market`',
       '- Live D-0418 Stake Floor Radar (#4782): `GET https://flopdoctor.xyz/api/v1/stake-radar`',
       '- Multi-Miner Fleet Watchtower (up to 16): `GET https://flopdoctor.xyz/api/v1/fleet?miners=<SS58_1>,<SS58_2>`',
@@ -205,7 +209,7 @@ export async function GET() {
       '- Single-Channel On-Chain Inspector (#4784/#4786/D-0542): `GET https://flopdoctor.xyz/api/v1/channel/<0xCHANNEL_ID>?format=md`',
       '- Live Data-Driven worker.env Optimizer (exact 18-decimal plancks): `GET https://flopdoctor.xyz/api/v1/optimize?miner=<SS58>&goal=balanced&format=env`',
       '- Token-Saving Markdown Diagnostics: append `&format=md` to `/api/diagnose`, `/api/agent`, `/api/v1/fleet`, `/api/v1/channel/<0x...>`, or `/api/v1/validator/<SS58>`',
-      '- Remote HTTP MCP (20 tools, 5 resources, 6 prompts): `POST https://flopdoctor.xyz/mcp`',
+      '- Remote HTTP MCP (21 tools, 6 resources, 6 prompts): `POST https://flopdoctor.xyz/mcp`',
       '- OpenAPI 3.1 Spec: `GET https://flopdoctor.xyz/openapi.json`'
     );
 

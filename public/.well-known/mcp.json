@@ -2,9 +2,9 @@
   "schemaVersion": "2025-06-18",
   "serverInfo": {
     "name": "flop-miner-doctor",
-    "title": "FLOP Doctor | AI-Native FLOP Testnet Triage, Channel Inspector, Optimizer & 20-Tool MCP",
-    "version": "4.2.0",
-    "description": "FLOP Doctor (flopdoctor.xyz, formerly flop-miner-doctor): Zero-dependency, 100% read-only Tier-1 MCP server (20 tools + 5 resources + 6 prompts, Remote Streamable HTTP + stdio), Auto-Extracting AI Error Triage (/api/v1/triage), GO/CAUTION/BLOCK Pre-Flight Gate (/api/v1/preflight), On-Chain Channel Inspector (/api/v1/channel), Live worker.env Optimizer (/api/v1/optimize), ?format=md & aiSummary, Live GPU Economics, Fleet-Wide D-0418 Stake Radar (#4782), Fleet Watchtower, #4782-protected /api/v1/pick, and 5-source FLOP_INDEXER_URL."
+    "title": "FLOP Doctor | AI-Native FLOP Testnet 30d History, Badges, Triage & 21-Tool MCP",
+    "version": "4.3.0",
+    "description": "FLOP Doctor (flopdoctor.xyz, formerly flop-miner-doctor): Zero-dependency, 100% read-only Tier-1 MCP server (21 tools + 6 resources + 6 prompts, Remote Streamable HTTP + stdio), 30-Day Telemetry History (/api/v1/history), 6-Pillar 0-100 Health Score, Live SVG Badges (/api/badge/*), 24/7 CLI Watchdog (--watch --webhook), Auto-Extracting AI Error Triage (/api/v1/triage), GO/CAUTION/BLOCK Pre-Flight Gate (/api/v1/preflight), On-Chain Channel Inspector (/api/v1/channel), Live worker.env Optimizer (/api/v1/optimize), Live GPU Economics, Fleet-Wide D-0418 Stake Radar (#4782), Fleet Watchtower, #4782-protected /api/v1/pick, and 5-source FLOP_INDEXER_URL."
   },
   "websiteUrl": "https://flopdoctor.xyz",
   "repository": "https://github.com/necoweb3/flop-miner-doctor",
@@ -17,7 +17,7 @@
     {
       "type": "streamable-http",
       "url": "https://flopdoctor.xyz/mcp",
-      "note": "Zero-install remote JSON-RPC 2.0 MCP endpoint (20 tools + 5 resources + 6 prompts)"
+      "note": "Zero-install remote JSON-RPC 2.0 MCP endpoint (21 tools + 6 resources + 6 prompts)"
     },
     {
       "type": "stdio",
@@ -38,6 +38,7 @@
     "preflight_flop_action",
     "inspect_flop_channel",
     "optimize_flop_miner_config",
+    "get_flop_network_history",
     "get_network_oracle",
     "get_live_tip_oracle",
     "pick_best_flop_miner",
@@ -58,6 +59,7 @@
   "resources": [
     "flop://briefing/live",
     "flop://incidents/live",
+    "flop://history/24h",
     "flop://market/gpus",
     "flop://stake-radar/live",
     "flop://invariants/protocol"
